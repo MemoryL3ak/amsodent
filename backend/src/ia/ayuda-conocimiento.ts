@@ -1153,7 +1153,14 @@ prorrateado cuando la cotización lo llevaba).
 
 ### Panel de Ejecutivos (/cotizaciones-vendedor)
 Rendimiento por vendedor: cotizaciones, adjudicaciones, ventas y resumen
-comercial.
+comercial. «INGRESADAS» SON COTIZACIONES ÚNICAS (desde el 28-11-2026): si un
+mismo proceso de compra se ingresa más de una vez —alternativa con el mismo ID
+y un sufijo («3561-585-COT26-1», «…-3», «… 1») o cotización hija— cuenta solo
+la primera que se ingresó, para quien la ingresó (aunque sea de un mes anterior
+o de otro vendedor). Las demás van a la columna «Duplicadas» de quien las hizo
+y no suman a «Ingresadas», «Pend.», «Perd.» ni al avance de la meta. Si la
+primera está Descartada o Desierta, cuenta la siguiente. «Adj.» no cambia: se
+cuenta por la primera orden de compra, sea la original o la alternativa.
 
 ## MÓDULOS — GRUPO METAS
 

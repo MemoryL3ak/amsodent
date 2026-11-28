@@ -4,6 +4,8 @@ import useAuth from "../hooks/useAuth";
 import DateFilter from "../components/DateFilter";
 import { Target, ClipboardList, TrendingUp, Users } from "lucide-react";
 import Ventas from "./Ventas";
+import DropdownSelect from "../components/ui/DropdownSelect";
+import { idsDuplicadas } from "../lib/cotizacionUnica";
 
 // Estados que NO cuentan como cotización "ingresada" para la meta del equipo.
 const ESTADOS_NO_CUENTAN = ["Descartada", "Desierta", "Pendiente Aprobación", "Pendiente Aprobación Peso"];
@@ -148,7 +150,7 @@ export default function CotizacionesPorVendedor() {
       setErrorMsg("");
       try {
         const lics = await api.get(
-          "/licitaciones/with-fields?fields=id,id_licitacion,fecha,estado,creado_por,tipo_cliente,tipo_compra,region"
+          "/licitaciones/with-fields?fields=id,id_licitacion,fecha,estado,creado_por,tipo_cliente,tipo_compra,region,madre_id"
         );
         const rows = lics || [];
 
@@ -260,6 +262,16 @@ export default function CotizacionesPorVendedor() {
     });
   }, [licitaciones, desde, hasta, tipoFiltro]);
 
+  /* (2026-11-28) «Ingresadas» = cotizaciones ÚNICAS (pedido de Ariel). Cuando
+     un mismo proceso se ingresa más de una vez (alternativa con el mismo ID y
+     un sufijo «-1», «-3», « 1», o cotización hija) cuenta solo la primera; las
+     demás van a «Duplicadas». Se calcula sobre TODAS las cotizaciones, no solo
+     las del período ni las del tipo elegido: la original puede ser anterior. */
+  const duplicadas = useMemo(
+    () => idsDuplicadas(licitaciones, (l) => !ESTADOS_NO_CUENTAN.includes((l.estado || "").trim())),
+    [licitaciones]
+  );
+
   // Agrupación por vendedor
   const resumenVendedores = useMemo(() => {
     const m = new Map();
@@ -270,7 +282,8 @@ export default function CotizacionesPorVendedor() {
       if (!row) {
         row = {
           email, nombre,
-          ingresadas: 0,   // cuentan para meta (excluye descartadas/desiertas)
+          ingresadas: 0,   // cuentan para meta: únicas (excluye descartadas/desiertas y duplicadas)
+          duplicadas: 0,   // mismo proceso ingresado otra vez (no cuentan para la meta)
           total: 0,        // todas, incluidas las que no cuentan
           adjudicadas: 0,
           pendientes: 0,
@@ -289,7 +302,13 @@ export default function CotizacionesPorVendedor() {
       row.total += 1;
       const estado = (l.estado || "").trim();
       const cuenta = !ESTADOS_NO_CUENTAN.includes(estado);
-      if (cuenta) row.ingresadas += 1; else row.noCuentan += 1;
+      if (!cuenta) row.noCuentan += 1;
+      else if (duplicadas.has(Number(l.id))) {
+        // Una duplicada solo va a su columna: si además sumara en «Pend.» o
+        // «Perd.», esas columnas podrían superar a «Ingresadas».
+        row.duplicadas += 1;
+        return;
+      } else row.ingresadas += 1;
 
       if (estado === "Perdida") row.perdidas += 1;
       else if (estado === "En espera" || estado === "Pendiente Aprobación") row.pendientes += 1;
@@ -312,7 +331,7 @@ export default function CotizacionesPorVendedor() {
     return Array.from(m.values()).sort(
       (a, b) => b.ingresadas - a.ingresadas || b.total - a.total || a.nombre.localeCompare(b.nombre)
     );
-  }, [cotizacionesPeriodo, licitaciones, adjDateByLic, desde, hasta, tipoFiltro, usuariosMap]);
+  }, [cotizacionesPeriodo, licitaciones, adjDateByLic, desde, hasta, tipoFiltro, usuariosMap, duplicadas]);
 
   const totales = useMemo(() => {
     const ingresadas = resumenVendedores.reduce((acc, r) => acc + r.ingresadas, 0);
@@ -321,9 +340,10 @@ export default function CotizacionesPorVendedor() {
     const pendientes = resumenVendedores.reduce((acc, r) => acc + r.pendientes, 0);
     const perdidas = resumenVendedores.reduce((acc, r) => acc + r.perdidas, 0);
     const noCuentan = resumenVendedores.reduce((acc, r) => acc + r.noCuentan, 0);
+    const duplicadasTotal = resumenVendedores.reduce((acc, r) => acc + r.duplicadas, 0);
     const pctMeta = meta > 0 ? (ingresadas / meta) * 100 : 0;
     const faltan = Math.max(0, meta - ingresadas);
-    return { ingresadas, total, adjudicadas, pendientes, perdidas, noCuentan, pctMeta, faltan };
+    return { ingresadas, total, adjudicadas, pendientes, perdidas, noCuentan, duplicadas: duplicadasTotal, pctMeta, faltan };
   }, [resumenVendedores, meta]);
 
   const sem = semaforo(totales.pctMeta);
@@ -371,11 +391,17 @@ export default function CotizacionesPorVendedor() {
               </div>
               <div className="field" style={{ margin: 0, minWidth: "180px" }}>
                 <label className="field-label">Tipo de cotización</label>
-                <select className="input" value={tipoFiltro} onChange={(e) => setTipoFiltro(e.target.value)}>
-                  <option value="todos">Todas</option>
-                  <option value="publico">Mercado Público</option>
-                  <option value="particular">Particular</option>
-                </select>
+                <DropdownSelect
+                  value={tipoFiltro}
+                  onChange={setTipoFiltro}
+                  minWidth={180}
+                  style={{ width: "100%" }}
+                  options={[
+                    { value: "todos", label: "Todas" },
+                    { value: "publico", label: "Mercado Público" },
+                    { value: "particular", label: "Particular" },
+                  ]}
+                />
               </div>
             </div>
           </div>
@@ -388,6 +414,10 @@ export default function CotizacionesPorVendedor() {
             }}>
               {fmtFechaCorta(desde)} – {fmtFechaCorta(hasta)} · {tipoFiltro === "publico" ? "Mercado Público" : tipoFiltro === "particular" ? "Particular" : "Todas"} · No cuentan los estados Descartada, Desierta y Pendiente Aprobación
             </span>
+            {/* (2026-11-28) Regla de las únicas, a la vista. */}
+            <div className="aviso-unicas" style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "8px", lineHeight: 1.45 }}>
+              «Ingresadas» cuenta cotizaciones únicas: si un mismo proceso se ingresa más de una vez (alternativa con el mismo ID y un sufijo como «-1», o cotización hija), cuenta solo la primera y las demás van a «Duplicadas».
+            </div>
           </div>
         </div>
       </div>
@@ -423,7 +453,7 @@ export default function CotizacionesPorVendedor() {
             <KpiCard
               title="Ingresadas"
               value={totales.ingresadas.toLocaleString("es-CL")}
-              subtitle={`${totales.total.toLocaleString("es-CL")} en total · ${totales.noCuentan} no cuentan`}
+              subtitle={`Únicas · ${totales.total.toLocaleString("es-CL")} en total · ${totales.duplicadas} duplicadas · ${totales.noCuentan} no cuentan`}
               color="#0891b2"
               icon={ClipboardList}
             />
@@ -493,11 +523,12 @@ export default function CotizacionesPorVendedor() {
                   <thead>
                     <tr>
                       <th>Vendedor</th>
-                      <th style={{ textAlign: "right" }}>Ingresadas</th>
+                      <th style={{ textAlign: "right" }} title="Cotizaciones únicas: de un mismo proceso ingresado más de una vez cuenta solo la primera.">Ingresadas</th>
                       <th style={{ textAlign: "right" }} title="Adjudicadas según la fecha de la 1ª orden de compra (boleta/efectivo en particular) dentro del periodo.">Adj.</th>
                       <th style={{ textAlign: "right" }}>% Conv.</th>
-                      <th style={{ textAlign: "right" }}>Pend.</th>
-                      <th style={{ textAlign: "right" }}>Perd.</th>
+                      <th style={{ textAlign: "right" }} title="En espera o pendientes de aprobación. No incluye las duplicadas.">Pend.</th>
+                      <th style={{ textAlign: "right" }} title="Perdidas. No incluye las duplicadas.">Perd.</th>
+                      <th style={{ textAlign: "right" }} title="El mismo proceso ingresado otra vez: mismo ID con un sufijo («-1», «-3», « 1») o cotización hija. No suman a «Ingresadas» ni a la meta.">Duplicadas</th>
                       <th style={{ textAlign: "right" }}>No cuentan</th>
                       <th style={{ textAlign: "right" }}>% del equipo</th>
                       <th style={{ minWidth: "160px" }}>Aporte a la meta</th>
@@ -523,6 +554,7 @@ export default function CotizacionesPorVendedor() {
                           </td>
                           <td style={{ textAlign: "right" }}>{r.pendientes}</td>
                           <td style={{ textAlign: "right", color: "#b91c1c" }}>{r.perdidas}</td>
+                          <td style={{ textAlign: "right", color: r.duplicadas > 0 ? "#b45309" : "var(--text-muted)" }}>{r.duplicadas}</td>
                           <td style={{ textAlign: "right", color: "var(--text-muted)" }}>{r.noCuentan}</td>
                           <td style={{ textAlign: "right" }}>{fmtPct(pctEquipo)}</td>
                           <td>
@@ -540,7 +572,7 @@ export default function CotizacionesPorVendedor() {
                     })}
                     {resumenVendedores.length === 0 && (
                       <tr>
-                        <td colSpan={9} style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted)" }}>
+                        <td colSpan={10} style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted)" }}>
                           No hay cotizaciones ingresadas en el rango seleccionado.
                         </td>
                       </tr>
@@ -555,6 +587,7 @@ export default function CotizacionesPorVendedor() {
                         <td style={{ textAlign: "right", fontWeight: 600 }}>{fmtPct(totales.ingresadas > 0 ? (totales.adjudicadas / totales.ingresadas) * 100 : 0)}</td>
                         <td style={{ textAlign: "right" }}>{totales.pendientes}</td>
                         <td style={{ textAlign: "right", color: "#b91c1c" }}>{totales.perdidas}</td>
+                        <td style={{ textAlign: "right", color: totales.duplicadas > 0 ? "#b45309" : "var(--text-muted)" }}>{totales.duplicadas}</td>
                         <td style={{ textAlign: "right", color: "var(--text-muted)" }}>{totales.noCuentan}</td>
                         <td style={{ textAlign: "right" }}>100%</td>
                         <td style={{ color: sem.color }}>{sem.emoji} {fmtPct(totales.pctMeta)} de la meta</td>

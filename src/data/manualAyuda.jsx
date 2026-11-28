@@ -900,6 +900,7 @@ export const GRUPOS_MANUAL = [
         resumen: "El rendimiento por vendedor: cotizaciones, adjudicaciones y resumen comercial.",
         funciones: [
           "Comparativo del equipo por período, con el detalle de cada ejecutivo.",
+          "«Ingresadas» cuenta cotizaciones únicas (desde el 28-11-2026): cuando un mismo proceso de compra se ingresa más de una vez —una alternativa con el mismo ID y un sufijo («3561-585-COT26-1», «…-3», «… 1») o una cotización hija— cuenta solo la primera que se ingresó, para quien la ingresó. Las demás aparecen en la columna «Duplicadas» de quien las hizo y no suman a «Ingresadas», a «Pend.», a «Perd.» ni al avance de la meta. La original puede ser de un mes anterior o de otro vendedor. Si la primera está Descartada o Desierta, cuenta la siguiente.",
         ],
       },
     ],
