@@ -1678,6 +1678,13 @@ girasol 🌻). Hoy ayuda en:
   emitidos y los comentarios marcados «Visible para el cliente»; la sección se
   apaga por cliente en Acceso Portal Clientes → «Módulos». Requiere la
   migración 20261126_postventa.sql.
+- TRAZABILIDAD, BUSCAR POR N° DE GUÍA (desde el 28-11-2026): junto a «N° Orden
+  de Compra» y «N° Factura» hay un campo «N° Guía de Despacho». Los tres
+  muestran las cotizaciones que tienen un documento con ese número o parte de
+  él; si se llena más de uno deben cumplirse todos. Mientras se busca por
+  número no se aplican los botones de «Filtrar por documentos»; período,
+  estado de ciclo, cliente y vendedor sí. La cotización encontrada se muestra
+  completa (todas sus guías y facturas). «Limpiar filtros» también lo borra.
 - CAMBIOS DEL 26-11-2026 (lote de 16 puntos):
   · TRAZABILIDAD, QUÉ FALTA FACTURAR: en «Filtrar por documentos», «OC» + «Guía»
     marcados y «Factura» sin marcar muestra SOLO las guías sin factura (lo
