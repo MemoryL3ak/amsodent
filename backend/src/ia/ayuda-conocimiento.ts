@@ -352,6 +352,16 @@ agregarlo al ítem; si se corrige en Productos → Editar (otra pestaña), al
 guardar los datos nuevos llegan solos al aviso y a las líneas de la cotización
 en curso (salvo costo/precio editados a mano en la línea). Carga masiva
 por planilla con historial y rollback (deshace esa carga y las posteriores).
+ANTES DE IMPORTAR (desde el 02-12-2026) la ventana de Carga Masiva muestra qué
+columnas del archivo se van a cargar, cuáles no vienen (no se tocan) y, en
+ámbar, las que NO se cargan porque no se reconoce su título. Reconoce los
+títulos de la plantilla y también «Producto» (nombre), «Lista 1», «Lista 2»,
+«Pesos» y «SKU Marca». NO deja importar si la columna Estado trae algo que no
+es un estado (Activo, Inactivo, Transitorio, Temporal, Pendiente Aprobación):
+es la señal de que las columnas están en otro orden que sus títulos. Si hay
+precios menores o iguales al costo pide confirmarlos con una casilla. Un
+producto nuevo sin nombre no se crea y se informa por su SKU, sin afectar al
+resto. Para corregir solo precios basta un archivo con sku, lista1 y lista2.
 Filtros de completitud: SKU asignado, con/sin peso, con/sin medidas. En la
 grilla el botón "Ficha" va en NARANJO con la ficha técnica completa
 (presentación, descripción, composición, uso e indicaciones, beneficios, modo
