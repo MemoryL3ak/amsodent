@@ -705,6 +705,10 @@ export default function Trazabilidad() {
 
   // ventas: acceso solo de visualización (no puede cambiar estado de entrega,
   // cerrar ciclo, ni subir/eliminar documentos).
+  // (2026-12-02) Los comentarios internos de los documentos (ícono junto a la
+  // OC, la guía y la factura, y la columna «Observación») quedan FUERA de ese
+  // solo lectura: los edita cualquiera que vea Trazabilidad. Pedido de Ariel
+  // para Francisco (rol ventas). Cada cambio queda con autor, fecha e historial.
   const soloLectura = esVentas;
 
   // Reload counter para forzar recargas desde subir/eliminar factura
@@ -2566,7 +2570,6 @@ export default function Trazabilidad() {
           lics={data}
           documentosMap={documentosMap}
           puedeEmitir={puedeEmitirBsale && !soloLectura}
-          soloLectura={soloLectura}
           estadosBsale={estadosBsale}
           onRefrescar={(licId) => refrescarDocumentosLic(licId)}
           onAviso={(tipo, mensaje) => setToast({ type: tipo, message: mensaje })}
@@ -3156,7 +3159,6 @@ export default function Trazabilidad() {
                                       comentarioAt={oc.comentario_at}
                                       comentarioPor={oc.comentario_por}
                                       nombreDocumento={`la orden de compra${oc.numero ? ` N° ${oc.numero}` : ""}`}
-                                      soloLectura={soloLectura}
                                       onGuardado={(r) => alGuardarComentario(lic.id, r)}
                                     />
                                     {oc.numero && (
@@ -3230,7 +3232,6 @@ export default function Trazabilidad() {
                                     comentarioAt={guia.comentario_at}
                                     comentarioPor={guia.comentario_por}
                                     nombreDocumento={`la guía${guia.numero ? ` N° ${guia.numero}` : ""}`}
-                                    soloLectura={soloLectura}
                                     onGuardado={(r) => alGuardarComentario(lic.id, r)}
                                   />
                                 </div>
@@ -3302,7 +3303,6 @@ export default function Trazabilidad() {
                                   comentarioAt={factura.comentario_at}
                                   comentarioPor={factura.comentario_por}
                                   nombreDocumento={`la ${factura.descripcion === "Boleta electrónica" ? "boleta" : "factura"}${factura.numero ? ` N° ${factura.numero}` : ""}`}
-                                  soloLectura={soloLectura}
                                   onGuardado={(r) => alGuardarComentario(lic.id, r)}
                                 />
                               </div>
@@ -3454,7 +3454,6 @@ export default function Trazabilidad() {
                           >
                             <ObservacionesDocumentos
                               docs={getDocsForLic(lic.id)}
-                              soloLectura={soloLectura}
                               onGuardado={(r) => alGuardarComentario(lic.id, r)}
                             />
                           </td>

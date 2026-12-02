@@ -58,7 +58,7 @@ export function Paginas({ pagina, total, porPagina, onCambiar }) {
   );
 }
 
-export default function FacturasTrazabilidad({ lics = [], documentosMap = {}, puedeEmitir = false, soloLectura = false, estadosBsale, onRefrescar, onAviso, onComentario }) {
+export default function FacturasTrazabilidad({ lics = [], documentosMap = {}, puedeEmitir = false, estadosBsale, onRefrescar, onAviso, onComentario }) {
   const [pendientes, setPendientes] = useState(null);
   const [cargandoPend, setCargandoPend] = useState(false);
   const [q, setQ] = useState("");
@@ -468,7 +468,6 @@ export default function FacturasTrazabilidad({ lics = [], documentosMap = {}, pu
                             comentarioAt={f.comentario_at}
                             comentarioPor={f.comentario_por}
                             nombreDocumento={`la ${f.esBoleta ? "boleta" : "factura"}${f.numero ? ` N° ${f.numero}` : ""}`}
-                            soloLectura={soloLectura}
                             onGuardado={(r) => onComentario?.(f.lic.id, r)}
                           />
                         </div>

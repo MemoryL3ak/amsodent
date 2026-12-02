@@ -775,8 +775,11 @@ envía a Bsale, no sale en el PDF ni en el correo al cliente. Después se lee o
 se edita con el ícono de globo junto al N° del documento: en Trazabilidad (guía
 y factura de cada ciclo, y pestaña Facturas), en Emitidas de Facturación y en
 Venta directa. El globo se ve amarillo si el documento ya tiene comentario y al
-pasar el mouse muestra el texto; «Borrar comentario» lo quita. Quien tiene
-Trazabilidad solo de lectura (rol ventas) puede leerlo, no editarlo. El reporte
+pasar el mouse muestra el texto; «Borrar comentario» lo quita. Desde el
+02-12-2026 lo puede escribir, editar y borrar CUALQUIERA que vea Trazabilidad,
+también quien la tiene solo de lectura (rol ventas): ese solo lectura sigue
+valiendo para subir o eliminar documentos, cambiar el estado de entrega y
+cerrar ciclos, no para los comentarios. El reporte
 de Trazabilidad lo trae en la hoja Documentos, columna «Comentario Interno», y
 cada cambio queda en el historial de acciones de la cotización. No confundir
 con la «Observación» de la guía (esa sí va a Bsale como atributo del documento)
