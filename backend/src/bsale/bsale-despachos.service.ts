@@ -6,6 +6,7 @@ import { BsaleService } from './bsale.service';
 import { BsaleClientesService } from './bsale-clientes.service';
 import { LotesService, notaConLotes } from '../inventario/lotes.service';
 import { ACTIVITY_MAX, mismoGiro, opcionesDeGiro, textoDeGiros } from './bsale-giros';
+import { documentoDelIntento, planIncierta } from './emision-incierta';
 import {
   BsaleFacturacionService,
   epochAFecha,
@@ -949,6 +950,40 @@ export class BsaleDespachosService {
     });
   }
 
+  /* Intento anterior «incierta» (Bsale no respondió o dio 5xx): se busca en
+     Bsale el documento con ese `salesId`. Si no existe, vuelve sin más y la
+     emisión sigue (el intento se reutiliza). Si existe, si es muy reciente o
+     si no se pudo comprobar, lanza el motivo y NO se emite. */
+  private async resolverIncierta(previa: any, salesId: string): Promise<void> {
+    const MANUAL = 'El intento anterior quedó sin confirmar: revisa en Bsale si el documento se emitió antes de volver a intentar (vuelve a abrir el borrador: lo ya despachado se descuenta solo).';
+    const plan = planIncierta(previa);
+    if (plan.accion === 'manual') throw new ConflictException(MANUAL);
+    if (plan.accion === 'esperar') {
+      throw new ConflictException(`El intento anterior quedó sin confirmar hace muy poco. Espera ${plan.segundos > 60 ? `${Math.ceil(plan.segundos / 60)} minutos` : 'un minuto'} y vuelve a intentar: el sistema revisará en Bsale si el documento se emitió.`);
+    }
+    let doc: any = null;
+    try {
+      const docs = await this.facturacion.todos('/documents.json', `&emissiondaterange=[${plan.desde},${plan.hasta}]`);
+      doc = documentoDelIntento(docs, salesId);
+    } catch (e: any) {
+      throw new ConflictException(`El intento anterior quedó sin confirmar y ahora no se pudo revisar en Bsale (${String(e?.message || e).slice(0, 80)}). Vuelve a intentar en un momento.`);
+    }
+    const db = this.supabase.getClient();
+    if (!doc) {
+      this.logger.warn(`Emisión ${salesId} estaba sin confirmar: comprobado en Bsale que no se emitió, se reintenta.`);
+      return;
+    }
+    // Sí se emitió: queda anotado (el próximo intento ya no choca con este) y no se emite otro.
+    await db.from('bsale_emisiones').update({
+      estado: 'emitida', respuesta: doc, bsale_id: Number(doc?.id) || null, numero: doc?.number != null ? String(doc.number) : null,
+      neto: Number(doc?.netAmount) || null, total: Number(doc?.totalAmount) || null, url_pdf: doc?.urlPdf || doc?.urlPublicView || null,
+      fecha_emision: epochAFecha(doc?.emissionDate), error: 'Emitida en Bsale sin respuesta (504): reconocida después por su salesId. Falta registrarla en la cotización.',
+      updated_at: new Date().toISOString(),
+    }).eq('id', previa.id);
+    this.logger.warn(`Emisión ${salesId} estaba sin confirmar: SÍ existe en Bsale con el N° ${doc?.number}. No se emite de nuevo.`);
+    throw new ConflictException(`El intento anterior SÍ se emitió en Bsale: quedó con el N° ${doc?.number}. No se emitió de nuevo. Súbelo a la cotización en Trazabilidad con ese número y vuelve a abrir el borrador.`);
+  }
+
   // ── Emisión real (común) ───────────────────────────────────────────────
 
   async emitirReal(p: {
@@ -967,15 +1002,14 @@ export class BsaleDespachosService {
       origen_doc_id: p.origenDocId, lineas: p.lineas, estado: 'enviando', solicitud: p.solicitud, usuario: p.usuario.email || null,
       error: null as string | null, updated_at: new Date().toISOString(),
     };
-    const { data: previa, error: errPrevia } = await db.from('bsale_emisiones').select('id, estado, updated_at').eq('sales_id', p.salesId).maybeSingle();
+    const { data: previa, error: errPrevia } = await db.from('bsale_emisiones').select('id, estado, updated_at, tipo, solicitud').eq('sales_id', p.salesId).maybeSingle();
     if (errPrevia) throw new BadRequestException('Falta aplicar la migración de emisiones de Bsale (bsale_emisiones). Sin ese registro no se emite.');
     let emisionId: number;
     if (previa) {
       const reciente = Date.now() - new Date((previa as any).updated_at).getTime() < 90 * 1000;
       if ((previa as any).estado === 'enviando' && reciente) throw new ConflictException('Ya hay una emisión en curso para esta orden. Espera un momento.');
-      if ((previa as any).estado === 'incierta') {
-        throw new ConflictException('El intento anterior quedó sin confirmar: revisa en Bsale si el documento se emitió antes de volver a intentar (vuelve a abrir el borrador: lo ya despachado se descuenta solo).');
-      }
+      // (2026-12-02) Antes bloqueaba para siempre: ahora se comprueba en Bsale (emision-incierta.ts).
+      if ((previa as any).estado === 'incierta') await this.resolverIncierta(previa, p.salesId);
       const { error } = await db.from('bsale_emisiones').update(fila).eq('id', (previa as any).id);
       if (error) throw new BadRequestException(error.message);
       emisionId = (previa as any).id;

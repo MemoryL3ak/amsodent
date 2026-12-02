@@ -795,6 +795,14 @@ muestran el botón: si una guía de reparto propio no lo tiene, es porque quedó
 registrada con otro transporte. La recepción conforme también aparece en los documentos de la
 cotización y en la hoja Documentos del reporte de Trazabilidad. Quien tiene
 Trazabilidad solo de lectura (vendedores) la ve pero no la sube ni la borra.
+SI BSALE NO RESPONDE AL EMITIR (desde el 02-12-2026): el intento queda "sin
+confirmar" (no se sabe si el documento salió) y aparece "El intento anterior
+quedó sin confirmar". No hay que pedir que lo destraben: se espera unos 3
+minutos y se vuelve a emitir; el sistema revisa solo en Bsale. Si el documento
+no se emitió, emite normalmente. Si sí se había emitido, no emite otro y dice
+con qué número quedó, para subirlo a la cotización en Trazabilidad. Vale para
+guías, facturas y boletas; en notas de crédito y débito hay que revisar en
+Bsale a mano.
 
 EMITIR FACTURA EN BSALE (administración, contabilidad y jefe_ventas_especial).
 Hay dos entradas a lo mismo: el módulo FACTURACIÓN (/facturacion, menú
