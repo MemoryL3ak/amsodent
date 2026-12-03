@@ -25,11 +25,12 @@ export const LUCES = [
   { id: "fijas", label: "Fijas" },
 ];
 
-// Cuánto se adorna: «festivo» deja libre el área de trabajo (nada cruza ni
-// tapa el contenido); «full» es la versión recargada, para quien la quiera.
+// Intensidad de los adornos: la normal (`festivo`) deja libre el área de
+// trabajo (nada cruza ni tapa el contenido); la máxima (`full`) es la versión
+// recargada, para quien la quiera.
 export const NIVELES = [
-  { id: "festivo", label: "Festivo" },
-  { id: "full", label: "A todo dar" },
+  { id: "festivo", label: "Normal" },
+  { id: "full", label: "Máxima" },
 ];
 
 const PREFS_BASE = {

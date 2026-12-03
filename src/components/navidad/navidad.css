@@ -39,8 +39,8 @@
 }
 
 /* ── Guirnalda de pino ───────────────────────────────────────── */
-/* Dos tamaños (`data-nivel`). «Festivo», el de siempre: 23 px, sin colgantes;
-   la pantalla baja apenas 8 px. «A todo dar»: 55 px con colgantes, y cada
+/* Dos tamaños (`data-nivel`). Intensidad normal (`festivo`): 23 px, sin colgantes;
+   la pantalla baja apenas 8 px. Máxima (`full`): 55 px con colgantes, y cada
    pantalla baja `--nvd-techo`. Los títulos parten a los 20 px del borde. */
 .nvd-guirnalda {
   position: absolute;
@@ -643,7 +643,7 @@
   transform: rotate(90deg);
 }
 
-/* «Festivo»: escena más baja, para no empujar tanto el menú */
+/* Intensidad normal: escena más baja, para no empujar tanto el menú */
 .nvd-on[data-nvd-nivel="festivo"] .nvd-tarjeta {
   height: 154px;
   margin-top: 22px;
@@ -775,7 +775,7 @@
 @media (max-width: 900px) {
   .nvd-solo-ancho { display: none; }
 }
-/* «Festivo»: más bajo y con las piezas más chicas */
+/* Intensidad normal: más bajo y con las piezas más chicas */
 .nvd-on[data-nvd-nivel="festivo"] .nvd-paisaje {
   --nvd-escala: .72;
   height: 112px;
@@ -876,10 +876,10 @@
 .nvd-panel.es-al-lado::before {
   content: "";
   position: absolute;
-  left: -6px;
-  top: 30px;
-  width: 14px;
-  height: 14px;
+  left: -5px;
+  top: 22px;
+  width: 12px;
+  height: 12px;
   border-radius: 3px;
   background: var(--nvd-noche);
   transform: rotate(45deg);
@@ -888,8 +888,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 12px 20px;
+  gap: 8px;
+  padding: 8px 10px 15px;
   border-radius: 16px 16px 0 0;
   color: #ffffff;
   overflow: hidden;
@@ -905,15 +905,15 @@
   left: 0;
   right: 0;
   bottom: -1px;
-  height: 12px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='12' viewBox='0 0 96 12'%3E%3Cpath d='M-2 8 C8 2 16 2 24 6 C32 10 40 3 50 4 C60 5 64 10 74 8 C84 6 88 3 98 8 V14 H-2Z' fill='%23ffffff'/%3E%3C/svg%3E") repeat-x left bottom / 96px 12px;
+  height: 9px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='12' viewBox='0 0 96 12'%3E%3Cpath d='M-2 8 C8 2 16 2 24 6 C32 10 40 3 50 4 C60 5 64 10 74 8 C84 6 88 3 98 8 V14 H-2Z' fill='%23ffffff'/%3E%3C/svg%3E") repeat-x left bottom / 72px 9px;
 }
 .nvd-panel-mascota {
   flex: none;
-  width: 46px;
+  width: 32px;
   height: auto;
   overflow: visible;
-  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .3));
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .3));
 }
 .nvd-panel-titulos {
   flex: 1;
@@ -922,22 +922,25 @@
 .nvd-panel-titulos strong {
   display: block;
   font-family: var(--nvd-letra);
-  font-size: 23px;
+  font-size: 19px;
   font-weight: 700;
   line-height: 1.05;
   color: var(--nvd-oro-claro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nvd-panel-titulos span {
   display: block;
-  margin-top: 3px;
-  font-size: 12.5px;
+  margin-top: 1px;
+  font-size: 11.5px;
   color: rgba(255, 255, 255, .86);
 }
 .nvd-panel-cerrar {
   flex: none;
   align-self: flex-start;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -952,75 +955,57 @@
 .nvd-panel-cuerpo {
   display: flex;
   flex-direction: column;
-  gap: 13px;
-  padding: 10px 14px 14px;
+  gap: 8px;
+  padding: 8px 10px 10px;
 }
-.nvd-panel-nota {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text-soft);
-}
-.nvd-opcion {
+/* Cada opción en una fila: nombre a la izquierda, control a la derecha */
+.nvd-fila {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.nvd-opcion-fila {
-  flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  min-height: 26px;
 }
-.nvd-opcion-nombre {
-  display: flex;
+.nvd-fila-apilada {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.nvd-fila-nombre {
+  flex: none;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text);
 }
-.nvd-opcion-nombre svg {
+.nvd-fila-nombre svg {
   flex: none;
   color: var(--primary-dark);
 }
-.nvd-opcion-nombre small {
-  display: block;
-  margin-top: 1px;
-  font-size: 11.5px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: var(--text-muted);
-}
-.nvd-opcion-aviso {
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--text-muted);
-}
-.nvd-opcion-aviso-caja {
-  padding: 9px 10px;
-  border-radius: 10px;
+.nvd-fila-aviso {
+  padding: 4px 8px;
+  border-radius: 9px;
   background: #fff8e6;
   box-shadow: inset 0 0 0 1px #f3dfa6;
 }
-.nvd-opcion-aviso-caja .nvd-opcion-nombre { align-items: flex-start; }
-.nvd-opcion-aviso-caja .nvd-opcion-nombre svg { margin-top: 2px; }
 .nvd-segmentos {
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 10px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
   background: #eef3f5;
 }
 .nvd-segmentos button {
   flex: 1 1 auto;
-  padding: 6px 8px;
+  padding: 4px 7px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: #55616d;
-  font: 500 12.5px/1.2 var(--font);
+  font: 500 11.5px/1.2 var(--font);
+  white-space: nowrap;
   cursor: pointer;
   transition: background .15s ease, color .15s ease;
 }
@@ -1034,11 +1019,11 @@
 .nvd-interruptor {
   flex: none;
   position: relative;
-  width: 40px;
-  height: 22px;
+  width: 34px;
+  height: 19px;
   padding: 0;
   border: 0;
-  border-radius: 11px;
+  border-radius: 10px;
   background: #cbd5df;
   cursor: pointer;
   transition: background .2s ease;
@@ -1047,31 +1032,32 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
   transition: transform .2s cubic-bezier(.3, 1.4, .5, 1);
 }
 .nvd-interruptor.es-encendido { background: linear-gradient(135deg, #2fa866, #157a6c); }
-.nvd-interruptor.es-encendido span { transform: translateX(18px); }
+.nvd-interruptor.es-encendido span { transform: translateX(15px); }
 
 .nvd-panel-acciones {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  margin-top: 2px;
 }
 .nvd-boton {
-  flex: 1 1 128px;
+  flex: 1 1 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 5px;
+  padding: 6px 6px;
   border: 1px solid transparent;
-  border-radius: 10px;
-  font: 600 12.5px/1.2 var(--font);
+  border-radius: 9px;
+  font: 600 11.5px/1.2 var(--font);
+  white-space: nowrap;
   cursor: pointer;
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
@@ -1084,17 +1070,14 @@
 .nvd-boton-fiesta {
   background: linear-gradient(135deg, #e5383b, var(--nvd-rojo-oscuro));
   color: #ffffff;
-  box-shadow: 0 5px 12px -4px rgba(200, 30, 45, .6);
 }
-.nvd-boton-fiesta:hover:not(:disabled) { box-shadow: 0 7px 16px -4px rgba(200, 30, 45, .75); }
 .nvd-boton-trineo {
   background: linear-gradient(135deg, #1e9295, var(--nvd-pino));
   color: #ffffff;
-  box-shadow: 0 5px 12px -4px rgba(12, 59, 64, .6);
 }
-.nvd-boton-trineo:hover:not(:disabled) { box-shadow: 0 7px 16px -4px rgba(12, 59, 64, .75); }
+.nvd-boton-fiesta:hover:not(:disabled),
+.nvd-boton-trineo:hover:not(:disabled) { filter: brightness(1.08); }
 .nvd-boton-apagar {
-  flex-basis: 100%;
   background: #ffffff;
   border-color: var(--border-strong);
   color: var(--text-soft);
@@ -1102,12 +1085,6 @@
 .nvd-boton-apagar:hover {
   background: var(--neutral-bg);
   color: var(--text);
-}
-.nvd-panel-pie {
-  margin: 0;
-  font-size: 11.5px;
-  text-align: center;
-  color: var(--text-muted);
 }
 
 /* ── Login ───────────────────────────────────────────────────── */

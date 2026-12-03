@@ -124,7 +124,7 @@ function tramoPino({ ancho, y0, caida, n, largo, semilla }) {
 }
 
 const PINO_ARRIBA = tramoPino({ ancho: 176, y0: 6, caida: 13, n: 46, largo: [6.5, 10.5], semilla: 11 });
-// «Festivo»: más angosta y sin colgantes, para no quitarle alto a la pantalla.
+// Intensidad normal: más angosta y sin colgantes, para no quitarle alto a la pantalla.
 const PINO_COMPACTO = tramoPino({ ancho: 150, y0: 4, caida: 6, n: 40, largo: [4.5, 7.5], semilla: 23 });
 const PINO_MENU = tramoPino({ ancho: 128, y0: 5, caida: 8, n: 34, largo: [5, 8.5], semilla: 57 });
 
@@ -496,7 +496,7 @@ export function TrineoNavidad({ dentro = false }) {
 
   // En la plataforma solo pasa si se le llama desde el panel: cruzar encima
   // del trabajo distrae. Pasa solo en el login (una vez, a poco de entrar) y,
-  // con los adornos «a todo dar», también cada varios minutos.
+  // con la intensidad máxima, también cada varios minutos.
   useEffect(() => {
     if (!conDetalles) return undefined;
     const volar = () => { if (!document.hidden) setVuelo((v) => v + 1); };
@@ -581,8 +581,8 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, nombre, onCerrar }) {
   useLayoutEffect(() => {
     function ubicar() {
       const r = ancla.current?.getBoundingClientRect();
-      const alto = panelRef.current?.offsetHeight || 460;
-      const ancho = Math.min(326, window.innerWidth - 24);
+      const alto = panelRef.current?.offsetHeight || 300;
+      const ancho = Math.min(292, window.innerWidth - 24);
       if (!r) return;
       const cabeAlLado = r.right + 14 + ancho <= window.innerWidth - 8;
       const left = cabeAlLado ? r.right + 14 : Math.max(12, Math.min(r.left, window.innerWidth - ancho - 12));
@@ -632,19 +632,9 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, nombre, onCerrar }) {
       </div>
 
       <div className="nvd-panel-cuerpo">
-        <p className="nvd-panel-nota">
-          La plataforma se vistió de Navidad. Deja los adornos a tu gusto: el ajuste queda guardado en este navegador.
-        </p>
-
         {pideQuietud && (
-          <div className="nvd-opcion nvd-opcion-fila nvd-opcion-aviso-caja">
-            <div className="nvd-opcion-nombre">
-              <Play size={14} />
-              <span>
-                Animar los adornos
-                <small>Tu equipo tiene las animaciones apagadas: sin esto quedan quietos y sin nieve.</small>
-              </span>
-            </div>
+          <div className="nvd-fila nvd-fila-aviso" title="Tu equipo tiene las animaciones apagadas: sin esto los adornos quedan quietos y sin nieve.">
+            <span className="nvd-fila-nombre"><Play size={13} /> Animar igual</span>
             <Interruptor
               encendido={prefs.movimiento === true}
               etiqueta="Animar los adornos"
@@ -653,51 +643,46 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, nombre, onCerrar }) {
           </div>
         )}
 
-        <div className="nvd-opcion">
-          <div className="nvd-opcion-nombre"><Sparkles size={14} /> Cuánto adornar</div>
-          <Segmentos etiqueta="Cuánto adornar" opciones={NIVELES} valor={prefs.nivel} onChange={(nivel) => guardarPrefsNavidad({ nivel })} />
-          <small className="nvd-opcion-aviso">
-            {prefs.nivel === "full"
-              ? "Guirnalda grande con colgantes y trineo que pasa solo."
-              : "Deja libre el área de trabajo: nada cruza ni tapa el contenido."}
-          </small>
+        <div className="nvd-fila" title="Normal: deja libre el área de trabajo. Máxima: guirnalda grande con colgantes y trineo que pasa solo.">
+          <span className="nvd-fila-nombre"><Sparkles size={13} /> Intensidad</span>
+          <Segmentos etiqueta="Intensidad de los adornos" opciones={NIVELES} valor={prefs.nivel} onChange={(nivel) => guardarPrefsNavidad({ nivel })} />
         </div>
 
-        <div className="nvd-opcion">
-          <div className="nvd-opcion-nombre"><Snowflake size={14} /> Nieve</div>
+        <div className="nvd-fila">
+          <span className="nvd-fila-nombre"><Snowflake size={13} /> Nieve</span>
           <Segmentos etiqueta="Nieve" opciones={NIEVES} valor={prefs.nieve} onChange={(nieve) => guardarPrefsNavidad({ nieve })} />
         </div>
 
-        <div className="nvd-opcion">
-          <div className="nvd-opcion-nombre"><Lightbulb size={14} /> Guirnalda de luces</div>
+        <div className="nvd-fila nvd-fila-apilada">
+          <span className="nvd-fila-nombre"><Lightbulb size={13} /> Luces</span>
           <Segmentos etiqueta="Luces" opciones={LUCES} valor={prefs.luces} onChange={(luces) => guardarPrefsNavidad({ luces })} />
         </div>
 
-        <div className="nvd-opcion nvd-opcion-fila">
-          <div className="nvd-opcion-nombre"><Gift size={14} /> Gorros, pino, paisaje y trineo</div>
+        <div className="nvd-fila">
+          <span className="nvd-fila-nombre"><Gift size={13} /> Gorros, paisaje y trineo</span>
           <Interruptor
             encendido={prefs.detalles}
-            etiqueta="Gorros, pino, paisaje y trineo"
+            etiqueta="Gorros, paisaje y trineo"
             onChange={(detalles) => guardarPrefsNavidad({ detalles })}
           />
         </div>
 
         <div className="nvd-panel-acciones">
-          <button type="button" className="nvd-boton nvd-boton-fiesta" onClick={sacudirNieve} disabled={prefs.nieve === "no" || quieto}>
-            <Wind size={14} /> Sacudir la nieve
+          <button type="button" className="nvd-boton nvd-boton-fiesta" onClick={sacudirNieve} disabled={prefs.nieve === "no" || quieto} title="Sacudir la nieve">
+            <Wind size={13} /> Sacudir
           </button>
-          <button type="button" className="nvd-boton nvd-boton-trineo" onClick={llamarTrineo} disabled={!prefs.detalles}>
-            <Gift size={14} /> Llamar al trineo
+          <button type="button" className="nvd-boton nvd-boton-trineo" onClick={llamarTrineo} disabled={!prefs.detalles} title="Llamar al trineo">
+            <Gift size={13} /> Trineo
           </button>
           <button
             type="button"
             className="nvd-boton nvd-boton-apagar"
             onClick={() => { guardarPrefsNavidad({ activo: false }); onCerrar(); }}
+            title="Apagar los adornos (se retiran solos el 7 de enero)"
           >
-            <Power size={14} /> Apagar adornos
+            <Power size={13} /> Apagar
           </button>
         </div>
-        <p className="nvd-panel-pie">Los adornos se retiran solos el 7 de enero.</p>
       </div>
     </div>,
     document.body,

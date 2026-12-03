@@ -1918,35 +1918,35 @@ girasol 🌻). Hoy ayuda en:
   diciembre al 6 de enero la plataforma y la pantalla de ingreso se adornan
   solas y el 7 de enero se retiran solas. Es solo decoración: no cambia datos,
   no recibe clics y no sale en impresiones ni en los PDF. Por defecto vienen en
-  «Festivo», pensado para trabajar sin estorbo: nieve suave (puntos chicos),
-  guirnalda de pino con luces y moños en el borde de arriba (la pantalla baja
-  solo 8 px), gorro en el logo y en la foto del usuario, acebo junto al título
-  y un paisaje nevado al pie de cada pantalla (cabaña, pinos y la mascota: un
-  diente con gorro y bufanda). Nada cruza ni tapa el contenido.
+  intensidad «Normal», pensada para trabajar sin estorbo: nieve suave (puntos
+  chicos), guirnalda de pino con luces y moños en el borde de arriba (la
+  pantalla baja solo 8 px), gorro en el logo y en la foto del usuario, acebo
+  junto al título y un paisaje nevado al pie de cada pantalla (cabaña, pinos y
+  la mascota: un diente con gorro y bufanda). Nada cruza ni tapa el contenido.
   · Arriba del menú lateral hay una escena nocturna con la cuenta regresiva en
     vivo (días, horas, minutos y segundos para Navidad; pasada la Navidad,
-    para el Año Nuevo). El botón de perillas de esa escena abre «Adornos
-    navideños»: «Cuánto adornar» (Festivo / A todo dar), Nieve (Sin nieve /
-    Suave / Nevazón), Guirnalda de luces (Apagadas / Titilar / Carrera /
-    Latido / Fijas), el interruptor «Gorros, pino, paisaje y trineo»,
-    «Sacudir la nieve» (una ráfaga de unos segundos; también al hacer clic en
-    el arbolito), «Llamar al trineo» (cruza la pantalla una vez) y «Apagar
-    adornos».
-  · «A todo dar» es la versión recargada, para quien la quiera: guirnalda
-    grande con colgantes que se mecen (la pantalla baja 38 px), escena y
-    paisaje más grandes y el trineo pasando solo cada unos 4 minutos. La
-    «Nevazón» agrega cristales grandes que pasan por encima del contenido.
-  · Si molestan para trabajar: volver a «Festivo», «Sin nieve», luces
-    «Apagadas» (la pantalla vuelve a su altura normal) o «Apagar adornos».
-    Apagados queda una franja «Adornos navideños apagados · Encender» en el
-    mismo lugar.
+    para el Año Nuevo). El botón de perillas de esa escena abre un panel chico
+    con: «Intensidad» (Normal / Máxima), «Nieve» (Sin nieve / Suave /
+    Nevazón), «Luces» (Apagadas / Titilar / Carrera / Latido / Fijas), el
+    interruptor «Gorros, paisaje y trineo» y tres botones: «Sacudir» (una
+    ráfaga de nieve de unos segundos; también al hacer clic en el arbolito),
+    «Trineo» (cruza la pantalla una vez) y «Apagar». Con el menú contraído, la
+    escena es una ficha con el arbolito y el clic abre ese mismo panel.
+  · «Máxima» es la versión recargada, para quien la quiera: guirnalda grande
+    con colgantes que se mecen (la pantalla baja 38 px), escena y paisaje más
+    grandes y el trineo pasando solo cada unos 4 minutos. La «Nevazón» agrega
+    cristales grandes que pasan por encima del contenido.
+  · Si molestan para trabajar: intensidad «Normal», «Sin nieve», luces
+    «Apagadas» (la pantalla vuelve a su altura normal) o «Apagar». Apagados
+    queda una franja «Adornos navideños apagados · Encender» en el mismo
+    lugar.
   · Si se ven quietos y sin nieve: el equipo tiene las animaciones apagadas
     (Windows: Configuración > Accesibilidad > Efectos visuales > Efectos de
-    animación). En ese caso el panel muestra «Animar los adornos»; al
-    activarlo se animan igual.
+    animación). En ese caso el panel muestra «Animar igual»; al activarlo se
+    animan igual.
   · El ajuste es de cada persona y de cada navegador (no se guarda en el
-    servidor): en otro computador parte con los valores iniciales (Festivo,
-    nieve suave, luces titilando).
+    servidor): en otro computador parte con los valores iniciales (intensidad
+    Normal, nieve suave, luces titilando).
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;
