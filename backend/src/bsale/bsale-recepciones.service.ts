@@ -8,6 +8,7 @@ import { LotesService, MIGRACION_LOTES, fechaCorta, fechaValida, normLote } from
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
 // Solo la regla (sin dependencias): ProductosModule ya importa a BsaleModule, no al revés.
 import { costoMayor, mensajeCostoMayor } from '../productos/costos-recepcion';
+import { MIGRACION_EDICION_RECEPCION, edicionesDe, prepararCorreccion, puedeDejarLote, registroEdicion, totalCosto } from './recepcion-edicion';
 
 /* ============================================================================
    Recepción de stock (la de Bsale) — 2026-11-06
@@ -489,11 +490,76 @@ export class BsaleRecepcionesService {
       usuario_email: r.usuario_email || '',
       created_at: r.created_at,
       lineas: lineas.map((l) => ({
+        // (2026-12-03) El id de la línea permite corregirla; `ediciones` es el rastro de sus correcciones.
+        id: Number(l.id) > 0 ? Number(l.id) : null,
         producto_id: Number(l.producto_id), sku: l.sku || '', nombre: l.nombre || '', lote: l.lote || '', vencimiento: l.vencimiento ? String(l.vencimiento).slice(0, 10) : null,
         cantidad: Number(l.cantidad) || 0, costo_unitario: Number(l.costo_unitario) || 0,
         subtotal: Math.round((Number(l.cantidad) || 0) * (Number(l.costo_unitario) || 0)),
+        ediciones: edicionesDe(l.ediciones),
       })),
     };
+  }
+
+  /* ── Corregir una línea de una recepción registrada (2026-12-03) ───────────
+     Pedido de Ariel: «permitir editar las filas» de la recepción, también
+     después de registrada. Se corrige lote, vencimiento y costo neto unitario;
+     la cantidad y el producto no (ya entraron a Bsale y al inventario). Las
+     reglas y el porqué están en recepcion-edicion.ts. */
+  async corregirLinea(recepcionId: number, lineaId: number, body: any, email: string) {
+    const { data: cab, error: eCab } = await this.db.from('recepciones_stock').select('id, estado').eq('id', recepcionId).maybeSingle();
+    if (eCab) throw new BadRequestException(this.sinTabla(eCab) ? MIGRACION : eCab.message);
+    if (!cab) throw new NotFoundException('Esa recepción no existe.');
+    if (cab.estado !== 'registrada') throw new BadRequestException('Solo se corrigen las líneas de una recepción registrada: esta no llegó a entrar al stock.');
+    const { data: linea, error: eLin } = await this.db.from('recepcion_stock_lineas').select('*').eq('id', lineaId).eq('recepcion_id', recepcionId).maybeSingle();
+    if (eLin) throw new BadRequestException(eLin.message);
+    if (!linea) throw new NotFoundException('Esa línea no es de esta recepción.');
+    if (!('ediciones' in (linea as any))) throw new BadRequestException(MIGRACION_EDICION_RECEPCION);
+
+    const { correccion, error } = prepararCorreccion({ lote: linea.lote, vencimiento: linea.vencimiento, costo_unitario: Number(linea.costo_unitario) || 0 }, body);
+    if (!correccion) throw new BadRequestException(error || 'No se pudo leer la corrección.');
+    const loteAnterior = Number(linea.lote_id) > 0 ? Number(linea.lote_id) : null;
+
+    // El lote que deja no puede quedar con menos unidades recibidas que las que ya despacharon las guías.
+    if (correccion.cambiaLote && loteAnterior) {
+      const uso = await this.lotes.usoDeLote(loteAnterior);
+      if (!puedeDejarLote({ recibidoLote: uso.recibido, despachadoLote: uso.despachado, cantidadLinea: Number(linea.cantidad) || 0 })) {
+        throw new BadRequestException(
+          `El lote ${correccion.antes.lote} ya tiene ${uso.despachado.toLocaleString('es-CL')} unidad(es) despachadas en guías y sin esta línea le quedarían ${Math.max(0, uso.recibido - (Number(linea.cantidad) || 0)).toLocaleString('es-CL')} recibidas: no se puede cambiar el lote ni el vencimiento de esta línea. El costo sí se puede corregir.`,
+        );
+      }
+    }
+
+    const cambios: any = {
+      lote: correccion.despues.lote || null,
+      vencimiento: correccion.despues.vencimiento,
+      costo_unitario: correccion.despues.costo_unitario,
+      ediciones: [...edicionesDe(linea.ediciones), registroEdicion(correccion, email, new Date().toISOString())].slice(-40),
+    };
+    if (correccion.cambiaLote) cambios.lote_id = null;
+    const { error: eUp } = await this.db.from('recepcion_stock_lineas').update(cambios).eq('id', lineaId);
+    if (eUp) throw new BadRequestException(/ediciones/i.test(String(eUp.message)) ? MIGRACION_EDICION_RECEPCION : eUp.message);
+
+    const avisos: string[] = [];
+    if (correccion.cambiaLote) {
+      if (correccion.despues.lote && correccion.despues.vencimiento) {
+        avisos.push(...(await this.lotes.enlazarRecepcion([{ id: lineaId, producto_id: Number(linea.producto_id), sku: String(linea.sku || ''), lote: correccion.despues.lote, vencimiento: correccion.despues.vencimiento }])));
+        try {
+          const otros = await this.lotes.otrosVencimientos([{ producto_id: Number(linea.producto_id), lote: correccion.despues.lote, vencimiento: correccion.despues.vencimiento }]);
+          for (const o of otros) avisos.push(`El lote ${o.lote} también está registrado con vencimiento ${fechaCorta(o.existente)}: con ${fechaCorta(o.vencimiento)} es otro lote. Revisa la fecha.`);
+        } catch { /* solo es un aviso */ }
+      } else {
+        avisos.push('La línea quedó sin lote o sin fecha de vencimiento: no aparecerá como lote al emitir guías.');
+      }
+      // El lote que dejó (p. ej. un código mal escrito) se borra si ya nadie lo usa.
+      if (loteAnterior) await this.lotes.borrarSiSinUso(loteAnterior);
+    }
+    if (correccion.cambiaCosto) {
+      const { data: todas } = await this.db.from('recepcion_stock_lineas').select('cantidad, costo_unitario').eq('recepcion_id', recepcionId).range(0, 999);
+      const { error: eTot } = await this.db.from('recepciones_stock').update({ total_costo: totalCosto((todas || []) as any[]) }).eq('id', recepcionId);
+      if (eTot) avisos.push(`La línea se corrigió, pero no se pudo actualizar el costo total de la recepción: ${eTot.message.slice(0, 120)}`);
+    }
+    this.logger.log(`Recepción ${recepcionId}, línea ${lineaId} corregida por ${email}: ${JSON.stringify(correccion.antes)} → ${JSON.stringify(correccion.despues)}`);
+    return { ok: true, recepcion: await this.porId(recepcionId), avisos };
   }
 
   /* Recepciones (registradas y fallidas), de la más nueva a la más antigua, con sus líneas. */

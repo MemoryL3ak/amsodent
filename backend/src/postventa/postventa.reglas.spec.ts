@@ -4,7 +4,11 @@ import {
   ESTADOS,
   LIMITE_PORTAL_24H,
   correoValido,
+  destinoAvance,
   documentoCalzaConAccion,
+  faltanMejoras,
+  mensajeAvisoAsignada,
+  mensajeAvisoAvance,
   esAbierta,
   esAccion,
   esCategoria,
@@ -31,7 +35,7 @@ import {
 } from './postventa.reglas';
 
 describe('Postventa: catálogos', () => {
-  it('trae las 8 categorías del pedido, en su orden', () => {
+  it('trae las categorías del pedido, en su orden (con «Cambio de producto», 2026-12-03)', () => {
     expect(CATEGORIAS.map((c) => c.nombre)).toEqual([
       'Productos en mal estado',
       'Fecha de vencimiento',
@@ -39,9 +43,13 @@ describe('Postventa: catálogos', () => {
       'Faltan cantidades',
       'Sobran cantidades',
       'Cambio a petición del cliente',
+      'Cambio de producto',
       'Gestión de apelación de multa',
       'Otros',
     ]);
+    expect(esCategoria('cambio_producto')).toBe(true);
+    // «Otros» queda siempre al final.
+    expect(CATEGORIAS[CATEGORIAS.length - 1].clave).toBe('otros');
   });
 
   it('valida categoría, estado y acción por su clave', () => {
@@ -221,7 +229,9 @@ describe('Postventa: validación de una solicitud nueva', () => {
   });
 
   it('un número de documento escrito a mano necesita su tipo', () => {
-    expect(validarNueva({ ...base, documento_numero: '1234' })).toEqual({ error: 'Indica si el documento afectado es una factura o una guía.' });
+    expect(validarNueva({ ...base, documento_numero: '1234' })).toEqual({ error: 'Indica si el documento afectado es una factura, una guía o una orden de compra.' });
+    // (2026-12-03) La orden de compra también puede ser el documento afectado.
+    expect(validarNueva({ ...base, documento_tipo: 'orden_compra', documento_numero: 'OC-77' })).toMatchObject({ datos: { documento_tipo: 'orden_compra', documento_numero: 'OC-77' } });
     const r: any = validarNueva({ ...base, documento_numero: ' 1234 ', documento_tipo: 'guia_despacho' });
     expect(r.datos.documento_tipo).toBe('guia_despacho');
     expect(r.datos.documento_numero).toBe('1234');
@@ -239,7 +249,8 @@ describe('Postventa: documentos y acciones', () => {
     expect(tipoAfectadoDe('factura_boleta')).toBe('factura');
     expect(tipoAfectadoDe('guia_despacho')).toBe('guia_despacho');
     expect(tipoAfectadoDe('nota_credito')).toBeNull();
-    expect(tipoAfectadoDe('orden_compra')).toBeNull();
+    expect(tipoAfectadoDe('orden_compra')).toBe('orden_compra');
+    expect(tipoAfectadoDe('comprobante_pago')).toBeNull();
   });
 
   it('cada acción acepta solo su tipo de documento', () => {
@@ -322,6 +333,40 @@ describe('Postventa: tope del portal y avisos', () => {
     expect(mensajeAvisoCliente({ id: 5, tipo: 'comentario' })).toBe('Amsodent respondió tu solicitud de postventa N° 5.');
     expect(mensajeAvisoCliente({ id: 5, tipo: 'nota_credito', documento_numero: '182' })).toBe('Emitimos una nota de crédito N° 182 por tu solicitud de postventa N° 5.');
     expect(mensajeAvisoCliente({ id: 5, tipo: 'guia_despacho' })).toBe('Emitimos una guía de despacho por tu solicitud de postventa N° 5.');
+  });
+
+  it('arma el aviso emergente al nuevo responsable', () => {
+    expect(mensajeAvisoAsignada({ id: 9, categoria: 'cambio_producto', cliente_nombre: 'Clínica Sur' }, 'Ruth Fernandez')).toBe(
+      'Ruth Fernandez te dejó como responsable de la solicitud de postventa N° 9 de Clínica Sur: Cambio de producto.',
+    );
+    expect(mensajeAvisoAsignada({ id: 9, categoria: 'otros', cliente_rut: '76123456k' })).toBe('Te dejaron como responsable de la solicitud de postventa N° 9 de 76.123.456-K: Otros.');
+  });
+
+  it('arma el aviso a quien levantó el ticket según lo que pasó', () => {
+    const base = { id: 12, cliente_nombre: 'Clínica Sur', por: 'Damaris' };
+    expect(mensajeAvisoAvance({ ...base, evento: 'tomada' })).toBe('Tu solicitud de postventa N° 12 (Clínica Sur) está en gestión: la tomó Damaris.');
+    expect(mensajeAvisoAvance({ ...base, evento: 'accion', accion: 'nota_credito', documento_numero: '182' })).toBe('Tu solicitud de postventa N° 12 (Clínica Sur): se registró nota de crédito N° 182 por Damaris.');
+    expect(mensajeAvisoAvance({ ...base, evento: 'comentario' })).toBe('Tu solicitud de postventa N° 12 (Clínica Sur) tiene un comentario nuevo de Damaris.');
+    expect(mensajeAvisoAvance({ ...base, evento: 'resuelta' })).toContain('fue resuelta por Damaris');
+    expect(mensajeAvisoAvance({ ...base, evento: 'rechazada' })).toContain('fue rechazada por Damaris: revisa el motivo');
+    expect(mensajeAvisoAvance({ ...base, evento: 'reabierta' })).toContain('se reabrió por Damaris');
+    expect(mensajeAvisoAvance({ id: 12, evento: 'responsable', responsable: 'Francisco Núñez' })).toBe('Tu solicitud de postventa N° 12 tiene responsable: Francisco Núñez.');
+    expect(mensajeAvisoAvance({ id: 12, evento: 'tomada' })).toBe('Tu solicitud de postventa N° 12 está en gestión.');
+  });
+
+  it('avisa el avance solo a quien levantó el ticket en la plataforma, y no a sí mismo', () => {
+    expect(destinoAvance({ origen: 'plataforma', creada_por: 'Ana@Amsodent.cl' }, 'otro@amsodent.cl')).toBe('ana@amsodent.cl');
+    expect(destinoAvance({ origen: 'plataforma', creada_por: 'ana@amsodent.cl' }, 'ANA@amsodent.cl ')).toBeNull();
+    // El «creada_por» del portal es el correo del cliente: su aviso va por el portal.
+    expect(destinoAvance({ origen: 'portal', creada_por: 'cliente@clinica.cl' }, 'otro@amsodent.cl')).toBeNull();
+    expect(destinoAvance({ origen: 'plataforma', creada_por: null }, 'otro@amsodent.cl')).toBeNull();
+  });
+
+  it('reconoce el rechazo de la base por falta de la migración de mejoras', () => {
+    expect(faltanMejoras({ code: '23514', message: 'new row for relation "postventa_solicitudes" violates check constraint "postventa_solicitudes_categoria_check"' })).toBe(true);
+    expect(faltanMejoras({ code: '23514', message: 'violates check constraint "postventa_solicitudes_documento_tipo_check"' })).toBe(true);
+    expect(faltanMejoras({ code: '23514', message: 'violates check constraint "postventa_solicitudes_estado_check"' })).toBe(false);
+    expect(faltanMejoras({ code: 'PGRST205', message: 'Could not find the table' })).toBe(false);
   });
 
   it('reconoce el error de tabla sin migrar', () => {

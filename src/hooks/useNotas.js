@@ -16,6 +16,8 @@ export function useNotas(activo) {
   const [error, setError] = useState("");
   const [enVuelo, setEnVuelo] = useState(0);
   const [sinGuardar, setSinGuardar] = useState({}); // id → mensaje del fallo
+  // (2026-12-03) ¿El servidor ya guarda recordatorios y estilos nuevos? (migración 20261203)
+  const [conMejoras, setConMejoras] = useState(false);
 
   const pendientes = useRef(new Map()); // id → { cambios, reloj }
   const filas = useRef(new Map()); // id → promesa del último envío
@@ -30,6 +32,7 @@ export function useNotas(activo) {
       const r = await api.get("/notas");
       if (!montado.current) return;
       setNotas(Array.isArray(r?.notas) ? r.notas : []);
+      setConMejoras(r?.recordatorios === true);
       setEstado("lista");
     } catch (e) {
       if (!montado.current) return;
@@ -137,6 +140,7 @@ export function useNotas(activo) {
     error,
     guardando: enVuelo > 0,
     sinGuardar,
+    conMejoras,
     cargar,
     crear,
     actualizar,

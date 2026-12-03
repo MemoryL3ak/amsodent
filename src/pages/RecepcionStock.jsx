@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, FlaskConical, PackagePlus, Plus, RefreshCw, ScanBarcode, Search, Store, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Building2, Check, CheckCircle2, ChevronDown, ChevronRight, Download, FlaskConical, PackagePlus, Pencil, Plus, RefreshCw, ScanBarcode, Search, Store, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
 import useAuth from "../hooks/useAuth";
 import PanelOtrasCasas from "../components/PanelOtrasCasas";
+import PanelComprasCasas from "../components/PanelComprasCasas";
 import { EscanerCodigoBarra, limpiarCodigoBarra } from "../components/CampoCodigoBarra";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
@@ -80,6 +81,37 @@ function Paginador({ pagina, total, onCambiar }) {
         <span>Página {pagina} de {paginas}</span>
         <button type="button" className="btn btn-secondary btn-sm" disabled={pagina >= paginas} onClick={() => onCambiar(pagina + 1)}>Siguiente</button>
       </span>
+    </div>
+  );
+}
+
+/* (2026-12-03) «Cambiar producto» de una fila de la recepción que se está
+   armando: un buscador dentro de la celda. Al elegir, la fila pasa a ser de
+   ese producto y conserva lo ya escrito (lote, vencimiento, cantidad y costo). */
+function CambiarProductoFila({ actualId, onElegir, onCancelar }) {
+  const [q, setQ] = useState("");
+  const { productos, buscando } = useBuscarProductos(q);
+  return (
+    <div className="cambiar-producto-fila">
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <span style={{ position: "relative", flex: "1 1 auto", minWidth: 0 }}>
+          <Search size={13} style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
+          <input autoFocus className="input buscador-cambiar-producto" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancelar(); } }} placeholder="SKU, nombre o código de barras…" style={{ width: "100%", height: 32, paddingLeft: 26 }} />
+        </span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelar} title="Dejar el producto que estaba" style={{ padding: "2px 6px" }} aria-label="Cancelar el cambio de producto"><X size={14} /></button>
+      </div>
+      {q.trim().length >= 2 && (
+        <div style={{ marginTop: 4, border: "1px solid var(--border)", borderRadius: 8, maxHeight: 170, overflowY: "auto", padding: 3, background: "var(--surface)" }}>
+          {buscando && <div style={{ padding: 8, fontSize: 12, color: "var(--text-muted)" }}>Buscando…</div>}
+          {!buscando && productos.length === 0 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-muted)" }}>Ningún producto con SKU calza con «{q.trim()}».</div>}
+          {productos.map((p) => (
+            <button key={p.id} type="button" disabled={p.id === actualId} onClick={() => onElegir(p)} style={{ display: "block", width: "100%", textAlign: "left", padding: "5px 8px", border: "none", borderRadius: 6, background: "transparent", cursor: p.id === actualId ? "default" : "pointer", fontSize: 12.5, color: "var(--text)", opacity: p.id === actualId ? 0.5 : 1 }}>
+              <span style={{ display: "block", fontWeight: 600, overflowWrap: "anywhere" }}>{p.nombre}</span>
+              <span style={{ display: "block", fontSize: 11, color: "var(--text-muted)" }}>{p.sku} · stock {num(p.stock)}{p.id === actualId ? " · es el de esta fila" : ""}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -175,6 +207,13 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
   }, []);
   const cambiar = (uid, campo, valor) => setLineas((prev) => prev.map((l) => (l.uid === uid ? { ...l, [campo]: valor } : l)));
   const quitar = (uid) => setLineas((prev) => prev.filter((l) => l.uid !== uid));
+  // (2026-12-03) «Cambiar producto»: la fila pasa a otro producto sin perder lo
+  // escrito. El costo se conserva si ya tenía uno; si no, toma el del producto nuevo.
+  const [cambiandoUid, setCambiandoUid] = useState(null);
+  const cambiarProducto = (uid, p) => {
+    setLineas((prev) => prev.map((l) => (l.uid === uid ? { ...l, producto_id: p.id, sku: p.sku, nombre: p.nombre, stock: p.stock, costo: l.costo !== "" ? l.costo : p.costo ? String(Math.round(p.costo)) : "" } : l)));
+    setCambiandoUid(null);
+  };
   // «Otro lote»: una línea más del mismo producto, justo debajo.
   const otroLote = (uid) => setLineas((prev) => {
     const i = prev.findIndex((l) => l.uid === uid);
@@ -312,7 +351,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
                     <th style={{ textAlign: "right", width: 96 }}>Cantidad</th>
                     <th style={{ textAlign: "right", width: 124 }}>Costo neto unit.</th>
                     <th style={{ textAlign: "right" }}>Subtotal</th>
-                    <th style={{ width: 64 }} aria-label="Acciones" />
+                    <th style={{ width: 92 }} aria-label="Acciones" />
                   </tr>
                 </thead>
                 <tbody>
@@ -323,8 +362,17 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
                     return (
                       <tr key={l.uid}>
                         <td style={{ minWidth: 180 }}>
-                          <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{l.nombre}</div>
-                          <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{l.sku} · stock hoy {num(l.stock)}{varios ? " · otro lote" : ""}</div>
+                          {cambiandoUid === l.uid ? (
+                            <>
+                              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginBottom: 4, overflowWrap: "anywhere" }}>Cambiar «{l.nombre}» ({l.sku}) por:</div>
+                              <CambiarProductoFila actualId={l.producto_id} onElegir={(p) => cambiarProducto(l.uid, p)} onCancelar={() => setCambiandoUid(null)} />
+                            </>
+                          ) : (
+                            <>
+                              <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{l.nombre}</div>
+                              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{l.sku} · stock hoy {num(l.stock)}{varios ? " · otro lote" : ""}</div>
+                            </>
+                          )}
                         </td>
                         <td>
                           <input className="input campo-lote-recepcion" value={l.lote} onChange={(e) => cambiar(l.uid, "lote", e.target.value.toUpperCase().slice(0, 40))} disabled={!!enviando} placeholder="Opcional" style={{ width: "100%", minWidth: 96, height: 32 }} />
@@ -341,6 +389,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
                         <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{clp(aNumero(l.cantidad) * aNumero(l.costo))}</td>
                         <td style={{ textAlign: "right" }}>
                           <span style={{ display: "inline-flex", gap: 2 }}>
+                            <button type="button" className="btn btn-ghost btn-sm btn-cambiar-producto" onClick={() => setCambiandoUid(cambiandoUid === l.uid ? null : l.uid)} disabled={!!enviando} title="Cambiar el producto de esta fila (conserva lote, vencimiento, cantidad y costo)" aria-label={`Cambiar el producto de la fila de ${l.sku}`} style={{ padding: "2px 6px", color: cambiandoUid === l.uid ? "var(--primary)" : undefined }}><ArrowLeftRight size={13} /></button>
                             <button type="button" className="btn btn-ghost btn-sm" onClick={() => otroLote(l.uid)} disabled={!!enviando} title="Otro lote de este producto (agrega una línea debajo)" style={{ padding: "2px 6px" }}><Plus size={13} /></button>
                             <button type="button" className="btn btn-ghost btn-sm" onClick={() => quitar(l.uid)} disabled={!!enviando} title="Quitar de la recepción" style={{ color: "#dc2626", padding: "2px 6px" }}><Trash2 size={13} /></button>
                           </span>
@@ -383,7 +432,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
               )}
             </div>
           )}
-          {faltanLotes && <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Lote y vencimiento son opcionales: las líneas que van sin los dos se reciben igual, pero no aparecerán como lote al emitir guías. Si un producto llegó en varios lotes, usa «+» en la fila.</div>}
+          {faltanLotes && <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Lote y vencimiento son opcionales: las líneas que van sin los dos se reciben igual, pero no aparecerán como lote al emitir guías. Si un producto llegó en varios lotes, usa «+» en la fila; si la fila quedó con el producto equivocado, cámbialo con «⇄» sin perder lo escrito.</div>}
           {error && <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 600 }}>{error}</div>}
         </div>
 
@@ -404,6 +453,119 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/* Las líneas de una recepción, en su detalle. (2026-12-03) En una recepción
+   registrada cada línea se puede CORREGIR: lote, vencimiento y costo neto
+   unitario. La cantidad y el producto no (esas unidades ya entraron a Bsale y
+   al inventario: eso se arregla con un ajuste de stock). Cada corrección queda
+   anotada en la línea con quién la hizo y qué había antes. */
+function LineasRecepcion({ r, onCorregida }) {
+  const [editando, setEditando] = useState(null); // { id, lote, vencimiento, costo }
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const corregible = r.estado === "registrada";
+
+  const abrir = (l) => { setError(""); setEditando({ id: l.id, lote: l.lote || "", vencimiento: l.vencimiento || "", costo: String(Math.round(l.costo_unitario * 100) / 100).replace(".", ",") }); };
+  const original = editando ? r.lineas.find((l) => l.id === editando.id) : null;
+  const hayCambios = !!original && (editando.lote.trim().toUpperCase() !== (original.lote || "") || (editando.vencimiento || "") !== (original.vencimiento || "") || aNumero(editando.costo) !== original.costo_unitario);
+  // Lote y vencimiento van juntos: con uno solo, la línea no queda como lote para las guías.
+  const incompleto = !!editando && (!!editando.lote.trim() !== !!editando.vencimiento);
+
+  async function guardar() {
+    if (!editando || !hayCambios || guardando) return;
+    setGuardando(true);
+    setError("");
+    try {
+      const resp = await api.put(`/recepciones-stock/${r.id}/lineas/${editando.id}`, { lote: editando.lote.trim(), vencimiento: editando.vencimiento || "", costo_unitario: editando.costo === "" ? null : aNumero(editando.costo) });
+      setEditando(null);
+      onCorregida(resp.recepcion, resp.avisos || []);
+    } catch (e) {
+      setError(e?.message || "No se pudo corregir la línea.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="table-wrap" style={{ margin: 0 }}>
+        <table className="data-table tabla-compacta tabla-texto tabla-detalle-recepcion" style={{ minWidth: 660 }}>
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Lote</th>
+              <th>Vencimiento</th>
+              <th style={{ textAlign: "right" }}>Cantidad</th>
+              <th style={{ textAlign: "right" }}>Costo neto unit.</th>
+              <th style={{ textAlign: "right" }}>Subtotal</th>
+              {corregible && <th style={{ width: 70 }} aria-label="Corregir" />}
+            </tr>
+          </thead>
+          <tbody>
+            {r.lineas.map((l, i) => {
+              const enEdicion = editando && editando.id === l.id && l.id != null;
+              const ultima = l.ediciones?.length ? l.ediciones[l.ediciones.length - 1] : null;
+              return (
+                <tr key={l.id ?? `${l.producto_id}-${i}`} className={enEdicion ? "linea-en-correccion" : undefined}>
+                  <td style={{ minWidth: 200 }}>
+                    <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                      <Link to={`/productos/editar/${l.producto_id}`} target="_blank" rel="noopener noreferrer" className="table-link" title="Abrir el producto en una pestaña nueva">{l.nombre}</Link>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      {l.sku}
+                      {ultima && (
+                        <span className="marca-linea-corregida" title={l.ediciones.map((e) => `${fechaHora(e.at)} · ${quien(e.por)}: lote ${e.antes.lote || "—"} → ${e.despues.lote || "—"}, venc. ${diaCorto(e.antes.vencimiento) || "—"} → ${diaCorto(e.despues.vencimiento) || "—"}, costo ${clp(e.antes.costo_unitario)} → ${clp(e.despues.costo_unitario)}`).join("\n")} style={{ marginLeft: 6, color: "#b45309", fontWeight: 600, cursor: "help" }}>
+                          · corregida por {quien(ultima.por)} el {fechaHora(ultima.at)}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  {enEdicion ? (
+                    <>
+                      <td><input autoFocus className="input campo-corregir-lote" value={editando.lote} onChange={(e) => setEditando({ ...editando, lote: e.target.value.toUpperCase().slice(0, 40) })} disabled={guardando} placeholder="Sin lote" style={{ width: "100%", minWidth: 96, height: 32 }} /></td>
+                      <td><input type="date" className="input campo-corregir-vencimiento" value={editando.vencimiento} onChange={(e) => setEditando({ ...editando, vencimiento: e.target.value })} disabled={guardando} style={{ width: "100%", minWidth: 128, height: 32 }} /></td>
+                      <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }} title="La cantidad ya entró a Bsale y al inventario: se corrige con un ajuste de stock">{num(l.cantidad)}</td>
+                      <td style={{ textAlign: "right" }}><input className="input campo-corregir-costo" inputMode="decimal" value={editando.costo} onChange={(e) => setEditando({ ...editando, costo: soloNumero(e.target.value) })} onKeyDown={(e) => { if (e.key === "Enter") guardar(); }} disabled={guardando} placeholder="$0" style={{ width: 108, textAlign: "right", height: 32 }} /></td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{clp(l.cantidad * aNumero(editando.costo))}</td>
+                      <td style={{ textAlign: "right" }}>
+                        <span style={{ display: "inline-flex", gap: 2 }}>
+                          <button type="button" className="btn btn-ghost btn-sm btn-guardar-correccion" onClick={guardar} disabled={!hayCambios || guardando} title={hayCambios ? "Guardar la corrección" : "No hay cambios"} aria-label="Guardar la corrección" style={{ padding: "2px 6px", color: hayCambios ? "#15803d" : undefined }}><Check size={15} /></button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setEditando(null); setError(""); }} disabled={guardando} title="Cancelar" aria-label="Cancelar la corrección" style={{ padding: "2px 6px" }}><X size={15} /></button>
+                        </span>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td style={{ whiteSpace: "nowrap", fontWeight: 600 }}>{l.lote || "—"}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>{l.vencimiento ? diaCorto(l.vencimiento) : "—"}</td>
+                      <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{num(l.cantidad)}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{clp(l.costo_unitario)}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{clp(l.subtotal)}</td>
+                      {corregible && (
+                        <td style={{ textAlign: "right" }}>
+                          {l.id != null && (
+                            <button type="button" className="btn btn-ghost btn-sm btn-corregir-linea" onClick={() => abrir(l)} disabled={guardando} title="Corregir lote, vencimiento o costo de esta línea" aria-label={`Corregir la línea de ${l.sku}`} style={{ padding: "2px 6px" }}><Pencil size={13} /></button>
+                          )}
+                        </td>
+                      )}
+                    </>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {editando && (
+        <div className="ayuda-correccion-linea" style={{ fontSize: 12, color: error ? "#dc2626" : "var(--text-muted)", fontWeight: error ? 600 : 400, marginTop: 6, lineHeight: 1.45 }}>
+          {error || (incompleto
+            ? "Lote y vencimiento van juntos: con uno solo, la línea no queda como lote para elegir en las guías."
+            : "Se corrige el lote, el vencimiento y el costo neto. La cantidad no (ya entró a Bsale y al inventario). El costo del producto no cambia y la recepción de Bsale conserva el costo con que se registró.")}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -532,17 +694,25 @@ export default function RecepcionStock() {
         </div>
       </div>
 
-      {/* (2026-11-26) Dos vistas: las recepciones de siempre y el panel de productos de otras casas dentales pedidos por el portal. */}
-      <div className="pagos-tabs tabs-recepcion-stock" role="tablist" aria-label="Vistas de Recepción de stock" style={{ marginBottom: 12 }}>
+      {/* (2026-11-26) Vistas: las recepciones de siempre y el panel de productos de otras casas dentales pedidos por el portal.
+          (2026-12-03) Ese panel pasa a llamarse «Portal Clientes» y se suma «Casas dentales»: dónde se compra más, según las recepciones. */}
+      <div className="pagos-tabs tabs-recepcion-stock" role="tablist" aria-label="Vistas de Recepción de stock" style={{ marginBottom: 12, flexWrap: "wrap" }}>
         {[
           { value: "recepciones", label: "Recepciones", Icono: PackagePlus },
-          { value: "otras_casas", label: "Otras casas dentales", Icono: Store },
+          { value: "casas", label: "Casas dentales", Icono: Building2, ayuda: "Resumen de las casas dentales (proveedores) donde más se compra, según las recepciones de stock registradas" },
+          { value: "otras_casas", label: "Portal Clientes", Icono: Store, ayuda: "Productos de otras casas dentales que los clientes piden por el portal: lo que puede llegar a bodega sin estar en nuestro catálogo" },
         ].map((p) => (
-          <button key={p.value} type="button" role="tab" aria-selected={vista === p.value} className={vista === p.value ? "activo" : ""} onClick={() => setVista(p.value)} title={p.value === "otras_casas" ? "Productos de otras casas dentales que los clientes piden por el portal: lo que puede llegar a bodega sin estar en nuestro catálogo" : undefined} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <button key={p.value} type="button" role="tab" aria-selected={vista === p.value} className={vista === p.value ? "activo" : ""} onClick={() => setVista(p.value)} title={p.ayuda} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <p.Icono size={15} /> {p.label}
           </button>
         ))}
       </div>
+
+      {vista === "casas" && (
+        recepciones === null
+          ? <div className="surface"><div className="surface-body" style={{ color: "var(--text-muted)", fontSize: 13 }}>Cargando las recepciones…</div></div>
+          : <PanelComprasCasas recepciones={recepciones} />
+      )}
 
       {vista === "otras_casas" && (
         pedidosPortal === null
@@ -652,37 +822,13 @@ export default function RecepcionStock() {
                       <td colSpan={7} style={{ background: "var(--bg)", padding: "12px 14px" }}>
                         {r.nota && <div style={{ fontSize: 12.5, color: "var(--text-soft)", marginBottom: 8 }}><strong>Nota:</strong> {r.nota}</div>}
                         {r.error && <div style={{ fontSize: 12.5, color: fallida ? "#991b1b" : "#92400e", background: fallida ? "#fef2f2" : "#fffbeb", border: `1px solid ${fallida ? "#fecaca" : "#fde68a"}`, borderRadius: 8, padding: "7px 10px", marginBottom: 8 }}>{r.error}</div>}
-                        <div className="table-wrap" style={{ margin: 0 }}>
-                          <table className="data-table tabla-compacta tabla-texto" style={{ minWidth: 600 }}>
-                            <thead>
-                              <tr>
-                                <th>Producto</th>
-                                <th>Lote</th>
-                                <th>Vencimiento</th>
-                                <th style={{ textAlign: "right" }}>Cantidad</th>
-                                <th style={{ textAlign: "right" }}>Costo neto unit.</th>
-                                <th style={{ textAlign: "right" }}>Subtotal</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {r.lineas.map((l, i) => (
-                                <tr key={`${l.producto_id}-${i}`}>
-                                  <td style={{ minWidth: 200 }}>
-                                    <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-                                      <Link to={`/productos/editar/${l.producto_id}`} target="_blank" rel="noopener noreferrer" className="table-link" title="Abrir el producto en una pestaña nueva">{l.nombre}</Link>
-                                    </div>
-                                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{l.sku}</div>
-                                  </td>
-                                  <td style={{ whiteSpace: "nowrap", fontWeight: 600 }}>{l.lote || "—"}</td>
-                                  <td style={{ whiteSpace: "nowrap" }}>{l.vencimiento ? diaCorto(l.vencimiento) : "—"}</td>
-                                  <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{num(l.cantidad)}</td>
-                                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{clp(l.costo_unitario)}</td>
-                                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{clp(l.subtotal)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        <LineasRecepcion
+                          r={r}
+                          onCorregida={(nueva, avisos) => {
+                            setRecepciones((prev) => (prev || []).map((x) => (x.id === nueva.id ? nueva : x)));
+                            setToast({ type: avisos?.length ? "warning" : "success", message: avisos?.length ? `Línea corregida, con avisos: ${avisos.join(" ")}` : `Línea de la recepción #${nueva.id} corregida.` });
+                          }}
+                        />
                       </td>
                     </tr>
                   )}

@@ -18,6 +18,7 @@ import {
   PackageX,
   Download,
   UserX,
+  Banknote,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -362,12 +363,22 @@ function getNotifVisuales(notif) {
     };
   }
   // (2026-11-26) Solicitud de postventa (reclamo de un cliente) a cargo del usuario.
-  if (tipo === "postventa_solicitud") {
+  // (2026-12-03) También la asignación de responsable y el avance del ticket que levantó el usuario.
+  if (tipo === "postventa_solicitud" || tipo === "postventa_asignada" || tipo === "postventa_avance") {
     return {
       icono: AlertCircle,
       color: "#b45309",
       bg: "#fef3c7",
       etiqueta: "Postventa",
+    };
+  }
+  // (2026-12-03) Pagos a proveedores: solicitud nueva (a quien paga) y avance (a quien la pidió).
+  if (tipo === "pago_proveedor_solicitud" || tipo === "pago_proveedor_estado") {
+    return {
+      icono: Banknote,
+      color: "#0f766e",
+      bg: "#ccfbf1",
+      etiqueta: "Pago a proveedor",
     };
   }
   // (2026-11-26) Personas que abrieron un mailing enviado por el usuario.

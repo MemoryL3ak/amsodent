@@ -4,14 +4,19 @@ import { MessageSquareWarning, Search, X } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
-import { NOMBRE_DOCUMENTO, fechaCorta, quien } from "./postventaComun";
+import { NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, fechaCorta, quien } from "./postventaComun";
 
 /* ── Ventana «Nueva solicitud de postventa» (2026-11-26) ─────────────────────
    Se elige el cliente (por nombre o RUT), opcionalmente la cotización afectada
    y, de ella, la factura o guía; luego la categoría, la descripción y los
    productos afectados. El vendedor responsable se propone solo (el de la
    cotización o, si no hay, el asignado al cliente); un administrador puede
-   elegir otro. El servidor vuelve a validar todo (postventa.service.ts). */
+   elegir otro. El servidor vuelve a validar todo (postventa.service.ts).
+
+   (2026-12-03) `inicial` = { cliente: { rut, nombre, rut_formateado }, licitacion_id }
+   abre la ventana con el cliente y la cotización ya elegidos: así se levanta
+   un ticket desde Gestión de compras. El documento afectado también puede ser
+   la orden de compra del cliente. */
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 4 };
@@ -35,13 +40,13 @@ function useBuscarClientes(q) {
   return { clientes: vigente ? res.clientes : [], buscando: t.length >= 2 && !vigente };
 }
 
-export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada }) {
+export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, inicial = null }) {
   const [q, setQ] = useState("");
   const { clientes, buscando } = useBuscarClientes(q);
-  const [cliente, setCliente] = useState(null);
+  const [cliente, setCliente] = useState(() => (inicial?.cliente?.rut ? { rut: inicial.cliente.rut, nombre: inicial.cliente.nombre || inicial.cliente.rut_formateado || inicial.cliente.rut, rut_formateado: inicial.cliente.rut_formateado || inicial.cliente.rut, vendedor_asignado: null } : null));
   const [cotizaciones, setCotizaciones] = useState(null); // null = cargando / sin cliente
   const [cartera, setCartera] = useState(null);
-  const [licId, setLicId] = useState("");
+  const [licId, setLicId] = useState(() => (inicial?.cliente?.rut && inicial?.licitacion_id ? String(inicial.licitacion_id) : ""));
   const [cot, setCot] = useState(null); // { cotizacion, documentos, productos } de la cotización elegida
   const [doc, setDoc] = useState(""); // "" | id del documento | "manual"
   const [docTipo, setDocTipo] = useState("factura");
@@ -91,7 +96,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada }
   }
 
   const cotSel = useMemo(() => (cotizaciones || []).find((c) => String(c.id) === String(licId)) || null, [cotizaciones, licId]);
-  const docsAfectables = useMemo(() => (cot?.documentos || []).filter((d) => d.tipo === "factura" || d.tipo === "factura_boleta" || d.tipo === "guia_despacho"), [cot]);
+  const docsAfectables = useMemo(() => (cot?.documentos || []).filter((d) => TIPOS_DOCUMENTO_AFECTABLE.includes(d.tipo)), [cot]);
   const propuesto = cotSel?.vendedor || cartera || contexto?.usuario_email || "";
   const manual = doc === "manual";
   const completo = !!cliente && !!categoria && descripcion.trim().length >= 5 && (!manual || docNumero.trim().length > 0) && !enviando;
@@ -190,7 +195,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada }
                 <>
                   <div style={{ flex: "1 1 160px", minWidth: 0 }}>
                     <span style={etiqueta}>Tipo</span>
-                    <DropdownSelect value={docTipo} onChange={setDocTipo} disabled={enviando} minWidth={180} style={{ width: "100%" }} options={[{ value: "factura", label: "Factura o boleta" }, { value: "guia_despacho", label: "Guía de despacho" }]} />
+                    <DropdownSelect value={docTipo} onChange={setDocTipo} disabled={enviando} minWidth={180} style={{ width: "100%" }} options={[{ value: "factura", label: "Factura o boleta" }, { value: "guia_despacho", label: "Guía de despacho" }, { value: "orden_compra", label: "Orden de compra" }]} />
                   </div>
                   <div style={{ flex: "1 1 140px", minWidth: 0 }}>
                     <span style={etiqueta}>N° del documento *</span>

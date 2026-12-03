@@ -105,7 +105,7 @@ const estilosSelect = {
 };
 
 export default function CampanasMargen() {
-  const { rol } = useAuth();
+  const { rol, puede } = useAuth();
   const rolNorm = String(rol || "").trim().toLowerCase();
   const esAdmin = rolNorm === "admin" || rolNorm === "administrador";
 
@@ -119,6 +119,8 @@ export default function CampanasMargen() {
 
   // `recarga` se incrementa para volver a pedir la lista tras guardar.
   const [recarga, setRecarga] = useState(0);
+  // (2026-12-03) El catálogo se vuelve a pedir tras editar precios desde «Productos y margen».
+  const [recargaProductos, setRecargaProductos] = useState(0);
   const cargar = useCallback(() => setRecarga((n) => n + 1), []);
 
   useEffect(() => {
@@ -142,7 +144,7 @@ export default function CampanasMargen() {
       .then((r) => { if (vivo) setProductos((Array.isArray(r) ? r : []).filter((p) => (p?.estado || "") !== "Inactivo" && String(p?.sku || "").trim())); })
       .catch(() => { if (vivo) setProductos([]); });
     return () => { vivo = false; };
-  }, []);
+  }, [recargaProductos]);
 
   const lista = useMemo(() => campanas || [], [campanas]);
 
@@ -255,7 +257,7 @@ export default function CampanasMargen() {
       </div>
 
       {pestana === "productos" ? (
-        <MargenProductos productos={productos} campanas={lista} esAdmin={esAdmin} onCrearCampana={(prellenado) => nueva(prellenado)} />
+        <MargenProductos productos={productos} campanas={lista} esAdmin={esAdmin} puedeEditarPrecios={esAdmin || puede("actualizar_precios")} onPreciosGuardados={() => setRecargaProductos((n) => n + 1)} onCrearCampana={(prellenado) => nueva(prellenado)} />
       ) : (
       <>
       <div className="stats-row stats-3">

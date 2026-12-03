@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
-import { Check, CloudOff, Loader2, MapPin, Maximize2, Minimize2, Palette, Search, Star, StickyNote, X } from "lucide-react";
+import { Bell, BellRing, Check, CloudOff, Loader2, MapPin, Maximize2, Minimize2, Palette, Search, Star, StickyNote, X } from "lucide-react";
 import { useNotas } from "../../hooks/useNotas";
-import { COLORES_NOTA, FONDOS_TABLERO, mismaPantalla, ordenarNotas, tituloDeRuta } from "../../lib/notasEstilos";
+import { COLORES_NOTA, FONDOS_TABLERO, atajosRecordatorio, dibujoDeAdorno, estadoRecordatorio, mismaPantalla, ordenarNotas, resumenDeNota, textoRecordatorio, tituloDeRuta } from "../../lib/notasEstilos";
 import NotaAdhesiva from "./NotaAdhesiva";
 import "./notas.css";
 
@@ -18,10 +18,23 @@ import "./notas.css";
      pantalla y «despegar» (queda pegada sobre la pantalla, en todas las vistas).
    - Las notas son de cada persona y se guardan en el servidor (useNotas).
    Lo que es solo de este navegador (panel abierto, fondo, último estilo) va
-   en localStorage. */
+   en localStorage.
+
+   (2026-12-03) Pedido de Ariel: post-it «como Reminders» y «customizar más».
+   - RECORDATORIOS: una nota puede llevar fecha y hora. Cuando llega, aparece
+     un aviso emergente arriba a la derecha (con el panel abierto o cerrado, en
+     cualquier pantalla) con «Listo», «Posponer» y «Ver la nota»; se queda
+     hasta que la persona responde. Los que vencieron con la plataforma
+     cerrada aparecen al volver a entrar. La pestaña «Notas» muestra una
+     campanita mientras haya alguno pendiente, y el chip «Recordatorios»
+     deja solo las notas con aviso, de la que toca primero a la última.
+   - Más estilo por nota: tinta, tamaño (normal o ancha), sello y tres colores.
+   Todo esto necesita la migración 20261203_notas_mejoras.sql; sin ella el
+   tablero funciona como antes y estos controles no se muestran. */
 
 const CLAVE_PREFS = "notas_adhesivas_prefs";
-const ESTILO_INICIAL = { color: "amarillo", papel: "liso", letra: "normal", sujecion: "cinta" };
+const ESTILO_INICIAL = { color: "amarillo", papel: "liso", letra: "normal", sujecion: "cinta", tinta: "auto" };
+const MAX_AVISOS_RECORDATORIO = 3;
 const ANCHO_FLOTANTE = 216;
 const ALTO_FLOTANTE = 250;
 
@@ -44,7 +57,7 @@ function leerPrefs() {
 const limitar = (n, min, max) => Math.min(max, Math.max(min, n));
 
 /* Nota del tablero: el marco se ordena arrastrando desde la sujeción. */
-function NotaOrdenable({ nota, bloqueada, editando, entrando, saliendo, children }) {
+function NotaOrdenable({ nota, bloqueada, editando, entrando, saliendo, ancha, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: nota.id, disabled: bloqueada });
   return (
     <div
@@ -54,6 +67,8 @@ function NotaOrdenable({ nota, bloqueada, editando, entrando, saliendo, children
       data-entrando={entrando ? "1" : "0"}
       data-saliendo={saliendo ? "1" : "0"}
       data-arrastrando={isDragging ? "1" : "0"}
+      data-tamano={ancha ? "ancha" : "normal"}
+      data-nota={nota.id}
       style={{ transform: transform ? `translate3d(${Math.round(transform.x)}px, ${Math.round(transform.y)}px, 0)` : undefined, transition }}
     >
       {children(bloqueada ? null : { ...attributes, ...listeners })}
@@ -118,7 +133,7 @@ function NotaFlotante({ nota, saliendo, onMover, ...resto }) {
 export default function Notas({ pantallas }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { notas, estado, error, guardando, sinGuardar, cargar, crear, actualizar, eliminar, reordenar, reintentar, guardarYa } = useNotas(true);
+  const { notas, estado, error, guardando, sinGuardar, conMejoras, cargar, crear, actualizar, eliminar, reordenar, reintentar, guardarYa } = useNotas(true);
 
   const [prefs, setPrefs] = useState(leerPrefs);
   const [editandoId, setEditandoId] = useState(null);
@@ -129,6 +144,10 @@ export default function Notas({ pantallas }) {
   const [filtroColor, setFiltroColor] = useState("");
   const [soloPantalla, setSoloPantalla] = useState(false);
   const [soloDestacadas, setSoloDestacadas] = useState(false);
+  const [soloRecordatorios, setSoloRecordatorios] = useState(false);
+  // Reloj del tablero: con él se sabe qué recordatorios ya vencieron.
+  const [ahora, setAhora] = useState(() => Date.now());
+  const [posponiendo, setPosponiendo] = useState(null); // id de la nota cuyo aviso muestra las opciones de posponer
   const [menuFondo, setMenuFondo] = useState(false);
   const [aviso, setAviso] = useState(null); // { texto, accion?, alAccionar? }
   const relojAviso = useRef(null);
@@ -161,20 +180,48 @@ export default function Notas({ pantallas }) {
   const coloresEnUso = useMemo(() => COLORES_NOTA.filter((c) => delTablero.some((n) => n.color === c.id)), [delTablero]);
   const hayDestacadas = delTablero.some((n) => n.destacada);
 
-  const hayFiltro = Boolean(busqueda.trim() || filtroColor || soloPantalla || soloDestacadas);
+  // ── Recordatorios ──
+  const conRecordatorio = useMemo(() => (conMejoras ? notas.filter((n) => estadoRecordatorio(n, ahora)) : []), [notas, ahora, conMejoras]);
+  const vencidos = useMemo(
+    () => conRecordatorio.filter((n) => estadoRecordatorio(n, ahora) === "vencido").sort((a, b) => String(a.recordar_at).localeCompare(String(b.recordar_at))),
+    [conRecordatorio, ahora],
+  );
+  const proximo = useMemo(() => {
+    const t = conRecordatorio.filter((n) => estadoRecordatorio(n, ahora) === "programado").map((n) => new Date(n.recordar_at).getTime());
+    return t.length ? Math.min(...t) : null;
+  }, [conRecordatorio, ahora]);
+  // El reloj avanza justo cuando toca el próximo recordatorio y, además, cada
+  // medio minuto (para los textos «hoy 15:30» y por si el equipo estuvo suspendido).
+  useEffect(() => {
+    if (!conMejoras) return undefined;
+    const tic = () => setAhora(Date.now());
+    const cada = setInterval(tic, 30_000);
+    const falta = proximo === null ? null : Math.max(250, Math.min(proximo - Date.now() + 250, 2_000_000_000));
+    const justo = falta === null ? null : setTimeout(tic, falta);
+    const alVolver = () => { if (document.visibilityState === "visible") tic(); };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => { clearInterval(cada); if (justo) clearTimeout(justo); document.removeEventListener("visibilitychange", alVolver); };
+  }, [conMejoras, proximo]);
+
+  const hayFiltro = Boolean(busqueda.trim() || filtroColor || soloPantalla || soloDestacadas || soloRecordatorios);
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
-    return delTablero.filter((n) => {
+    const lista = delTablero.filter((n) => {
       if (n.id === editandoId) return true; // la que se está escribiendo no desaparece bajo el filtro
       if (q && !`${n.contenido || ""} ${n.ruta_titulo || ""}`.toLowerCase().includes(q)) return false;
       if (filtroColor && n.color !== filtroColor) return false;
       if (soloPantalla && !mismaPantalla(n.ruta, location.pathname)) return false;
       if (soloDestacadas && !n.destacada) return false;
+      if (soloRecordatorios && !estadoRecordatorio(n, ahora)) return false;
       return true;
     });
-  }, [delTablero, busqueda, filtroColor, soloPantalla, soloDestacadas, location.pathname, editandoId]);
+    // Con «Recordatorios»: primero los pendientes y programados, por hora; los ya vistos al final.
+    if (!soloRecordatorios) return lista;
+    const peso = (n) => (n.id === editandoId ? -1 : estadoRecordatorio(n, ahora) === "visto" ? 1 : 0);
+    return [...lista].sort((a, b) => peso(a) - peso(b) || String(a.recordar_at || "").localeCompare(String(b.recordar_at || "")));
+  }, [delTablero, busqueda, filtroColor, soloPantalla, soloDestacadas, soloRecordatorios, ahora, location.pathname, editandoId]);
 
-  const quitarFiltros = () => { setBusqueda(""); setFiltroColor(""); setSoloPantalla(false); setSoloDestacadas(false); };
+  const quitarFiltros = () => { setBusqueda(""); setFiltroColor(""); setSoloPantalla(false); setSoloDestacadas(false); setSoloRecordatorios(false); };
 
   const refEditando = useRef(null);
   refEditando.current = editandoId;
@@ -232,7 +279,7 @@ export default function Notas({ pantallas }) {
     actualizar(nota.id, cambios, { inmediato: Boolean(inmediato) });
     // El último estilo usado es el de la próxima nota.
     const estilo = {};
-    for (const k of ["color", "papel", "letra", "sujecion"]) if (cambios[k]) estilo[k] = cambios[k];
+    for (const k of ["color", "papel", "letra", "sujecion", "tinta"]) if (cambios[k]) estilo[k] = cambios[k];
     if (Object.keys(estilo).length) cambiarPrefs({ estilo: { ...prefs.estilo, ...estilo } });
   }
 
@@ -282,6 +329,31 @@ export default function Notas({ pantallas }) {
     for (const n of flotantes) actualizar(n.id, { flotante: false }, { inmediato: true });
   }
 
+  /* Aviso de recordatorio: «Listo» lo da por visto, «Posponer» le pone otra
+     hora (vuelve a quedar pendiente) y «Ver la nota» abre el tablero en ella. */
+  function recordatorioListo(nota) {
+    setPosponiendo(null);
+    actualizar(nota.id, { recordado_at: new Date().toISOString() }, { inmediato: true });
+  }
+  function posponerRecordatorio(nota, iso) {
+    setPosponiendo(null);
+    actualizar(nota.id, { recordar_at: iso, recordado_at: null }, { inmediato: true });
+    setAhora(Date.now());
+    mostrarAviso({ texto: `Te aviso ${textoRecordatorio(iso)}.` }, 3500);
+  }
+  function verNota(nota) {
+    setPosponiendo(null);
+    quitarFiltros();
+    if (!prefs.abierto) cambiarPrefs({ abierto: true });
+    if (nota.flotante) return;
+    setTimeout(() => {
+      const marco = refPanel.current?.querySelector(`.postit-marco[data-nota="${nota.id}"]`);
+      marco?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      marco?.setAttribute("data-llamando", "1");
+      setTimeout(() => marco?.removeAttribute("data-llamando"), 1600);
+    }, 380);
+  }
+
   function irARuta(ruta) {
     if (!ruta || mismaPantalla(ruta, location.pathname)) return;
     navigate(ruta);
@@ -325,12 +397,15 @@ export default function Notas({ pantallas }) {
         type="button"
         className="adh-pestana"
         data-aqui={deEstaPantalla > 0 ? "1" : "0"}
+        data-alarma={vencidos.length > 0 ? "1" : "0"}
         onClick={alternarPanel}
         aria-expanded={prefs.abierto}
         aria-controls="panel-notas"
         title={
           prefs.abierto
             ? "Cerrar mis notas (Alt + N)"
+            : vencidos.length > 0
+              ? `Mis notas: ${vencidos.length === 1 ? "1 recordatorio pendiente" : `${vencidos.length} recordatorios pendientes`} (Alt + N)`
             : deEstaPantalla > 0
               ? `Mis notas: ${deEstaPantalla} de esta pantalla (Alt + N)`
               : "Mis notas (Alt + N)"
@@ -339,6 +414,7 @@ export default function Notas({ pantallas }) {
         <span className="adh-pestana-hoja h1" />
         <span className="adh-pestana-hoja h2" />
         <span className="adh-pestana-hoja h3">
+          {vencidos.length > 0 && <span className="adh-pestana-campana" aria-hidden="true"><BellRing size={11} /></span>}
           {cuentaPestana > 0 && <span className="adh-pestana-cuenta">{cuentaPestana > 99 ? "99+" : cuentaPestana}</span>}
           <span className="adh-pestana-texto">Notas</span>
         </span>
@@ -441,6 +517,11 @@ export default function Notas({ pantallas }) {
               <Star size={12} /> Destacadas
             </button>
           )}
+          {(conRecordatorio.length > 0 || soloRecordatorios) && (
+            <button type="button" className="adh-chip" data-alarma={vencidos.length > 0 ? "1" : "0"} aria-pressed={soloRecordatorios} onClick={() => setSoloRecordatorios((v) => !v)} title="Solo las notas con recordatorio, de la que toca primero a la última">
+              <Bell size={12} /> Recordatorios ({conRecordatorio.filter((n) => estadoRecordatorio(n, ahora) !== "visto").length})
+            </button>
+          )}
           {coloresEnUso.length > 1 && coloresEnUso.map((c) => (
             <button
               key={c.id}
@@ -500,6 +581,7 @@ export default function Notas({ pantallas }) {
                       editando={editandoId === n.id}
                       entrando={recienId === n.id}
                       saliendo={Boolean(saliendo[n.id])}
+                      ancha={conMejoras && n.tamano === "ancha"}
                     >
                       {(agarre) => (
                         <NotaAdhesiva
@@ -508,6 +590,8 @@ export default function Notas({ pantallas }) {
                           agarre={agarre}
                           pantallaActual={pantallaActual}
                           sinGuardar={sinGuardar[n.id]}
+                          conMejoras={conMejoras}
+                          ahora={ahora}
                           onEditar={() => setEditandoId(n.id)}
                           onCerrarEdicion={cerrarEdicion}
                           onCambiar={(cambios, inmediato) => cambiarNota(n, cambios, inmediato)}
@@ -552,6 +636,8 @@ export default function Notas({ pantallas }) {
           editando={editandoId === n.id}
           pantallaActual={pantallaActual}
           sinGuardar={sinGuardar[n.id]}
+          conMejoras={conMejoras}
+          ahora={ahora}
           onEditar={() => setEditandoId(n.id)}
           onCerrarEdicion={cerrarEdicion}
           onCambiar={(cambios, inmediato) => cambiarNota(n, cambios, inmediato)}
@@ -560,6 +646,43 @@ export default function Notas({ pantallas }) {
           onIrARuta={irARuta}
         />
       ))}
+
+      {/* Recordatorios que ya vencieron: se quedan hasta que la persona responde */}
+      {vencidos.length > 0 && (
+        <div className="adh-recordatorios" role="alertdialog" aria-label="Recordatorios de mis notas">
+          {vencidos.slice(0, MAX_AVISOS_RECORDATORIO).map((n) => (
+            <div key={n.id} className="adh-recordatorio" data-color={n.color}>
+              <div className="adh-recordatorio-cab">
+                <BellRing size={15} />
+                <strong>Recordatorio</strong>
+                <span>{textoRecordatorio(n.recordar_at, ahora)}</span>
+              </div>
+              <div className="adh-recordatorio-texto">
+                {dibujoDeAdorno(n.adorno) ? `${dibujoDeAdorno(n.adorno)} ` : ""}{resumenDeNota(n.contenido) || "Nota sin texto"}
+              </div>
+              {posponiendo === n.id ? (
+                <div className="adh-recordatorio-acciones">
+                  {atajosRecordatorio(ahora).map((a) => (
+                    <button key={a.id} type="button" className="adh-recordatorio-btn" onClick={() => posponerRecordatorio(n, a.iso)}>{a.nombre}</button>
+                  ))}
+                  <button type="button" className="adh-recordatorio-btn" data-suave="1" onClick={() => setPosponiendo(null)}>Volver</button>
+                </div>
+              ) : (
+                <div className="adh-recordatorio-acciones">
+                  <button type="button" className="adh-recordatorio-btn" data-principal="1" onClick={() => recordatorioListo(n)}><Check size={13} /> Listo</button>
+                  <button type="button" className="adh-recordatorio-btn" onClick={() => setPosponiendo(n.id)}>Posponer</button>
+                  <button type="button" className="adh-recordatorio-btn" data-suave="1" onClick={() => verNota(n)}>Ver la nota</button>
+                </div>
+              )}
+            </div>
+          ))}
+          {vencidos.length > MAX_AVISOS_RECORDATORIO && (
+            <button type="button" className="adh-recordatorio-mas" onClick={() => { quitarFiltros(); setSoloRecordatorios(true); if (!prefs.abierto) cambiarPrefs({ abierto: true }); }}>
+              y {vencidos.length - MAX_AVISOS_RECORDATORIO} más: ver todos en el tablero
+            </button>
+          )}
+        </div>
+      )}
 
       {aviso && (
         <div className="adh-deshacer" role="status">

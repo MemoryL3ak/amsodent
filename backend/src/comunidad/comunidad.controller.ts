@@ -17,6 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ComunidadService } from './comunidad.service';
 import { ComunidadMailingService } from './comunidad-mailing.service';
 import { RastreoService } from './rastreo.service';
+import { CampanasFlujoService } from './campanas-flujo.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { baseDesdePeticion } from './mailing-aperturas';
@@ -42,6 +43,7 @@ export class ComunidadController {
     private comunidad: ComunidadService,
     private rastreo: RastreoService,
     private mailing: ComunidadMailingService,
+    private campanas: CampanasFlujoService,
   ) {}
 
   // PÚBLICO (sin AuthGuard) — lo usa el portal /comunidad (destino del QR)
@@ -181,6 +183,54 @@ export class ComunidadController {
   @UseGuards(AuthGuard, Comunidad)
   mailingReactivar(@Body() body: { correo?: string }) {
     return this.mailing.reactivar(String(body?.correo || ''));
+  }
+
+  /* ── Flujo de campaña: Mailing → WhatsApp → Llamada (2026-12-03) ──
+     Seguimiento por contacto sobre un mailing ya enviado. Leer una campaña
+     aplica el avance automático (quien venció su plazo pasa al paso
+     siguiente); `avanzar` lo fuerza sin esperar a que alguien la abra. Nada de
+     esto envía WhatsApp ni correos: solo registra las gestiones del equipo. */
+  @Get('campanas')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasListar() {
+    return this.campanas.listar();
+  }
+
+  @Post('campanas')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasCrear(@Req() req: any, @Body() body: any) {
+    return this.campanas.crear(body, correoDe(req));
+  }
+
+  @Get('campanas/:id')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasDetalle(@Param('id', ParseIntPipe) id: number) {
+    return this.campanas.detalle(id);
+  }
+
+  @Put('campanas/:id')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasActualizar(@Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.campanas.actualizar(id, body);
+  }
+
+  @Post('campanas/:id/avanzar')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasAvanzar(@Param('id', ParseIntPipe) id: number) {
+    return this.campanas.detalle(id);
+  }
+
+  // { ids: [], accion, resultado?, nota?, telefono? } — una fila o varias marcadas.
+  @Post('campanas/:id/contactos/accion')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasAccion(@Req() req: any, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.campanas.accion(id, body, correoDe(req));
+  }
+
+  @Delete('campanas/:id')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasEliminar(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
+    return this.campanas.eliminar(id, correoDe(req));
   }
 
   // PÚBLICO — el enlace «date de baja» de los correos. El correo viaja firmado:

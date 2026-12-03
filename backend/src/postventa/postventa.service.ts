@@ -10,17 +10,23 @@ import {
   DETALLE_MAX,
   ESTADOS,
   Estado,
+  EventoAvance,
   LIMITE_PORTAL_24H,
   MIGRACION_POSTVENTA,
+  MIGRACION_POSTVENTA_MEJORAS,
   NuevaSolicitud,
   TipoGestion,
   UsuarioPv,
   correoValido,
   cortoAccion,
+  destinoAvance,
   documentoCalzaConAccion,
   esAbierta,
   esAccion,
+  faltanMejoras,
   formatearRut,
+  mensajeAvisoAsignada,
+  mensajeAvisoAvance,
   mensajeAvisoCliente,
   mensajeAvisoNueva,
   nombreAccion,
@@ -90,6 +96,7 @@ export class PostventaService {
 
   /* Error de una consulta a las tablas del módulo: si falta la migración, lo dice. */
   private fallo(error: any): BadRequestException {
+    if (faltanMejoras(error)) return new BadRequestException(MIGRACION_POSTVENTA_MEJORAS);
     return new BadRequestException(sinTabla(error) ? MIGRACION_POSTVENTA : error?.message || 'No se pudo completar la operación.');
   }
 
@@ -98,6 +105,8 @@ export class PostventaService {
     const u = req?.user;
     if (!u?.id) throw new ForbiddenException('Sesión inválida.');
     const { data: perfil } = await this.db.from('profiles').select('email, nombre, rol, permission_profile_id').eq('id', u.id).maybeSingle();
+    // Solo el equipo interno (las rutas con ModuloGuard ya lo exigían; la historia por cotización entra solo con AuthGuard).
+    if (!perfil) throw new ForbiddenException('Tu cuenta no está registrada en la plataforma.');
     const rol = String((perfil as any)?.rol || '').trim().toLowerCase();
     let permisosPerfil: any = null;
     if ((perfil as any)?.permission_profile_id) {
@@ -312,6 +321,40 @@ export class PostventaService {
     };
   }
 
+  /* ── Historia de postventa de una cotización (2026-12-03) ─────────────────
+     Pedido de Ariel: «Generar una historia de postventa para cada
+     cotización». Todas las solicitudes de la cotización, de la más antigua a
+     la más nueva, cada una con su bitácora completa. La ve cualquiera del
+     equipo que abre la cotización (va en su «Historial»), tenga o no el
+     módulo Postventa: es solo lectura. */
+  async historiaCotizacion(licId: number) {
+    const { data, error } = await this.db.from(T_SOL).select('*').eq('licitacion_id', Number(licId)).order('id', { ascending: true }).limit(100);
+    if (error) {
+      if (sinTabla(error)) return { listo: false, mensaje: MIGRACION_POSTVENTA, solicitudes: [], resumen: { total: 0, abiertas: 0 } };
+      throw new BadRequestException(error.message);
+    }
+    const filas = (data || []) as any[];
+    const porSolicitud = new Map<number, any[]>();
+    const ids = filas.map((s) => Number(s.id));
+    if (ids.length) {
+      const { data: gs, error: e2 } = await this.db.from(T_GES).select('*').in('solicitud_id', ids).order('id', { ascending: true }).limit(3000);
+      if (e2) throw this.fallo(e2);
+      for (const g of (gs || []) as any[]) {
+        const k = Number(g.solicitud_id);
+        porSolicitud.set(k, [...(porSolicitud.get(k) || []), g]);
+      }
+    }
+    return {
+      listo: true,
+      mensaje: null,
+      resumen: { total: filas.length, abiertas: filas.filter((s) => esAbierta(s.estado)).length },
+      solicitudes: filas.map((s) => {
+        const gestiones = porSolicitud.get(Number(s.id)) || [];
+        return { ...this.fila(s, gestiones.filter((g) => esAccion(g.tipo))), gestiones: gestiones.map((g) => this.gestion(g)) };
+      }),
+    };
+  }
+
   /* ── Para armar una solicitud nueva ───────────────────────────────────── */
 
   /* Clientes por nombre o RUT (el RUT se guarda con o sin puntos y guion). */
@@ -397,7 +440,7 @@ export class PostventaService {
       const { data: doc, error } = await this.db.from('licitacion_documentos').select('id, licitacion_id, tipo, numero').eq('id', d.documento_id).maybeSingle();
       if (error) throw new BadRequestException(error.message);
       const tipo = tipoAfectadoDe((doc as any)?.tipo);
-      if (!doc || !tipo) throw new BadRequestException('El documento afectado debe ser una factura, boleta o guía de despacho.');
+      if (!doc || !tipo) throw new BadRequestException('El documento afectado debe ser una factura, boleta, guía de despacho u orden de compra.');
       if (licId && Number((doc as any).licitacion_id) !== licId) throw new BadRequestException('Ese documento no es de la cotización elegida.');
       licId = Number((doc as any).licitacion_id);
       docId = Number((doc as any).id);
@@ -472,6 +515,11 @@ export class PostventaService {
     return { solicitud: this.fila(data) };
   }
 
+  private async nombreDe(email: string): Promise<string> {
+    const { data } = await this.db.from('profiles').select('nombre').ilike('email', email).limit(1);
+    return String(((data || []) as any[])[0]?.nombre || '').trim() || email;
+  }
+
   private async exigirUsuarioInterno(email: string) {
     const { data } = await this.db.from('profiles').select('id').ilike('email', email).limit(1);
     if (!((data || []) as any[]).length) throw new BadRequestException(`${email} no es un usuario de la plataforma.`);
@@ -491,23 +539,66 @@ export class PostventaService {
         destinos = [...new Set(((data || []) as any[]).map((p) => correoValido(p?.email)).filter((e): e is string => !!e && e !== quien))];
       }
       if (!destinos.length) return;
-      await this.campana(destinos, sol, mensajeAvisoNueva({ id: Number(sol.id), categoria: sol.categoria, cliente_nombre: sol.cliente_nombre, cliente_rut: sol.cliente_rut, origen: sol.origen }));
+      await this.campana(destinos, sol, mensajeAvisoNueva({ id: Number(sol.id), categoria: sol.categoria, cliente_nombre: sol.cliente_nombre, cliente_rut: sol.cliente_rut, origen: sol.origen }), 'postventa_solicitud', {
+        por: sol.origen === 'portal' ? null : sol.creada_por_nombre || sol.creada_por || null,
+        sin_responsable: !responsable,
+      });
     } catch (e: any) {
       this.logger.warn(`Postventa ${sol?.id}: aviso de solicitud nueva falló: ${e?.message || e}`);
     }
   }
 
-  private async campana(destinos: string[], sol: any, mensaje: string) {
+  /* Aviso en la campana del equipo. (2026-12-03) Los tres tipos saltan además
+     como ventana emergente (AvisoOcCargada.jsx), que arma su texto con esta
+     metadata: no cambiar los nombres de los campos sin tocar esa ventana. */
+  private async campana(
+    destinos: string[],
+    sol: any,
+    mensaje: string,
+    tipo: 'postventa_solicitud' | 'postventa_asignada' | 'postventa_avance' = 'postventa_solicitud',
+    extra: Record<string, any> = {},
+  ) {
     const { error } = await this.db.from('notificaciones').insert(
       destinos.map((user_email) => ({
         user_email,
-        tipo: 'postventa_solicitud',
+        tipo,
         mensaje,
         link: `/postventa?solicitud=${sol.id}`,
-        metadata: { solicitud_id: Number(sol.id), categoria: sol.categoria, cliente: sol.cliente_nombre || null, cliente_rut: sol.cliente_rut || null, origen: sol.origen },
+        metadata: {
+          solicitud_id: Number(sol.id),
+          categoria: sol.categoria,
+          categoria_nombre: nombreCategoria(sol.categoria),
+          cliente: sol.cliente_nombre || null,
+          cliente_rut: sol.cliente_rut || null,
+          cliente_rut_formateado: formatearRut(sol.cliente_rut) || null,
+          licitacion_id: sol.licitacion_id != null ? Number(sol.licitacion_id) : null,
+          origen: sol.origen,
+          ...extra,
+        },
       })),
     );
-    if (error) this.logger.warn(`Postventa ${sol.id}: sin campana para ${destinos.join(', ')}: ${error.message}`);
+    if (error) this.logger.warn(`Postventa ${sol.id}: sin campana (${tipo}) para ${destinos.join(', ')}: ${error.message}`);
+  }
+
+  /* (2026-12-03) Aviso a quien levantó el ticket cuando otra persona lo mueve.
+     Nunca hace fallar la gestión. */
+  private async avisarCreador(sol: any, u: UsuarioCtx, evento: EventoAvance, extra: { accion?: string; documento_numero?: string | null; responsable?: string | null } = {}) {
+    try {
+      const destino = destinoAvance(sol, u.email);
+      if (!destino) return;
+      const mensaje = mensajeAvisoAvance({ id: Number(sol.id), evento, por: u.nombre, cliente_nombre: sol.cliente_nombre, ...extra });
+      await this.campana([destino], sol, mensaje, 'postventa_avance', {
+        evento,
+        estado: sol.estado,
+        estado_nombre: nombreEstado(sol.estado),
+        por: u.nombre || u.email || null,
+        accion: extra.accion ? cortoAccion(extra.accion) : null,
+        documento_numero: extra.documento_numero || null,
+        responsable: extra.responsable || null,
+      });
+    } catch (e: any) {
+      this.logger.warn(`Postventa ${sol?.id}: aviso de avance (${evento}) falló: ${e?.message || e}`);
+    }
   }
 
   /* ── Bitácora y avisos al cliente ─────────────────────────────────────── */
@@ -550,7 +641,7 @@ export class PostventaService {
 
   /* Cambio de estado: valida la transición, no pisa el cambio de otra persona
      y deja la gestión (visible para el cliente). */
-  private async mover(sol: any, hasta: Estado, extra: Record<string, any>, u: UsuarioCtx, detalle: string) {
+  private async mover(sol: any, hasta: Estado, extra: Record<string, any>, u: UsuarioCtx, detalle: string, avisarAvance = true) {
     if (!puedeTransicionar(sol.estado, hasta)) {
       throw new BadRequestException(`Una solicitud «${nombreEstado(sol.estado)}» no puede pasar a «${nombreEstado(hasta)}».`);
     }
@@ -565,6 +656,10 @@ export class PostventaService {
     if (!nueva) throw new ConflictException('Otra persona cambió el estado de esta solicitud: actualiza la página.');
     await this.anotar(nueva, u, { tipo: 'cambio_estado', detalle, estado_nuevo: hasta, visible_cliente: true });
     await this.avisarCliente(nueva, u, { tipo: 'cambio_estado', estado: hasta });
+    if (avisarAvance) {
+      const evento: EventoAvance = hasta === 'en_gestion' ? (sol.estado === 'ingresada' ? 'tomada' : 'reabierta') : hasta === 'resuelta' ? 'resuelta' : 'rechazada';
+      await this.avisarCreador(nueva, u, evento);
+    }
     return nueva;
   }
 
@@ -594,6 +689,7 @@ export class PostventaService {
     await this.anotar(sol, u, { tipo: 'comentario', detalle, visible_cliente: visible });
     await this.tocar(Number(sol.id));
     if (visible) await this.avisarCliente(sol, u, { tipo: 'comentario' });
+    await this.avisarCreador(sol, u, 'comentario');
     return this.detalle(id, u);
   }
 
@@ -625,12 +721,14 @@ export class PostventaService {
     if (!esAbierta(sol.estado)) throw new BadRequestException('La solicitud está cerrada: reábrela para registrar otra acción.');
     const detalle = String(body?.detalle ?? '').trim().slice(0, DETALLE_MAX) || null;
     const doc = await this.documentoDeAccion(sol, tipo, body);
-    if (sol.estado === 'ingresada') sol = await this.mover(sol, 'en_gestion', this.alTomar(sol, u), u, 'La solicitud pasó a «En gestión».');
+    // Un solo aviso a quien levantó el ticket: el de la acción (no además el de «en gestión»).
+    if (sol.estado === 'ingresada') sol = await this.mover(sol, 'en_gestion', this.alTomar(sol, u), u, 'La solicitud pasó a «En gestión».', false);
     const emitido = !!(doc.documento_id || doc.documento_numero);
     // Sin documento todavía es una gestión interna; el cliente la ve cuando se asocia el documento.
     await this.anotar(sol, u, { tipo, detalle, documento_id: doc.documento_id, documento_numero: doc.documento_numero, visible_cliente: emitido });
     await this.tocar(Number(sol.id));
     if (emitido) await this.avisarCliente(sol, u, { tipo, documento_numero: doc.documento_numero });
+    await this.avisarCreador(sol, u, 'accion', { accion: tipo, documento_numero: doc.documento_numero });
     return this.detalle(id, u);
   }
 
@@ -683,9 +781,16 @@ export class PostventaService {
     const { error } = await this.db.from(T_SOL).update({ vendedor_email: nuevo, updated_at: new Date().toISOString() }).eq('id', Number(sol.id));
     if (error) throw this.fallo(error);
     await this.anotar(sol, u, { tipo: 'comentario', detalle: `Responsable: ${sol.vendedor_email || 'sin asignar'} → ${nuevo}.`, visible_cliente: false });
+    // (2026-12-03) El nuevo responsable recibe el aviso en la campana y como ventana emergente.
     if (nuevo !== u.email) {
-      await this.campana([nuevo], sol, `Te asignaron la solicitud de postventa N° ${sol.id} de ${sol.cliente_nombre || formatearRut(sol.cliente_rut)}: ${nombreCategoria(sol.categoria)}.`.slice(0, 300)).catch(() => {});
+      await this.campana([nuevo], sol, mensajeAvisoAsignada({ id: Number(sol.id), categoria: sol.categoria, cliente_nombre: sol.cliente_nombre, cliente_rut: sol.cliente_rut }, u.nombre), 'postventa_asignada', {
+        por: u.nombre || u.email || null,
+        estado: sol.estado,
+        estado_nombre: nombreEstado(sol.estado),
+      }).catch(() => {});
     }
+    // Quien levantó el ticket se entera de quién lo lleva (si no es él mismo el nuevo responsable).
+    if (correoValido(sol.creada_por) !== nuevo) await this.avisarCreador(sol, u, 'responsable', { responsable: await this.nombreDe(nuevo) });
     return this.detalle(id, u);
   }
 
@@ -735,7 +840,7 @@ export class PostventaService {
         .from('licitacion_documentos')
         .select('id, licitacion_id, tipo, numero, fecha_factura, fecha_oc, created_at')
         .in('licitacion_id', ids.slice(i, i + 200))
-        .in('tipo', ['factura', 'factura_boleta', 'guia_despacho'])
+        .in('tipo', ['factura', 'factura_boleta', 'guia_despacho', 'orden_compra'])
         .order('id', { ascending: false })
         .limit(400);
       if (error) throw new BadRequestException(error.message);

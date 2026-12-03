@@ -13,6 +13,8 @@ import { abrirFichaTecnica, descargarFichaTecnica } from "../utils/generarFichaT
 import { mensajeBsale, tipoAvisoBsale } from "../lib/bsaleProducto";
 import ProductoCreadoAviso from "../components/ProductoCreadoAviso";
 import CampoCodigoBarra, { limpiarCodigoBarra } from "../components/CampoCodigoBarra";
+import ContadorMinimoTexto from "../components/ContadorMinimoTexto";
+import { mensajeTextosCortos, textosCortos } from "../utils/minimoTextoProducto";
 
 /* ============================================================
    BUSCADOR MEJORADO (igual que CrearLicitacion)
@@ -449,6 +451,17 @@ export default function CrearProducto() {
       return;
     }
 
+    // (2026-12-03) Pedido de Ariel: los textos del producto (todos menos SKU,
+    // ID y nombre) llevan un mínimo de 30 caracteres. Ver utils/minimoTextoProducto.js.
+    const cortos = textosCortos({
+      presentacion, descripcion, composicion, uso_indicaciones: usoIndicaciones,
+      beneficios, modo_uso: modoUso, almacenamiento, datos_clave: datosClave,
+    });
+    if (cortos.length) {
+      setToast({ type: "error", message: mensajeTextosCortos(cortos) });
+      return;
+    }
+
     // ✅ Solo admin (o perfil con «crear_productos») envía sku; si está vacío => null (evita constraint)
     const skuPermitido = puedeIngresarSKU && skuLimpio ? skuLimpio : null;
 
@@ -634,7 +647,7 @@ export default function CrearProducto() {
       <div className="bg-white border border-gray-300 rounded-xl shadow-sm p-6">
         <p className="text-xs text-gray-500 mb-4">
           Los campos marcados con <span className="text-red-600 font-semibold">*</span> son
-          obligatorios para crear el producto. Solo el SKU puede quedar vacío (lo asigna el administrador).
+          obligatorios para crear el producto. Solo el SKU puede quedar vacío (lo asigna el administrador). Los textos del detalle (presentación, descripción, composición, uso, beneficios, modo de uso, almacenamiento y datos clave) necesitan al menos 30 caracteres cada uno.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* INFORMACIÓN GENERAL */}
@@ -840,6 +853,7 @@ export default function CrearProducto() {
                   value={presentacion}
                   onChange={(e) => setPresentacion(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={presentacion} />
               </div>
 
               <div>
@@ -852,6 +866,7 @@ export default function CrearProducto() {
                   value={descripcion}
                   onChange={(e) => setDescripcion(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={descripcion} />
               </div>
 
               <div>
@@ -864,6 +879,7 @@ export default function CrearProducto() {
                   value={composicion}
                   onChange={(e) => setComposicion(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={composicion} />
               </div>
 
               <div>
@@ -876,6 +892,7 @@ export default function CrearProducto() {
                   value={usoIndicaciones}
                   onChange={(e) => setUsoIndicaciones(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={usoIndicaciones} />
               </div>
 
               <div>
@@ -888,6 +905,7 @@ export default function CrearProducto() {
                   value={beneficios}
                   onChange={(e) => setBeneficios(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={beneficios} />
               </div>
 
               <div>
@@ -900,6 +918,7 @@ export default function CrearProducto() {
                   value={modoUso}
                   onChange={(e) => setModoUso(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={modoUso} />
               </div>
 
               <div>
@@ -912,6 +931,7 @@ export default function CrearProducto() {
                   value={almacenamiento}
                   onChange={(e) => setAlmacenamiento(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={almacenamiento} />
               </div>
 
               <div>
@@ -924,6 +944,7 @@ export default function CrearProducto() {
                   value={datosClave}
                   onChange={(e) => setDatosClave(e.target.value)}
                 />
+                <ContadorMinimoTexto valor={datosClave} />
               </div>
 
               <div className="md:col-span-2">

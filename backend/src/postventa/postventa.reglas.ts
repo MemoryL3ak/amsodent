@@ -12,8 +12,15 @@
 
 export const MIGRACION_POSTVENTA =
   'Falta aplicar la migración 20261126_postventa.sql en Supabase (módulo de Postventa).';
+/* (2026-12-03) La categoría «Cambio de producto» y la orden de compra como
+   documento afectado amplían dos CHECK de la tabla: sin esta migración la base
+   rechaza esas solicitudes (el resto del módulo sigue funcionando). */
+export const MIGRACION_POSTVENTA_MEJORAS =
+  'Falta aplicar la migración 20261203_postventa_mejoras.sql en Supabase: sin ella no se pueden guardar solicitudes «Cambio de producto» ni con una orden de compra como documento afectado.';
 
-/* Las 8 categorías del pedido, en su orden. La clave es lo que se guarda. */
+/* Las categorías del pedido, en su orden. La clave es lo que se guarda.
+   (2026-12-03) Se sumó «Cambio de producto» (pedido de Ariel: «Agregar
+   categoría en postventa “Cambio de Producto”»). */
 export const CATEGORIAS = [
   { clave: 'producto_mal_estado', nombre: 'Productos en mal estado' },
   { clave: 'fecha_vencimiento', nombre: 'Fecha de vencimiento' },
@@ -21,6 +28,7 @@ export const CATEGORIAS = [
   { clave: 'faltan_cantidades', nombre: 'Faltan cantidades' },
   { clave: 'sobran_cantidades', nombre: 'Sobran cantidades' },
   { clave: 'cambio_peticion_cliente', nombre: 'Cambio a petición del cliente' },
+  { clave: 'cambio_producto', nombre: 'Cambio de producto' },
   { clave: 'apelacion_multa', nombre: 'Gestión de apelación de multa' },
   { clave: 'otros', nombre: 'Otros' },
 ] as const;
@@ -41,8 +49,15 @@ export const ACCIONES = [
   { clave: 'guia_despacho', nombre: 'Emisión de guía de despacho', corto: 'Guía de despacho', documentos: ['guia_despacho'] },
 ] as const;
 
-/* Documento afectado por el reclamo: una factura (o boleta) o una guía. */
-export const TIPOS_DOCUMENTO_AFECTADO = ['factura', 'guia_despacho'] as const;
+/* Documento afectado por el reclamo: una factura (o boleta), una guía o
+   (2026-12-03, «dentro de los documentos afectados, leer las OCs») la orden
+   de compra del cliente. */
+export const TIPOS_DOCUMENTO_AFECTADO = ['factura', 'guia_despacho', 'orden_compra'] as const;
+export const NOMBRES_DOCUMENTO_AFECTADO: Record<string, string> = {
+  factura: 'Factura',
+  guia_despacho: 'Guía de despacho',
+  orden_compra: 'Orden de compra',
+};
 
 export type Categoria = (typeof CATEGORIAS)[number]['clave'];
 export type Estado = (typeof ESTADOS)[number]['clave'];
@@ -188,7 +203,7 @@ export function validarNueva(body: any): { error: string } | { datos: NuevaSolic
   const documento_tipo = (TIPOS_DOCUMENTO_AFECTADO as readonly string[]).includes(tipoCrudo) ? (tipoCrudo as NuevaSolicitud['documento_tipo']) : null;
   const documento_numero = String(body?.documento_numero ?? '').trim().slice(0, 40) || null;
   const documento_id = entero(body?.documento_id);
-  if (!documento_id && documento_numero && !documento_tipo) return { error: 'Indica si el documento afectado es una factura o una guía.' };
+  if (!documento_id && documento_numero && !documento_tipo) return { error: 'Indica si el documento afectado es una factura, una guía o una orden de compra.' };
   return {
     datos: {
       categoria: body.categoria,
@@ -208,6 +223,7 @@ export function tipoAfectadoDe(tipoDoc: any): NuevaSolicitud['documento_tipo'] {
   const t = String(tipoDoc || '');
   if (t === 'factura' || t === 'factura_boleta') return 'factura';
   if (t === 'guia_despacho') return 'guia_despacho';
+  if (t === 'orden_compra') return 'orden_compra';
   return null;
 }
 
@@ -295,6 +311,74 @@ export function mensajeAvisoCliente(a: { id: number; tipo: TipoGestion; estado?:
   if (a.tipo === 'comentario') return `Amsodent respondió tu solicitud de postventa N° ${a.id}.`;
   const doc = cortoAccion(a.tipo).toLowerCase();
   return `Emitimos una ${doc}${a.documento_numero ? ` N° ${a.documento_numero}` : ''} por tu solicitud de postventa N° ${a.id}.`;
+}
+
+/* ── Avisos emergentes al equipo (2026-12-03) ───────────────────────────────
+   Pedidos de Ariel: «Al asignar un responsable en postventa, levantar
+   notificación al usuario (tipo popup)» y «Generar una notificación a la
+   persona que levantó el ticket de postventa. Esta notificación se debe enviar
+   mediante popup».
+
+   Tres tipos de aviso en la campana, y los tres saltan además como ventana
+   emergente (AvisoOcCargada.jsx):
+     · postventa_solicitud → solicitud nueva a tu cargo (o sin responsable, a
+       administración).
+     · postventa_asignada  → te dejaron como responsable de una que ya existía.
+     · postventa_avance    → a quien levantó el ticket: lo tomaron, registraron
+       una acción, le comentaron, lo cerraron o lo reabrieron. */
+export type EventoAvance = 'tomada' | 'accion' | 'comentario' | 'resuelta' | 'rechazada' | 'reabierta' | 'responsable';
+
+export function mensajeAvisoAsignada(sol: { id: number; categoria: string; cliente_nombre?: string | null; cliente_rut?: string | null }, por?: string | null): string {
+  const cliente = String(sol.cliente_nombre || '').trim() || formatearRut(sol.cliente_rut) || 'un cliente';
+  const quien = String(por || '').trim();
+  return `${quien ? `${quien} te dejó` : 'Te dejaron'} como responsable de la solicitud de postventa N° ${sol.id} de ${cliente}: ${nombreCategoria(sol.categoria)}.`.slice(0, 300);
+}
+
+export function mensajeAvisoAvance(a: { id: number; evento: EventoAvance; por?: string | null; cliente_nombre?: string | null; accion?: any; documento_numero?: string | null; responsable?: string | null }): string {
+  const de = String(a.cliente_nombre || '').trim();
+  const ticket = `Tu solicitud de postventa N° ${a.id}${de ? ` (${de})` : ''}`;
+  const por = String(a.por || '').trim();
+  const autor = por ? ` por ${por}` : '';
+  let texto: string;
+  switch (a.evento) {
+    case 'tomada':
+      texto = `${ticket} está en gestión${por ? `: la tomó ${por}` : ''}.`;
+      break;
+    case 'accion':
+      texto = `${ticket}: se registró ${String(cortoAccion(a.accion)).toLowerCase()}${a.documento_numero ? ` N° ${a.documento_numero}` : ''}${autor}.`;
+      break;
+    case 'comentario':
+      texto = `${ticket} tiene un comentario nuevo${por ? ` de ${por}` : ''}.`;
+      break;
+    case 'resuelta':
+      texto = `${ticket} fue resuelta${autor}.`;
+      break;
+    case 'rechazada':
+      texto = `${ticket} fue rechazada${autor}: revisa el motivo.`;
+      break;
+    case 'reabierta':
+      texto = `${ticket} se reabrió${autor}.`;
+      break;
+    default:
+      texto = `${ticket} tiene responsable${a.responsable ? `: ${a.responsable}` : ''}.`;
+  }
+  return texto.slice(0, 300);
+}
+
+/* ¿A quién se le avisa el avance? A quien levantó el ticket en la plataforma,
+   salvo que sea quien hizo el cambio. El «creada_por» de una solicitud del
+   portal es el correo del cliente: ese aviso va por la campana del portal. */
+export function destinoAvance(sol: { origen?: string | null; creada_por?: string | null }, actor?: string | null): string | null {
+  if (sol?.origen === 'portal') return null;
+  const creador = correoValido(sol?.creada_por);
+  if (!creador) return null;
+  return creador === String(actor || '').trim().toLowerCase() ? null : creador;
+}
+
+/* ¿La base rechazó la fila por un CHECK que amplía la migración 20261203? */
+export function faltanMejoras(error: any): boolean {
+  const texto = `${error?.code} ${error?.message}`;
+  return /23514|check constraint/i.test(texto) && /(categoria|documento_tipo)/i.test(texto);
 }
 
 /* ¿El error de Supabase es porque la tabla (o una columna) no existe todavía? */

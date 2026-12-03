@@ -1,19 +1,28 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { Check, ListChecks, MapPin, MapPinOff, PanelRightClose, PictureInPicture2, Star, Trash2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Check, ListChecks, MapPin, MapPinOff, PanelRightClose, PictureInPicture2, Star, Trash2 } from "lucide-react";
 import {
+  ADORNOS_NOTA,
   COLORES_NOTA,
   LETRAS_NOTA,
   MAX_CONTENIDO_NOTA,
   PAPELES_NOTA,
   SUJECIONES_NOTA,
+  TAMANOS_NOTA,
+  TINTAS_NOTA,
+  aFechaLocal,
   alternarCasilla,
+  atajosRecordatorio,
   casillaEnLinea,
+  deFechaLocal,
+  dibujoDeAdorno,
   enterEnCasilla,
+  estadoRecordatorio,
   fechaCortaNota,
   giroDeNota,
   lineasDeNota,
   mismaPantalla,
   resumenCasillas,
+  textoRecordatorio,
 } from "../../lib/notasEstilos";
 
 /* (2026-11-27) Una nota adhesiva. Sirve para el tablero del panel
@@ -21,7 +30,11 @@ import {
    sobre la pantalla (modo «flotante», más compacta).
    - Un clic en el texto la deja en edición; «Listo», Esc o salir del foco la cierra.
    - La franja de arriba (cinta, chinche, clip) es de donde se toma para moverla:
-     `agarre` trae los eventos del arrastre. */
+     `agarre` trae los eventos del arrastre.
+   (2026-12-03) Con `conMejoras` (el servidor ya los guarda) la nota suma:
+   recordatorio con fecha y hora, color de tinta, tamaño (normal o ancha) y un
+   sello en la esquina. `ahora` es el reloj del tablero: con él la campanita
+   del pie sabe si el recordatorio ya venció. */
 
 function Clip() {
   return (
@@ -60,6 +73,8 @@ export default function NotaAdhesiva({
   sinGuardar,
   agarre,
   cerrarAlSalir = false,
+  conMejoras = false,
+  ahora = 0,
 }) {
   const refTexto = useRef(null);
   const refCursor = useRef(null);
@@ -91,6 +106,9 @@ export default function NotaAdhesiva({
   const vacia = !String(nota.contenido || "").trim();
   const largo = !flotante && (lineas.length > 11 || String(nota.contenido || "").length > 330);
   const ancladaAqui = Boolean(pantallaActual && mismaPantalla(nota.ruta, pantallaActual.ruta));
+  const recordatorio = conMejoras ? estadoRecordatorio(nota, ahora) : null;
+  const sello = conMejoras ? dibujoDeAdorno(nota.adorno) : "";
+  const IconoRecordatorio = recordatorio === "vencido" ? BellRing : recordatorio === "visto" ? BellOff : Bell;
 
   function teclas(e) {
     if (e.key === "Escape") {
@@ -134,6 +152,8 @@ export default function NotaAdhesiva({
       data-papel={nota.papel}
       data-letra={nota.letra}
       data-sujecion={nota.sujecion}
+      data-tinta={conMejoras ? nota.tinta || "auto" : "auto"}
+      data-recordatorio={recordatorio || "no"}
       style={{ "--giro": `${giroDeNota(nota.id)}deg` }}
     >
       <span className="postit-sombra" />
@@ -147,6 +167,7 @@ export default function NotaAdhesiva({
           <Star size={14} fill="currentColor" strokeWidth={1.5} />
         </span>
       )}
+      {sello && <span className="postit-adorno" aria-hidden="true">{sello}</span>}
 
       <div className="postit-herramientas">
         {!flotante && (
@@ -267,6 +288,63 @@ export default function NotaAdhesiva({
                 </button>
               ))}
             </div>
+            {conMejoras && (
+              <>
+                <div className="postit-fila">
+                  <span className="postit-rotulo">Tinta</span>
+                  {TINTAS_NOTA.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className="postit-color postit-tinta"
+                      data-auto={t.muestra ? "0" : "1"}
+                      style={t.muestra ? { "--muestra": t.muestra } : undefined}
+                      aria-pressed={(nota.tinta || "auto") === t.id}
+                      title={`Tinta: ${t.nombre.toLowerCase()}`}
+                      aria-label={`Tinta ${t.nombre.toLowerCase()}`}
+                      onClick={() => onCambiar?.({ tinta: t.id }, true)}
+                    >
+                      {t.muestra ? "" : "A"}
+                    </button>
+                  ))}
+                  <span className="postit-rotulo postit-rotulo-2">Tamaño</span>
+                  {TAMANOS_NOTA.map((t) => (
+                    <button key={t.id} type="button" className="postit-op" aria-pressed={(nota.tamano || "normal") === t.id} title={t.id === "ancha" ? "Ocupa todo el ancho del tablero" : "Tamaño normal"} onClick={() => onCambiar?.({ tamano: t.id }, true)}>
+                      {t.nombre}
+                    </button>
+                  ))}
+                </div>
+                <div className="postit-fila">
+                  <span className="postit-rotulo">Sello</span>
+                  {ADORNOS_NOTA.map((a) => (
+                    <button key={a.id} type="button" className="postit-op postit-op-sello" aria-pressed={(nota.adorno || "ninguno") === a.id} title={a.nombre} aria-label={`Sello: ${a.nombre.toLowerCase()}`} onClick={() => onCambiar?.({ adorno: a.id }, true)}>
+                      {a.dibujo || "—"}
+                    </button>
+                  ))}
+                </div>
+                <div className="postit-fila postit-fila-recordar">
+                  <span className="postit-rotulo">Avisar</span>
+                  {atajosRecordatorio(ahora).map((a) => (
+                    <button key={a.id} type="button" className="postit-op" title={`Recordar ${textoRecordatorio(a.iso, ahora)}`} onClick={() => onCambiar?.({ recordar_at: a.iso, recordado_at: null }, true)}>
+                      {a.nombre}
+                    </button>
+                  ))}
+                  <input
+                    type="datetime-local"
+                    className="postit-cuando"
+                    value={aFechaLocal(nota.recordar_at)}
+                    onChange={(e) => { const iso = deFechaLocal(e.target.value); onCambiar?.({ recordar_at: iso, recordado_at: null }, true); }}
+                    aria-label="Fecha y hora del recordatorio"
+                    title="Fecha y hora en que la nota debe avisar"
+                  />
+                  {nota.recordar_at && (
+                    <button type="button" className="postit-op" title="Quitar el recordatorio" onClick={() => onCambiar?.({ recordar_at: null, recordado_at: null }, true)}>
+                      <BellOff size={13} /> Quitar
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
             <div className="postit-fila">
               <button type="button" className="postit-op" title="Convierte la línea en una tarea que se marca con un clic" onClick={ponerCasilla}>
                 <ListChecks size={13} /> Casilla
@@ -300,6 +378,16 @@ export default function NotaAdhesiva({
               <MapPin size={10} />
               <span>{nota.ruta_titulo || nota.ruta}</span>
             </button>
+          )}
+          {recordatorio && (
+            <span
+              className="postit-campana"
+              data-estado={recordatorio}
+              title={recordatorio === "vencido" ? `Recordatorio pendiente desde ${textoRecordatorio(nota.recordar_at, ahora)}` : recordatorio === "visto" ? `Recordatorio ya visto (${textoRecordatorio(nota.recordar_at, ahora)})` : `Avisará ${textoRecordatorio(nota.recordar_at, ahora)}`}
+            >
+              <IconoRecordatorio size={10} />
+              <span>{textoRecordatorio(nota.recordar_at, ahora)}</span>
+            </span>
           )}
           {avance.total > 0 && <span className="postit-avance">{avance.hechas}/{avance.total}</span>}
           {sinGuardar

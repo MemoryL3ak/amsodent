@@ -9,7 +9,7 @@ import { marcarSalidaVoluntaria } from "../lib/bloqueoSesion";
 import PresenceTracker from "./PresenceTracker";
 import AvisoCredenciales from "./AvisoCredenciales";
 import Avatar from "./Avatar";
-import { permisosFallback } from "../constants/modulos";
+import { permisosFallback, MODULOS_PAGOS_PROVEEDORES } from "../constants/modulos";
 import {
   FilePlus,
   ClipboardList,
@@ -256,6 +256,8 @@ export default function SidebarLayout() {
   const abastecimientoNav = [
     puede("proveedores") && { to: "/proveedores", icon: Building2, label: "Proveedores" },
     puede("ordenes_compra") && { to: "/ordenes-compra", icon: FileText, label: "Órdenes de Compra" },
+    // (2026-12-03) Pagos a proveedores: solicitar un pago y seguirlo (lo gestionan Ruth y Damaris).
+    MODULOS_PAGOS_PROVEEDORES.some((m) => puede(m)) && { to: "/pagos-proveedores", icon: Banknote, label: "Pagos a proveedores" },
     // Inventario mueve stock y valorización a costo: solo administración.
     // (2026-10-14) Inventario por permiso (ventas lo ve sin KPIs ni acciones), no solo admin.
     puede("inventario") && { to: "/inventario", icon: Boxes, label: "Inventario" },

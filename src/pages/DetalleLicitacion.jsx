@@ -67,6 +67,8 @@ import { GirosRapidos } from "../components/GirosEditor";
 import { escucharProductosActualizados, itemEsDelProducto } from "../lib/productosCanal";
 import { avisoEliminarFacturaConNotas, notasDeFactura, textoNotas } from "../lib/notasSinFactura";
 import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../constants/regiones";
+import useAuth from "../hooks/useAuth";
+import HistoriaPostventaCotizacion, { useHistoriaPostventa } from "../components/postventa/HistoriaPostventaCotizacion";
 
 // Correos autorizados a aprobar cotizaciones (además del administrador).
 const APROBADORES_AUTORIZADOS = [
@@ -5836,6 +5838,7 @@ export default function EditarLicitacion() {
           data={historialData}
           codigo={idLicitacionInput || String(id)}
           entidad={nombreEntidad}
+          licitacionId={id}
           onClose={() => setHistorialOpen(false)}
         />
       )}
@@ -6397,11 +6400,21 @@ function ListaAccionesCotizacion({ acciones, resumen }) {
   );
 }
 
-function ModalHistorialCotizacion({ cargando, data, codigo, entidad, onClose }) {
+function ModalHistorialCotizacion({ cargando, data, codigo, entidad, licitacionId, onClose }) {
   const eventos = Array.isArray(data?.eventos) ? data.eventos : [];
   const acciones = Array.isArray(data?.acciones) ? data.acciones : null;
   const [vista, setVista] = useState("linea");
   const verAcciones = vista === "acciones" && !!acciones;
+  // (2026-12-03) Pestaña «Postventa»: la historia de postventa de la cotización
+  // (pedido de Ariel). La ve todo el equipo; «Abrir en Postventa», quien entra al módulo.
+  const postventa = useHistoriaPostventa(licitacionId);
+  const { puede } = useAuth();
+  const verPostventa = vista === "postventa";
+  const pestanas = [
+    ["linea", "Línea de tiempo"],
+    ...(acciones ? [["acciones", `Acciones (${acciones.length})`]] : []),
+    ["postventa", `Postventa (${postventa.cargando ? "…" : postventa.total})`],
+  ];
 
   // (2026-11-09) En hora de Chile; antes mostraba la hora UTC del timestamp.
   const fmtFechaHora = (iso) => fmtFechaHoraCL(iso, { ocultarMedianoche: true });
@@ -6419,7 +6432,9 @@ function ModalHistorialCotizacion({ cargando, data, codigo, entidad, onClose }) 
             </div>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
               {entidad || ""} ·{" "}
-              {verAcciones
+              {verPostventa
+                ? `${postventa.total} solicitud${postventa.total === 1 ? "" : "es"} de postventa${postventa.abiertas ? ` · ${postventa.abiertas} abierta${postventa.abiertas === 1 ? "" : "s"}` : ""}`
+                : verAcciones
                 ? `${acciones.length} acci${acciones.length === 1 ? "ón" : "ones"}`
                 : `${eventos.length} hito${eventos.length === 1 ? "" : "s"} registrados`}
             </div>
@@ -6432,9 +6447,9 @@ function ModalHistorialCotizacion({ cargando, data, codigo, entidad, onClose }) 
           </button>
         </div>
 
-        {acciones && !cargando && (
-          <div role="tablist" style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "10px 20px 2px" }}>
-            {[["linea", "Línea de tiempo"], ["acciones", `Acciones (${acciones.length})`]].map(([k, t]) => (
+        {!cargando && (
+          <div role="tablist" className="pestanas-historial-cotizacion" style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "10px 20px 2px" }}>
+            {pestanas.map(([k, t]) => (
               <button
                 key={k}
                 type="button"
@@ -6442,7 +6457,7 @@ function ModalHistorialCotizacion({ cargando, data, codigo, entidad, onClose }) 
                 aria-selected={vista === k}
                 onClick={() => setVista(k)}
                 className={vista === k ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"}
-                title={k === "acciones" ? "Quién hizo qué y cuándo (solo administradores)" : undefined}
+                title={k === "acciones" ? "Quién hizo qué y cuándo (solo administradores)" : k === "postventa" ? "Reclamos de postventa de esta cotización y todo lo que se hizo con ellos" : undefined}
               >
                 {t}
               </button>
@@ -6450,7 +6465,7 @@ function ModalHistorialCotizacion({ cargando, data, codigo, entidad, onClose }) 
           </div>
         )}
 
-        {!verAcciones && (
+        {!verAcciones && !verPostventa && (
           <div style={{ padding: "6px 20px 4px", display: "flex", gap: 10, flexWrap: "wrap", borderBottom: "1px solid var(--border, #eef2f7)" }}>
             {Object.entries(HISTORIAL_ESTILOS).map(([k, v]) => (
               <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--text-muted)", padding: "3px 0" }}>
@@ -6461,8 +6476,10 @@ function ModalHistorialCotizacion({ cargando, data, codigo, entidad, onClose }) 
           </div>
         )}
 
-        <div style={{ overflowY: "auto", padding: verAcciones ? "8px 20px 16px" : "16px 24px 20px" }}>
-          {cargando ? (
+        <div style={{ overflowY: "auto", padding: verAcciones ? "8px 20px 16px" : verPostventa ? "12px 20px 18px" : "16px 24px 20px" }}>
+          {verPostventa && !cargando ? (
+            <HistoriaPostventaCotizacion historia={postventa} puedeAbrir={puede("postventa") || puede("gestion_compras")} />
+          ) : cargando ? (
             <div style={{ color: "var(--text-muted)", fontSize: 13, padding: "20px 0" }}>Cargando historial…</div>
           ) : data?.error ? (
             <div style={{ color: "var(--danger, #dc2626)", fontSize: 13, padding: "20px 0" }}>No se pudo cargar el historial.</div>

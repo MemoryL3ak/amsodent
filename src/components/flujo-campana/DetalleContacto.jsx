@@ -1,0 +1,72 @@
+import { useState } from "react";
+import { NOMBRE_ACCION, fechaHora, personalizar, usuarioCorto } from "./comun";
+
+/* ── Detalle de un contacto del flujo (2026-12-03) ───────────────────────────
+   Lo que se despliega bajo su fila: el historial completo (lo que hizo el
+   sistema y lo que hizo cada persona), el mensaje de WhatsApp tal como le
+   llega, y dos gestiones chicas: agregar una nota y corregir el teléfono. */
+
+const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 5 };
+
+export default function DetalleContacto({ contacto, campana, ocupado, bloqueado, onAccion }) {
+  const [nota, setNota] = useState("");
+  const [telefono, setTelefono] = useState(contacto.telefono || "");
+  const historial = [...(contacto.historial || [])].reverse();
+  const mensaje = personalizar(campana?.mensaje_whatsapp || "", contacto.saludo || "");
+  const telefonoCambio = telefono.trim() !== String(contacto.telefono || "").trim();
+
+  async function guardarNota() {
+    if (!nota.trim()) return;
+    if (await onAccion("nota", { nota: nota.trim() })) setNota("");
+  }
+
+  return (
+    <div className="fc-detalle-contacto" style={{ padding: "12px 14px", background: "var(--bg)", display: "flex", gap: "14px 24px", flexWrap: "wrap", alignItems: "flex-start" }}>
+      <div style={{ flex: "2 1 380px", minWidth: 0 }}>
+        <span style={etiqueta}>Historial</span>
+        {historial.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Sin gestiones todavía.</div>
+        ) : (
+          <ul className="fc-historial">
+            {historial.map((h, i) => (
+              <li key={`${h.fecha}-${i}`}>
+                <time dateTime={h.fecha}>{fechaHora(h.fecha)}</time>
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  <b>{NOMBRE_ACCION[h.accion] || h.accion}</b>
+                  <span style={{ color: "var(--text-muted)" }}> · {h.usuario ? usuarioCorto(h.usuario) : "automático"}</span>
+                  {h.detalle ? <span style={{ display: "block", color: "var(--text-soft)", whiteSpace: "pre-wrap" }}>{h.detalle}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div style={{ flex: "1 1 280px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div>
+          <span style={etiqueta}>Agregar una nota</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <input className="input" value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} onKeyDown={(e) => { if (e.key === "Enter") guardarNota(); }} placeholder="Ej.: pidió que le escriban en enero" disabled={ocupado || bloqueado} style={{ flex: "1 1 160px", minWidth: 0, height: 32 }} />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={guardarNota} disabled={ocupado || bloqueado || !nota.trim()}>Guardar nota</button>
+          </div>
+        </div>
+        <div>
+          <span style={etiqueta}>Teléfono</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <input className="input" value={telefono} onChange={(e) => setTelefono(e.target.value.slice(0, 30))} placeholder="+56 9 1234 5678" inputMode="tel" disabled={ocupado || bloqueado} style={{ flex: "1 1 160px", minWidth: 0, height: 32 }} />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onAccion("telefono", { telefono: telefono.trim() })} disabled={ocupado || bloqueado || !telefonoCambio || !telefono.trim()}>Guardar teléfono</button>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 4, lineHeight: 1.45 }}>
+            {contacto.telefono_whatsapp ? `WhatsApp y llamada usan el +${contacto.telefono_whatsapp}.` : "Sin un teléfono utilizable no se le puede escribir por WhatsApp ni llamar."} El cambio vale solo para esta campaña.
+          </div>
+        </div>
+        {mensaje && contacto.telefono_whatsapp ? (
+          <div>
+            <span style={etiqueta}>Mensaje de WhatsApp</span>
+            <div style={{ fontSize: 12.5, background: "#dcfce7", border: "1px solid #bbf7d0", borderRadius: "10px 10px 10px 2px", padding: "7px 10px", color: "#14532d", whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.5 }}>{mensaje}</div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

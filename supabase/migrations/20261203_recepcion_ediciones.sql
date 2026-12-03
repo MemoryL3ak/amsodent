@@ -1,0 +1,11 @@
+-- (2026-12-03) Corregir las líneas de una recepción de stock ya registrada.
+-- Pedido de Ariel: «En nueva recepción de stock, permitir editar las filas»
+-- (también las de una recepción registrada).
+--
+-- De una línea registrada se puede corregir el lote, la fecha de vencimiento y
+-- el costo neto unitario (la cantidad no: ya entró a Bsale y al inventario).
+-- Cada corrección queda escrita en la misma línea: un arreglo con quién la
+-- hizo, cuándo, qué había y qué quedó
+--   [{ "at": "...", "por": "correo", "antes": {lote, vencimiento, costo_unitario}, "despues": {...} }]
+-- Aditiva e idempotente. Solo el backend (service_role) lee y escribe.
+alter table public.recepcion_stock_lineas add column if not exists ediciones jsonb not null default '[]'::jsonb;

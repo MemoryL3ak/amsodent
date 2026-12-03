@@ -179,6 +179,10 @@ observaciones son opcionales. El tiempo de entrega sale en el PDF debajo de
 CLIENTE PARTICULAR (nov 2026): la Nueva Cotización ya no pide «Nombre
 Cotización»: la cotización queda con el nombre del cliente. Tampoco lleva
 «Tiempo de Entrega».
+UNA SOLA ALTERNATIVA (desde el 3-12-2026): cada cotización admite una sola cotización
+alternativa (hija). Si ya la tiene, al guardar no se ofrece crear otra y el
+servidor rechaza el segundo intento diciendo cuál existe. La alternativa lleva
+el ID de la madre terminado en «-1».
 
 ### Detalle de Cotización (/detalle/:id)
 La ficha completa: ítems, márgenes, estado, y el árbol de DOCUMENTOS del ciclo:
@@ -201,6 +205,9 @@ cerrada (adjudicada, perdida…) que nunca los tuvo se sigue pudiendo guardar.
 pregunta si se quieren AGREGAR DOCUMENTOS DEL REPOSITORIO (patente, estatutos,
 cartas de garantía…): los marcados van en el mismo ZIP, en la carpeta
 «Documentos».
+Pestaña «Postventa» (desde el 3-12-2026): historia de postventa de la cotización:
+cada solicitud con categoría, estado, responsable, documentos afectados y su
+línea de tiempo; permite levantar una solicitud nueva ya asociada.
 
 ### Mercado Público (/licitaciones-disponibles)
 Explorador de la API de Mercado Público (búsqueda por texto, región, estado,
@@ -217,6 +224,27 @@ trabajo al ROBOT de Mercado Público y muestra el avance.
 OC de COMPRA a proveedores (no confundir con la OC que emite el cliente).
 Numeración correlativa #0001, mismo buscador de productos que la cotización,
 costo unitario de compra, export a PDF con formato de marca.
+
+### Pagos a proveedores (/pagos-proveedores) — dic 2026
+Menú Abastecimiento (desde el 3-12-2026). Sirve para PEDIR el pago de un proveedor y
+seguirlo. Entra quien tiene el permiso «pagos_proveedores», «gestion_compras»
+u «ordenes_compra», y los administradores; por rol lo tienen jefe_ventas_especial
+y contabilidad.
+· «Nueva solicitud»: proveedor (del catálogo u otro a mano), concepto, monto
+  total, documento de respaldo (factura, boleta, orden de compra u otro, con
+  número), fecha de vencimiento, orden de compra asociada, prioridad (normal o
+  urgente) y archivo opcional (PDF, imagen o Excel, máx. 10 MB).
+· Tablero de tres columnas: «Solicitudes / Pendientes», «En gestión» y
+  «Resueltas» (pagada o rechazada). Al abrir una solicitud se ve su línea de
+  tiempo: creación, comentarios con adjuntos, toma, pago, rechazo, reapertura.
+· Quién gestiona: Ruth y Damaris (y los administradores) ven todas, las toman,
+  registran el pago (fecha, medio, N° de comprobante, comprobante adjunto) o
+  las rechazan con motivo; una resuelta se puede reabrir. Los demás solo ven
+  las solicitudes que pidieron.
+· Avisos: la solicitud nueva llega a Ruth y Damaris en la campana y con ventana
+  emergente; quien la pidió recibe aviso cuando se toma, paga, rechaza,
+  reabre o comenta. No se envía correo.
+Requiere la migración 20261203_pagos_proveedores.sql.
 
 ### Proveedores (/proveedores) — admin o permiso "proveedores"
 Catálogo de proveedores: razón social, RUT, contacto, correo, teléfono, rubro,
@@ -404,6 +432,12 @@ Bsale. La carga masiva y deshacer una carga también envían los precios que
 cambian. El resultado se ve en el aviso al guardar.
 El pie de la ficha técnica lleva el correo lisbeth.riquelme@amsodentmedical.cl
 y los dos teléfonos de contacto: +56 9 2641 1469 y +56 9 7286 8713.
+MÍNIMO 30 CARACTERES (desde el 3-12-2026): al crear un producto, los textos de la
+ficha (presentación, descripción, composición, uso e indicaciones, beneficios,
+modo de uso, almacenamiento y datos clave) deben tener al menos 30 caracteres;
+un contador bajo cada campo dice cuánto falta. Al editar se exige solo en los
+textos que se modifican. No aplica a SKU, ID, nombre ni a datos cortos (marca,
+formato, código de barras, medidas).
 
 ### Inventario (/inventario) — lo ven todos (oct 2026)
 Todos ven el stock; las tarjetas KPI (valorización, unidades…) SOLO los admin
@@ -548,6 +582,12 @@ Cierre forzado (ciclo_cerrado): la cotización deja de tomar stock y no entra en
 «Por comprar»; queda con estado «Cierre forzado» (filtro Todas / Cierre
 forzado) con lo que quedó sin despachar y el monto con que se cerró. Orden por
 defecto: adjudicación más antigua primero (el mismo en que se reparte el stock).
+SELECCIÓN, PDF Y TICKET (desde el 3-12-2026): las filas de productos tienen casilla.
+«PDF de productos» genera un documento con el detalle de los productos
+marcados y su cantidad, SIN precios ni costos. En la pestaña «Cotizaciones»,
+cada cotización tiene «Ticket de postventa»: abre la nueva solicitud de
+postventa con cliente, cotización y productos ya cargados;
+quien tiene «gestion_compras» puede levantarlo aunque no tenga «postventa».
 
 ### Recepción de stock (/recepcion-stock) — nov 2026
 Admin y quien tenga «Recepción de stock» (recepcion_stock) en su perfil. Es la
@@ -576,6 +616,19 @@ mayor que el costo que el producto tiene en el catálogo, la simulación lo avis
 confirmar en Productos → Actualización de precios → «Costos por confirmar»
 (definitiva o momentánea) y llega un aviso a la campana de los administradores
 y de quienes tienen actualizar_precios + ver_costos.
+EDITAR FILAS (desde el 3-12-2026): en «Nueva recepción» el botón ⇄ de cada fila
+cambia el producto sin perder cantidad, lote, vencimiento ni costo. En una
+recepción YA registrada, el lápiz de cada fila corrige lote, vencimiento y
+costo (la cantidad no); queda «corregida por…» con el antes y el después. No
+se puede cambiar el lote si ya se despacharon unidades de él. No cambia Bsale
+ni el costo del producto en el catálogo. Requiere la migración
+20261203_recepcion_ediciones.sql.
+PESTAÑA «CASAS DENTALES» (desde el 3-12-2026): resumen de a qué casas dentales
+(proveedores) se les compra más según las recepciones: período, total
+comprado, unidades, cantidad de casas, casa principal, ranking «Dónde se
+compra más», compras por mes y «Productos más comprados».
+La pestaña «Otras casas dentales» (compras a otras casas que los clientes
+registran en su portal) pasó a llamarse «Portal Clientes».
 
 ### Actualización de precios (/productos/actualizacion-precios) — nov 2026
 Desde el 17-11-2026 es una SECCIÓN DE PRODUCTOS (pestaña «Actualización de
@@ -641,6 +694,8 @@ cambio de precio o con Nivelar. Si una pestaña del Sheet cambió sus encabezado
 (ej.: la columna H ya no dice «Costo») no se escribe y la pantalla lo avisa.
 Requiere la migración 20261112_precios_sheet, la variable
 GOOGLE_SERVICE_ACCOUNT_JSON y la API de Google Sheets habilitada.
+En la ventana del alza «Definitiva», bajo cada precio neto (Lista 1 y Lista 2)
+se muestra el bruto con IVA (desde el 3-12-2026).
 
 ### Movimiento diario de productos (/movimiento-productos) — nov 2026
 Admin y quien tenga «Gestión de compras». Qué productos SALIERON cada día y
@@ -704,6 +759,15 @@ a la campaña para sumar a su cupo.
 La ve quien tiene el módulo de campañas; crear, cambiar, pausar y eliminar es
 solo admin. Requiere la migración 20261105_campanas_unificadas para el canal y
 el cupo (sin ella solo existen campañas de la plataforma sin cupo).
+PRODUCTOS Y MARGEN (desde el 3-12-2026): los encabezados «Producto», «Margen» y
+«Margen hoy» ordenan con un clic (el primero, de mayor a menor). Cada fila
+tiene casilla (hasta 200 productos); con filas marcadas aparece «Editar
+precios»: ventana con Lista 1 y Lista 2 en neto, el bruto y el margen
+resultante debajo, y «Ajustar todos %». Simular → Guardar precios (cambia la
+plataforma, Bsale y la planilla de precios). Requiere el permiso
+«actualizar_precios» o ser admin.
+OFERTAS DEL PORTAL SOLO CON STOCK (desde el 3-12-2026): la pestaña «Ofertas» del
+portal muestra solo productos con stock.
 
 ## MÓDULOS — GRUPO POST-VENTA
 
@@ -1318,6 +1382,16 @@ correo sale igual, con el pie «responde BAJA».
 También: QR del portal /comunidad, reenvío del correo de bienvenida (solo a
 quien llenó el formulario) y eliminar (quien solo está en un sorteo o evento
 se administra desde ese módulo).
+FLUJO DE CAMPAÑA (desde el 3-12-2026; pestaña «Flujo de campaña» o «Crear flujo de
+campaña» en un mailing enviado): seguimiento persona por persona en tres
+pasos: Mailing → WhatsApp → Llamada. Parte de un mailing ya enviado. Quien no
+responde el correo en los días definidos pasa a WhatsApp; quien no interactúa
+por WhatsApp pasa a Llamada. En cada paso se marca «Respondió» (cierra a esa
+persona), «WhatsApp enviado» (el botón abre WhatsApp con el mensaje escrito:
+la plataforma NO envía WhatsApp ni llama sola) o el resultado de la llamada.
+El embudo muestra cuántos hay en cada paso. La baja del correo cierra el
+contacto; sin teléfono se cierra «sin teléfono» al vencer el plazo del correo.
+Requiere la migración 20261203_campanas_flujo.sql.
 
 ### Marcar Asistencia (/marcaje)
 Reloj de marcaje de entrada/salida con geolocalización puntual: pide el GPS al
@@ -1711,6 +1785,16 @@ girasol 🌻). Hoy ayuda en:
   emitidos y los comentarios marcados «Visible para el cliente»; la sección se
   apaga por cliente en Acceso Portal Clientes → «Módulos». Requiere la
   migración 20261126_postventa.sql.
+  DESDE EL 3-12-2026: novena categoría «Cambio de producto»; los documentos
+  afectados incluyen las órdenes de compra de la cotización; filtro por rango
+  de fechas de ingreso; al asignar responsable le salta una ventana emergente
+  (además de la campana) y quien levantó el ticket recibe una ventana emergente
+  con cada avance (toma, acción, comentario, resolución, rechazo, reapertura);
+  el Detalle de la cotización tiene la pestaña «Postventa» con la historia de
+  esa cotización; Gestión de compras levanta tickets («Ticket de postventa»); el
+  perfil «Sala Ventas» ve y edita productos y levanta tickets de postventa
+  (migración 20261203_perfil_sala_ventas.sql). Requiere además
+  20261203_postventa_mejoras.sql.
 - TRAZABILIDAD, BUSCAR POR N° DE GUÍA (desde el 28-11-2026): junto a «N° Orden
   de Compra» y «N° Factura» hay un campo «N° Guía de Despacho». Los tres
   muestran las cotizaciones que tienen un documento con ese número o parte de
@@ -1782,6 +1866,17 @@ girasol 🌻). Hoy ayuda en:
     pantalla la pestaña late con la cantidad; filtro «Esta pantalla».
   · «Despegar» deja la nota pegada sobre la pantalla en todas las vistas; se
     arrastra y vuelve con «Devolver al tablero» / «Traer al tablero».
+  · Recordatorios (desde el 3-12-2026): al editar, la fila «Avisar» pone fecha y
+    hora (atajos: en 10 min, en 1 hora, hoy 18:00, mañana 9:00, lunes 9:00).
+    Al llegar la hora salta un aviso arriba a la derecha con «Listo»,
+    «Posponer» y «Ver la nota», y la pestaña late en rojo. Chip
+    «Recordatorios» para filtrar. El aviso lo levanta la pantalla: solo con la
+    plataforma abierta (los vencidos salen al volver a entrar); no llega por
+    correo ni a la campana.
+  · Más estilos (desde el 3-12-2026): colores lima, coral y arena; tinta (la del
+    papel, negra, azul, roja, verde, morada); tamaño «Ancha»; sello en la
+    esquina (importante, urgente, idea, llamar, dinero, listo, pregunta,
+    cliente, fecha). Requiere la migración 20261203_notas_mejoras.sql.
   · Eliminar ofrece «Deshacer». La paleta cambia el fondo del tablero (corcho,
     pizarra, cuadriculado, claro) y las flechas lo amplían.
   · «Sin guardar» = no llegó al servidor (sin red o sesión bloqueada): no se

@@ -3,10 +3,27 @@
    del frontend está en src/lib/notasEstilos.js. Un valor desconocido no rompe:
    al crear cae en el predeterminado y al editar se ignora. */
 
-export const COLORES_NOTA = ['amarillo', 'rosa', 'menta', 'celeste', 'lila', 'naranja', 'turquesa', 'blanco', 'grafito'] as const;
+// (2026-12-03) Tres colores más: lima, coral y arena.
+export const COLORES_NOTA = ['amarillo', 'rosa', 'menta', 'celeste', 'lila', 'naranja', 'turquesa', 'blanco', 'grafito', 'lima', 'coral', 'arena'] as const;
 export const PAPELES_NOTA = ['liso', 'lineas', 'cuadros', 'puntos'] as const;
 export const LETRAS_NOTA = ['normal', 'manuscrita', 'marcador', 'maquina'] as const;
 export const SUJECIONES_NOTA = ['cinta', 'chinche', 'clip', 'ninguna'] as const;
+
+/* (2026-12-03) Pedido de Ariel: «crear barra lateral derecha que permita crear
+   post-it (como Reminders)» — «se puede customizar más todavía, hacer mejor».
+   Se suman a cada nota (migración 20261203_notas_mejoras.sql):
+   · RECORDATORIO: `recordar_at` (cuándo avisar) y `recordado_at` (cuándo la
+     persona lo dio por visto). El aviso lo levanta la pantalla cuando llega la
+     hora; «posponer» es cambiar `recordar_at`, que vuelve a dejarlo pendiente.
+   · Más estilo: tinta (color de la letra), tamaño (normal o ancha) y adorno
+     (un sello en la esquina). */
+export const TINTAS_NOTA = ['auto', 'negra', 'azul', 'roja', 'verde', 'morada'] as const;
+export const TAMANOS_NOTA = ['normal', 'ancha'] as const;
+export const ADORNOS_NOTA = ['ninguno', 'importante', 'urgente', 'idea', 'llamar', 'dinero', 'listo', 'pregunta', 'cliente', 'fecha'] as const;
+/** Columnas de la migración 20261203: sin ella las notas siguen funcionando sin estos campos. */
+export const CAMPOS_MEJORAS_NOTA = ['tinta', 'tamano', 'adorno', 'recordar_at', 'recordado_at'] as const;
+export const MIGRACION_NOTAS_MEJORAS =
+  'Falta aplicar la migración 20261203_notas_mejoras.sql en Supabase: los recordatorios y los estilos nuevos de las notas todavía no se pueden guardar.';
 
 export const MAX_CONTENIDO_NOTA = 2000;
 export const MAX_NOTAS_POR_PERSONA = 200;
@@ -32,7 +49,30 @@ export type CamposNota = {
   flotante?: boolean;
   pos_x?: number | null;
   pos_y?: number | null;
+  tinta?: string;
+  tamano?: string;
+  adorno?: string;
+  recordar_at?: string | null;
+  recordado_at?: string | null;
 };
+
+/* Fecha y hora de un recordatorio: ISO válido y dentro de un margen razonable
+   (hasta 5 años adelante; hacia atrás se acepta, queda vencido). Si no, null. */
+export function fechaRecordatorio(v: any, ahora: Date = new Date()): string | null {
+  if (v === null || v === undefined || v === '') return null;
+  const d = new Date(String(v));
+  if (Number.isNaN(d.getTime())) return null;
+  const limite = 5 * 366 * 86_400_000;
+  if (Math.abs(d.getTime() - ahora.getTime()) > limite) return null;
+  return d.toISOString();
+}
+
+/** Quita los campos de la migración 20261203 (cuando todavía no está aplicada). */
+export function sinMejoras<T extends Record<string, any>>(campos: T): Partial<T> {
+  const out: Record<string, any> = { ...campos };
+  for (const k of CAMPOS_MEJORAS_NOTA) delete out[k];
+  return out as Partial<T>;
+}
 
 const enLista = (lista: readonly string[], v: any): string | null => {
   const s = String(v ?? '').trim().toLowerCase();
@@ -71,6 +111,9 @@ export function limpiarNota(body: any, parcial: boolean): CamposNota {
     ['papel', PAPELES_NOTA],
     ['letra', LETRAS_NOTA],
     ['sujecion', SUJECIONES_NOTA],
+    ['tinta', TINTAS_NOTA],
+    ['tamano', TAMANOS_NOTA],
+    ['adorno', ADORNOS_NOTA],
   ];
   for (const [campo, lista] of estilos) {
     const v = enLista(lista, b[campo]);
@@ -86,6 +129,14 @@ export function limpiarNota(body: any, parcial: boolean): CamposNota {
   if (trae('flotante') || !parcial) out.flotante = b.flotante === true;
   if (trae('pos_x') || !parcial) out.pos_x = fraccion(b.pos_x);
   if (trae('pos_y') || !parcial) out.pos_y = fraccion(b.pos_y);
+  // Recordatorio. Cambiar la hora lo deja pendiente otra vez (así funciona
+  // «posponer»), salvo que el mismo pedido diga además que ya se vio.
+  if (trae('recordar_at') || !parcial) {
+    out.recordar_at = fechaRecordatorio(b.recordar_at);
+    out.recordado_at = out.recordar_at && trae('recordado_at') ? fechaRecordatorio(b.recordado_at) : null;
+  } else if (trae('recordado_at')) {
+    out.recordado_at = fechaRecordatorio(b.recordado_at);
+  }
   return out;
 }
 

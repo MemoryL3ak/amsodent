@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import * as XLSX from "xlsx";
 import QRCode from "qrcode";
@@ -9,6 +9,7 @@ import DropdownSelect from "../components/ui/DropdownSelect";
 import DateFilter from "../components/DateFilter";
 import RastreoClinicas from "../components/RastreoClinicas";
 import MailingComunidad from "../components/MailingComunidad";
+import FlujoCampana from "../components/FlujoCampana";
 import { useStickyState } from "../lib/useStickyState";
 import { CATEGORIAS_COMUNIDAD, FUENTES_COMUNIDAD, enlaceWhatsapp, nombreCategoria, nombreFila, telefonoLegible } from "../lib/comunidad";
 import {
@@ -26,6 +27,7 @@ import {
   MessageCircle,
   Tags,
   Send,
+  Workflow,
 } from "lucide-react";
 
 /* ============================================================
@@ -45,6 +47,10 @@ import {
    ─ (2026-11-19) Pestaña «Mailing»: correo a toda la comunidad, a una
      categoría, al filtro de la lista o a las filas marcadas
      (components/MailingComunidad.jsx).
+   ─ (2026-12-03) Pestaña «Flujo de campaña»: seguimiento de un mailing
+     ya enviado en tres pasos, Mailing → WhatsApp → Llamada
+     (components/FlujoCampana.jsx). El historial de envíos de la
+     pestaña Mailing lleva a ella con el envío elegido.
 
    Además: QR del portal público /comunidad, reenvío del correo de
    bienvenida (solo a quien llenó el formulario) y export a Excel.
@@ -55,13 +61,18 @@ const OPCIONES_CATEGORIA = CATEGORIAS_COMUNIDAD.map((c) => ({ value: c.value, la
 const COLOR_FUENTE = { comunidad: "badge-primary", sorteo: "badge-warning", evento: "badge-success", rastreo: "badge-neutral" };
 
 export default function ComunidadRegistros() {
-  const [vista, setVista] = useStickyState("comunidad.vista", "lista"); // 'lista' | 'rastreo' | 'mailing'
+  const [vista, setVista] = useStickyState("comunidad.vista", "lista"); // 'lista' | 'rastreo' | 'mailing' | 'flujo'
   // (2026-11-26) El aviso de aperturas de la campana llega con ?vista=mailing&envio=<id>: abre esa pestaña.
   useEffect(() => {
     const pedida = new URLSearchParams(window.location.search).get("vista");
-    if (["lista", "rastreo", "mailing"].includes(pedida)) setVista(pedida);
+    if (["lista", "rastreo", "mailing", "flujo"].includes(pedida)) setVista(pedida);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // (2026-12-03) Lo que el historial de Mailing le pide a la pestaña «Flujo de campaña»:
+  // { campana_id } abre esa campaña; { envio_id } abre «Nueva campaña» con ese envío.
+  const [pedidoFlujo, setPedidoFlujo] = useState(null);
+  const pedidoFlujoAtendido = useCallback(() => setPedidoFlujo(null), []);
+  const abrirFlujo = useCallback((pedido) => { setPedidoFlujo(pedido); setVista("flujo"); }, [setVista]);
   // A quién apunta la pestaña Mailing: 'todos' | 'categorias' | 'filtro' | 'marcadas'.
   const [publicoMailing, setPublicoMailing] = useState("todos");
   const [registros, setRegistros] = useState([]);
@@ -367,6 +378,7 @@ export default function ComunidadRegistros() {
           { value: "lista", label: "Comunidad", Icono: Users, n: stats.total || null },
           { value: "rastreo", label: "Rastreo de clínicas", Icono: MapPin, n: null },
           { value: "mailing", label: "Mailing", Icono: Send, n: null },
+          { value: "flujo", label: "Flujo de campaña", Icono: Workflow, n: null },
         ].map((p) => (
           <button key={p.value} type="button" role="tab" aria-selected={vista === p.value} className={vista === p.value ? "activo" : ""} onClick={() => setVista(p.value)}>
             <p.Icono size={15} /> {p.label} {p.n ? <span className="pagos-tab-n">{p.n.toLocaleString("es-CL")}</span> : null}
@@ -377,7 +389,18 @@ export default function ComunidadRegistros() {
       {vista === "rastreo" ? (
         <RastreoClinicas setToast={setToast} onGuardado={() => cargar(true)} />
       ) : vista === "mailing" ? (
-        <MailingComunidad registros={registros} filtrados={filtrados} marcadas={marcadas} hayFiltros={hayFiltros} publico={publicoMailing} setPublico={setPublicoMailing} setToast={setToast} />
+        <MailingComunidad
+          registros={registros}
+          filtrados={filtrados}
+          marcadas={marcadas}
+          hayFiltros={hayFiltros}
+          publico={publicoMailing}
+          setPublico={setPublicoMailing}
+          setToast={setToast}
+          onFlujo={abrirFlujo}
+        />
+      ) : vista === "flujo" ? (
+        <FlujoCampana setToast={setToast} pedido={pedidoFlujo} onPedidoAtendido={pedidoFlujoAtendido} />
       ) : (
         <>
           {/* Categorías: cuántas filas hay en cada una; un clic filtra. */}

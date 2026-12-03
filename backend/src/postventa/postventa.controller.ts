@@ -7,9 +7,13 @@ import { PostventaService } from './postventa.service';
    tenga «postventa» entre sus permisos (perfil o rol). Qué solicitudes ve
    cada uno lo decide el servicio (responsable, quien la registró, o todas con
    «Ver todas las cotizaciones»). Las rutas del portal del cliente van aparte,
-   en postventa-portal.controller.ts, con el guard del portal. */
+   en postventa-portal.controller.ts, con el guard del portal.
+   (2026-12-03) También entra quien tiene «Gestión de compras»: desde esa
+   pantalla se levanta un ticket de postventa («En gestión de compra, tener la
+   opción de levantar un ticket a PostVenta») y después hay que poder seguirlo.
+   Ve lo mismo que cualquiera: solo lo que registró o lo que tiene a cargo. */
 @Controller('postventa')
-@UseGuards(AuthGuard, ModuloGuard('postventa', 'Postventa'))
+@UseGuards(AuthGuard, ModuloGuard(['postventa', 'gestion_compras'], 'Postventa'))
 export class PostventaController {
   constructor(private postventa: PostventaService) {}
 

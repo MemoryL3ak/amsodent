@@ -13,6 +13,10 @@ export const COLORES_NOTA = [
   { id: "turquesa", nombre: "Turquesa", muestra: "#7fdcde" },
   { id: "blanco",   nombre: "Blanco",   muestra: "#ffffff" },
   { id: "grafito",  nombre: "Grafito",  muestra: "#2f343d" },
+  // (2026-12-03) Tres colores más.
+  { id: "lima",     nombre: "Lima",     muestra: "#d9f277" },
+  { id: "coral",    nombre: "Coral",    muestra: "#ff9d8a" },
+  { id: "arena",    nombre: "Arena",    muestra: "#ead9b8" },
 ];
 
 export const PAPELES_NOTA = [
@@ -35,6 +39,36 @@ export const SUJECIONES_NOTA = [
   { id: "clip",    nombre: "Clip" },
   { id: "ninguna", nombre: "Nada" },
 ];
+
+/* (2026-12-03) Más personalización (pedido de Ariel: «se puede customizar más
+   todavía»). Espejo de TINTAS_NOTA, TAMANOS_NOTA y ADORNOS_NOTA del servidor. */
+export const TINTAS_NOTA = [
+  { id: "auto",   nombre: "La del papel", muestra: null },
+  { id: "negra",  nombre: "Negra",  muestra: "#16181d" },
+  { id: "azul",   nombre: "Azul",   muestra: "#1d4ed8" },
+  { id: "roja",   nombre: "Roja",   muestra: "#c81e1e" },
+  { id: "verde",  nombre: "Verde",  muestra: "#15803d" },
+  { id: "morada", nombre: "Morada", muestra: "#7e22ce" },
+];
+
+export const TAMANOS_NOTA = [
+  { id: "normal", nombre: "Normal" },
+  { id: "ancha",  nombre: "Ancha" },
+];
+
+export const ADORNOS_NOTA = [
+  { id: "ninguno",    nombre: "Sin sello",  dibujo: "" },
+  { id: "importante", nombre: "Importante", dibujo: "❗" },
+  { id: "urgente",    nombre: "Urgente",    dibujo: "🔥" },
+  { id: "idea",       nombre: "Idea",       dibujo: "💡" },
+  { id: "llamar",     nombre: "Llamar",     dibujo: "📞" },
+  { id: "dinero",     nombre: "Dinero",     dibujo: "💰" },
+  { id: "listo",      nombre: "Listo",      dibujo: "✅" },
+  { id: "pregunta",   nombre: "Pregunta",   dibujo: "❓" },
+  { id: "cliente",    nombre: "Cliente",    dibujo: "🦷" },
+  { id: "fecha",      nombre: "Fecha",      dibujo: "📅" },
+];
+export const dibujoDeAdorno = (id) => ADORNOS_NOTA.find((a) => a.id === id)?.dibujo || "";
 
 export const FONDOS_TABLERO = [
   { id: "corcho",  nombre: "Corcho" },
@@ -154,4 +188,73 @@ export function fechaCortaNota(iso) {
   if (mismoDia) return d.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
   const opciones = d.getFullYear() === hoy.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "2-digit" };
   return d.toLocaleDateString("es-CL", opciones);
+}
+
+/* ── Recordatorios (2026-12-03) ───────────────────────────────────────────
+   Pedido de Ariel: post-it «como Reminders». Una nota puede llevar fecha y
+   hora (`recordar_at`): al llegar, la pantalla levanta un aviso emergente con
+   «Listo» (queda `recordado_at`) y «Posponer» (mueve `recordar_at`). */
+
+/** null (sin recordatorio) | "programado" | "vencido" (ya es la hora y no se ha visto) | "visto". */
+export function estadoRecordatorio(nota, ahora = Date.now()) {
+  if (!nota?.recordar_at) return null;
+  const t = new Date(nota.recordar_at).getTime();
+  if (Number.isNaN(t)) return null;
+  if (nota.recordado_at) return "visto";
+  return t <= Number(ahora) ? "vencido" : "programado";
+}
+
+const mismoDia = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** «hoy 15:30», «mañana 09:00», «ayer 18:00», «lun 8 dic 09:00». */
+export function textoRecordatorio(iso, ahora = Date.now()) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hoy = new Date(Number(ahora));
+  const hora = d.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const manana = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1);
+  const ayer = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 1);
+  if (mismoDia(d, hoy)) return `hoy ${hora}`;
+  if (mismoDia(d, manana)) return `mañana ${hora}`;
+  if (mismoDia(d, ayer)) return `ayer ${hora}`;
+  const dia = d.toLocaleDateString("es-CL", d.getFullYear() === hoy.getFullYear() ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "2-digit" });
+  return `${dia.replace(/\./g, "")} ${hora}`;
+}
+
+/** Atajos para fijar o posponer un recordatorio, calculados desde `ahora`. */
+export function atajosRecordatorio(ahora = Date.now()) {
+  const base = new Date(Number(ahora));
+  const a = (dias, h, m = 0) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + dias, h, m, 0, 0);
+  const lista = [
+    { id: "10min", nombre: "En 10 min", fecha: new Date(base.getTime() + 10 * 60_000) },
+    { id: "1h", nombre: "En 1 hora", fecha: new Date(base.getTime() + 60 * 60_000) },
+  ];
+  // «Hoy 18:00» solo mientras falte al menos media hora.
+  if (a(0, 18).getTime() - base.getTime() > 30 * 60_000) lista.push({ id: "tarde", nombre: "Hoy 18:00", fecha: a(0, 18) });
+  lista.push({ id: "manana", nombre: "Mañana 9:00", fecha: a(1, 9) });
+  // Próximo lunes (si hoy es lunes, el de la semana que viene).
+  const hastaLunes = ((8 - base.getDay()) % 7) || 7;
+  if (hastaLunes > 1) lista.push({ id: "lunes", nombre: "Lunes 9:00", fecha: a(hastaLunes, 9) });
+  return lista.map((x) => ({ ...x, iso: x.fecha.toISOString() }));
+}
+
+/** ISO → valor de un <input type="datetime-local"> en la hora del navegador. */
+export function aFechaLocal(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** Valor de un <input type="datetime-local"> → ISO, o null si no es una fecha. */
+export function deFechaLocal(valor) {
+  if (!valor) return null;
+  const d = new Date(valor);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Primera línea con texto de la nota, sin la casilla, para el aviso. */
+export function resumenDeNota(contenido, max = 120) {
+  const linea = String(contenido || "").split("\n").map((l) => l.replace(RE_CASILLA, "").trim()).find(Boolean) || "";
+  return linea.length > max ? `${linea.slice(0, max - 1)}…` : linea;
 }

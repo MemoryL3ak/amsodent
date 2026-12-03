@@ -42,6 +42,7 @@ import { RepositorioModule } from './repositorio/repositorio.module';
 import { CajaModule } from './caja/caja.module';
 import { PostventaModule } from './postventa/postventa.module';
 import { NotasModule } from './notas/notas.module';
+import { PagosProveedoresModule } from './pagos-proveedores/pagos-proveedores.module';
 
 @Module({
   imports: [
@@ -91,6 +92,7 @@ import { NotasModule } from './notas/notas.module';
     CajaModule,
     PostventaModule,
     NotasModule,
+    PagosProveedoresModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

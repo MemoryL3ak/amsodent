@@ -16,8 +16,12 @@ import { errorSinPerfil } from './perfil-requerido';
    reutilizable: `@UseGuards(AuthGuard, ModuloGuard('proveedores', 'Proveedores'))`.
    Nació para abrir Proveedores y Órdenes de Compra por perfil (pedido de
    Ariel para Francisco): hasta entonces solo los escondía el menú y el
-   backend los dejaba a cualquier usuario autenticado. */
-export function ModuloGuard(modulo: string, nombre: string = modulo) {
+   backend los dejaba a cualquier usuario autenticado.
+   (2026-12-03) `modulo` puede ser una lista: pasa quien tenga CUALQUIERA de
+   ellos (Postventa también abre a quien tiene Gestión de compras, que levanta
+   tickets desde ahí). */
+export function ModuloGuard(modulo: string | string[], nombre: string = Array.isArray(modulo) ? modulo[0] : modulo) {
+  const modulos = Array.isArray(modulo) ? modulo : [modulo];
   @Injectable()
   class ModuloGuardMixin implements CanActivate {
     constructor(public readonly supabase: SupabaseService) {}
@@ -56,7 +60,8 @@ export function ModuloGuard(modulo: string, nombre: string = modulo) {
           .maybeSingle();
         permisosPerfil = asignado?.permisos ?? null;
       }
-      if (!esRolAdmin(rol) && !permisosEfectivos(rol, permisosPerfil).includes(modulo)) {
+      const efectivos = permisosEfectivos(rol, permisosPerfil);
+      if (!esRolAdmin(rol) && !modulos.some((m) => efectivos.includes(m))) {
         throw new ForbiddenException(`No tienes acceso a ${nombre}. Pídele a administración que lo agregue a tu perfil.`);
       }
       request.userRol = rol;

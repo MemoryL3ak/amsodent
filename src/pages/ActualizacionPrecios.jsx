@@ -1215,7 +1215,11 @@ function PestanaCostos({ costos, onResuelto, setToast }) {
                         placeholder={antes > 0 ? String(Math.round(antes)) : "Sin precio"}
                         style={{ width: "100%", height: 34, textAlign: "right", borderColor: cambia ? "var(--primary)" : undefined }}
                       />
-                      <span style={{ display: "block", fontSize: 11.5, marginTop: 3, color: m != null && m < 0 ? "#b91c1c" : "var(--text-muted)" }}>
+                      {/* (2026-12-03) Pedido de Ariel: el precio bruto debajo del neto, para ver lo que paga el cliente. */}
+                      <span className={`bruto-${l}-alza`} style={{ display: "block", fontSize: 12, marginTop: 3, textAlign: "right", color: "var(--text-soft, #475569)" }}>
+                        Bruto (con IVA): <b style={{ color: "var(--text)" }}>{(valor === "" ? antes : Number(valor)) > 0 ? clp(bruto(valor === "" ? antes : Number(valor))) : "—"}</b>
+                      </span>
+                      <span style={{ display: "block", fontSize: 11.5, marginTop: 2, color: m != null && m < 0 ? "#b91c1c" : "var(--text-muted)" }}>
                         {cambia ? `Antes ${antes > 0 ? clp(antes) : "sin precio"} · ` : "Sin cambio · "}margen {pct(m)}
                       </span>
                     </label>
@@ -1230,7 +1234,7 @@ function PestanaCostos({ costos, onResuelto, setToast }) {
                     lista2: a.lista2 > 0 ? String(Math.round((a.lista2 * a.costo_recepcion) / a.costo_actual)) : "",
                   })}
                   title={a.costo_actual > 0 ? "Sube cada lista en la misma proporción que el costo, para conservar el margen que tenía" : "El producto no tenía costo: no hay margen anterior que conservar"}
-                  style={{ height: 34, marginBottom: 19, whiteSpace: "nowrap" }}
+                  style={{ height: 34, marginBottom: 38, whiteSpace: "nowrap" }}
                 >
                   Mantener el margen
                 </button>

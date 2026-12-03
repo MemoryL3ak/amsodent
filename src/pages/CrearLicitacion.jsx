@@ -1985,6 +1985,24 @@ export default function CrearLicitacion() {
     };
   }
 
+  // (2026-12-03) Pedido de Ariel: «Limitar a una postulación adicional a una
+  // misma cotización». Cada cotización madre admite UNA sola alternativa
+  // (hija): si ya la tiene, la sugerencia no se ofrece. El servidor también lo
+  // rechaza al guardar (licitaciones.service → create).
+  async function hijaExistente(idMadre) {
+    try {
+      const hijas = await api.get(`/licitaciones/${idMadre}/hijas`);
+      return Array.isArray(hijas) && hijas.length ? hijas[0] : null;
+    } catch {
+      return null; // sin datos de hijas: decide el servidor al guardar
+    }
+  }
+  async function ofrecerHija(sugerencia) {
+    if (!sugerencia) return;
+    if (await hijaExistente(sugerencia.madreId)) return;
+    setSugerenciaEquiv(sugerencia);
+  }
+
   // Confirmación del usuario: repuebla el formulario como cotización HIJA de la
   // madre recién guardada, destacando los ítems con equivalencias.
   async function crearCotizacionHija() {
@@ -1992,17 +2010,15 @@ export default function CrearLicitacion() {
     setSugerenciaEquiv(null);
     if (!s) return;
     const f = s.form;
-    setMadreId(s.madreId);
-    // ID de la hija: correlativo por defecto derivado de la madre
-    // (<código madre>-1, -2, …) según cuántas hijas ya existen. Editable.
-    let correlativo = 1;
-    try {
-      const hijas = await api.get(`/licitaciones/${s.madreId}/hijas`);
-      correlativo = (Array.isArray(hijas) ? hijas.length : 0) + 1;
-    } catch {
-      // sin datos de hijas: se asume la primera
+    // Pudo crearse desde otra pestaña mientras la sugerencia estaba abierta.
+    const ya = await hijaExistente(s.madreId);
+    if (ya) {
+      setToast({ type: "warning", message: `La cotización ${s.codigoMadre} ya tiene su cotización alternativa (${ya.id_licitacion || `#${ya.id}`}): solo se admite una por cotización.` });
+      return;
     }
-    setIdLicitacionInput(`${s.codigoMadre}-${correlativo}`);
+    setMadreId(s.madreId);
+    // ID de la hija: <código madre>-1 (solo hay una por madre). Editable.
+    setIdLicitacionInput(`${s.codigoMadre}-1`);
     setNombre(f.nombre || "");
     setFechaHoraCierre(f.fechaHoraCierre || "");
     setMonto(typeof f.monto === "number" ? Number(f.monto).toLocaleString("es-CL") : f.monto || "");
@@ -2503,7 +2519,7 @@ export default function CrearLicitacion() {
         localStorage.removeItem(STORAGE_KEY);
         const sugerenciaPeso = !madreId ? construirSugerenciaHija(idLicitacion, itemsParaGuardar) : null;
         limpiarDatos(false);
-        if (sugerenciaPeso) setSugerenciaEquiv(sugerenciaPeso);
+        if (sugerenciaPeso) ofrecerHija(sugerenciaPeso);
         return;
       }
 
@@ -2519,7 +2535,7 @@ export default function CrearLicitacion() {
         // Solo las cotizaciones MADRE analizan equivalencias (las hijas no).
         const sugerenciaAprob = !madreId ? construirSugerenciaHija(idLicitacion, itemsParaGuardar) : null;
         limpiarDatos(false);
-        if (sugerenciaAprob) setSugerenciaEquiv(sugerenciaAprob);
+        if (sugerenciaAprob) ofrecerHija(sugerenciaAprob);
         return;
       }
 
@@ -2536,7 +2552,7 @@ export default function CrearLicitacion() {
         localStorage.removeItem(STORAGE_KEY);
         const sugerenciaFicha = !madreId ? construirSugerenciaHija(idLicitacion, itemsParaGuardar) : null;
         limpiarDatos(false);
-        if (sugerenciaFicha) setSugerenciaEquiv(sugerenciaFicha);
+        if (sugerenciaFicha) ofrecerHija(sugerenciaFicha);
         return;
       }
 
@@ -2668,7 +2684,7 @@ export default function CrearLicitacion() {
       // Solo las cotizaciones MADRE analizan equivalencias (las hijas no).
       const sugerencia = !madreId ? construirSugerenciaHija(idLicitacion, itemsParaGuardar) : null;
       limpiarDatos();
-      if (sugerencia) setSugerenciaEquiv(sugerencia);
+      if (sugerencia) ofrecerHija(sugerencia);
     } finally {
       guardandoRef.current = false;
       setGenerandoPDF(false);

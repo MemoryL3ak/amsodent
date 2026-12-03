@@ -2029,6 +2029,19 @@ export class LicitacionesService {
       }
     }
 
+    // (2026-12-03) Pedido de Ariel: «Limitar a una postulación adicional a una
+    // misma cotización». Una cotización madre admite UNA sola alternativa (hija).
+    const madreId = Number(body?.madre_id) || 0;
+    if (madreId > 0) {
+      const hijas = await this.getHijas(madreId);
+      if (hijas.length) {
+        const ya: any = hijas[0];
+        throw new BadRequestException(
+          `La cotización #${madreId} ya tiene su cotización alternativa (${ya.id_licitacion || `#${ya.id}`}): solo se admite una por cotización. Si necesitas cambiarla, edita esa alternativa.`,
+        );
+      }
+    }
+
     // (2026-10-27) Historial de acciones: quién la creó y en qué estado nació.
     const anotarCreacion = (fila: any) =>
       fila?.id ? this.registrarAccion(fila.id, 'creacion', `Creó la cotización (estado «${fila.estado || 'En espera'}»)`, body?.creado_por) : Promise.resolve();

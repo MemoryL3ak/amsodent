@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardCheck, X, ExternalLink, Check, ShoppingCart, PackageX, Paperclip, Download } from "lucide-react";
+import { ClipboardCheck, X, ExternalLink, Check, ShoppingCart, PackageX, Paperclip, Download, MessageSquareWarning, Banknote } from "lucide-react";
 import { api } from "../lib/api";
 import { avisoConRespaldo, descargarRespaldoQuiebre } from "../lib/respaldoQuiebre";
 import { supabase } from "../lib/supabase";
@@ -36,6 +36,62 @@ const pedidoPortal = (titulo) => ({
   ],
   destino: (n) => `/pedidos-portal?pedido=${n.metadata.solicitud_id}`,
   boton: "Ver pedido",
+});
+/* (2026-12-03) Avisos de Postventa: solicitud a tu cargo, asignación y avance
+   del ticket que levantaste. Solo los recientes (los viejos sin leer se quedan
+   en la campana). `tituloDe` permite un título según lo que pasó. */
+const TITULO_AVANCE = {
+  tomada: "Tu solicitud de postventa está en gestión",
+  accion: "Acción registrada en tu solicitud de postventa",
+  comentario: "Comentario en tu solicitud de postventa",
+  resuelta: "Tu solicitud de postventa fue resuelta",
+  rechazada: "Tu solicitud de postventa fue rechazada",
+  reabierta: "Tu solicitud de postventa se reabrió",
+  responsable: "Tu solicitud de postventa ya tiene responsable",
+};
+const postventa = (titulo, tituloDe) => ({
+  titulo,
+  tituloDe,
+  aria: titulo,
+  Icono: MessageSquareWarning,
+  valido: (n) => !!n?.metadata?.solicitud_id && esReciente(n),
+  quien: (m) => m.cliente || m.cliente_rut_formateado || "Cliente",
+  datos: (m) => [
+    ["Solicitud", `N° ${m.solicitud_id}`],
+    m.categoria_nombre ? ["Categoría", m.categoria_nombre] : null,
+    m.accion ? ["Acción", `${m.accion}${m.documento_numero ? ` N° ${m.documento_numero}` : ""}`] : null,
+    m.responsable ? ["Responsable", m.responsable] : null,
+    m.por ? ["Por", m.por] : null,
+  ],
+  destino: (n) => n.link || `/postventa?solicitud=${n.metadata.solicitud_id}`,
+  boton: "Ver solicitud",
+});
+/* (2026-12-03) Pagos a proveedores: la solicitud nueva salta a quienes pagan
+   (Ruth y Damaris) y cada avance a quien la pidió. La metadata la arma
+   pagos-proveedores.service.ts (`campana`). */
+const TITULO_PAGO = {
+  tomada: "Tu solicitud de pago está en gestión",
+  pagada: "Tu solicitud de pago fue pagada",
+  rechazada: "Tu solicitud de pago fue rechazada",
+  reabierta: "Tu solicitud de pago se reabrió",
+  comentario: "Comentario en una solicitud de pago",
+};
+const pagoProveedor = (titulo, tituloDe) => ({
+  titulo,
+  tituloDe,
+  aria: titulo,
+  Icono: Banknote,
+  valido: (n) => !!n?.metadata?.pago_id && esReciente(n),
+  quien: (m) => m.proveedor || "Proveedor",
+  datos: (m) => [
+    ["Solicitud", `N° ${m.pago_id}`],
+    Number(m.monto) > 0 ? ["Monto", clp(m.monto)] : null,
+    m.fecha_vencimiento ? ["Vence", fechaCorta(m.fecha_vencimiento)] : null,
+    m.prioridad === "urgente" ? ["Prioridad", "Urgente"] : null,
+    m.solicitada_por_nombre ? ["Pedida por", m.solicitada_por_nombre] : null,
+  ],
+  destino: (n) => n.link || `/pagos-proveedores?pago=${n.metadata.pago_id}`,
+  boton: "Ver solicitud",
 });
 const TIPOS = {
   oc_cargada: {
@@ -76,6 +132,15 @@ const TIPOS = {
   pedido_portal_observacion_respondida: pedidoPortal("El cliente respondió la observación"),
   // (2026-11-09) Pago por el link fijo de Webpay: hay que verificarlo y registrarlo.
   pedido_portal_pago_informado: pedidoPortal("El cliente informó su pago"),
+  /* (2026-12-03) Postventa, pedidos de Ariel: «Al asignar un responsable en
+     postventa, levantar notificación al usuario (tipo popup)» y «Generar una
+     notificación a la persona que levantó el ticket de postventa […] mediante
+     popup». La metadata la arma postventa.service.ts (`campana`). */
+  postventa_solicitud: postventa("Solicitud de postventa a tu cargo", (m) => (m.sin_responsable ? "Solicitud de postventa sin responsable" : "Solicitud de postventa a tu cargo")),
+  postventa_asignada: postventa("Te asignaron una solicitud de postventa"),
+  postventa_avance: postventa("Novedad en tu solicitud de postventa", (m) => TITULO_AVANCE[m.evento] || "Novedad en tu solicitud de postventa"),
+  pago_proveedor_solicitud: pagoProveedor("Nueva solicitud de pago a proveedor", (m) => (m.evento === "comentario" ? "Comentario en una solicitud de pago" : m.prioridad === "urgente" ? "Solicitud de pago URGENTE" : "Nueva solicitud de pago a proveedor")),
+  pago_proveedor_estado: pagoProveedor("Novedad en tu solicitud de pago", (m) => TITULO_PAGO[m.evento] || "Novedad en tu solicitud de pago"),
 };
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
@@ -240,7 +305,7 @@ export default function AvisoOcCargada() {
           <Icono size={17} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <strong style={{ display: "block", fontSize: 14, lineHeight: 1.2 }}>{cfg.titulo}</strong>
+          <strong style={{ display: "block", fontSize: 14, lineHeight: 1.2 }}>{cfg.tituloDe ? cfg.tituloDe(m) : cfg.titulo}</strong>
           <span
             style={{
               fontSize: 11.5,

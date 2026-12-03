@@ -61,6 +61,12 @@ export function precioClientePortal(prod: any): number {
   return Number(prod?.lista2) || Number(prod?.lista1) || 0;
 }
 
+/** (2026-12-03) Pedido de Ariel: «En ofertas de portal cliente, filtrar solo
+    productos con stock». La vitrina de Ofertas muestra solo lo que hay en bodega. */
+export function tieneStock(prod: any): boolean {
+  return (Number(prod?.stock) || 0) > 0;
+}
+
 export function precioConDescuento(precio: number, pct: number): number {
   return Math.round(Number(precio || 0) * (1 - Number(pct || 0) / 100));
 }
@@ -177,7 +183,8 @@ export class OfertasPortalService {
   // ── Vitrina del portal ──────────────────────────────────────────────────
 
   /* Lo que ve el cliente: las ofertas vigentes y los productos en oferta, cada
-     producto una sola vez (con su mejor descuento). */
+     producto una sola vez (con su mejor descuento). Solo productos con stock
+     (2026-12-03); una campaña cuyos productos están todos agotados no sale. */
   async vitrina() {
     const ofertas = await this.vigentes();
     if (!ofertas.length) return { ofertas: [], items: [], total: 0 };
@@ -186,6 +193,8 @@ export class OfertasPortalService {
     const filas: any[] = [];
     const porOferta = new Map<number, number>();
     for (const p of productos) {
+      // (2026-12-03) Solo productos con stock: lo agotado no se ofrece.
+      if (!tieneStock(p)) continue;
       const o = mejorOferta(p, ofertas);
       if (!o) continue;
       const normal = precioClientePortal(p);

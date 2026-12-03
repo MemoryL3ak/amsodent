@@ -27,10 +27,19 @@ import { ESTADOS_POSTVENTA, accionPostventa, esAbierta, estadoPostventa, fechaCo
    solicitudes donde es responsable o que registró; administración y quienes
    tienen «Ver todas las cotizaciones» ven todas (lo decide el servidor:
    backend/src/postventa). Un aviso de la campana llega con ?solicitud=N y
-   despliega esa fila. */
+   despliega esa fila.
+
+   (2026-12-03) Filtro por rango de fechas de ingreso («Agregar filtro rango
+   de fecha en postventa»): Desde / Hasta sobre el día en que se registró. */
 
 const POR_PAGINA = 12;
 const mesDe = (iso) => String(iso || "").slice(0, 7);
+/* Día local (AAAA-MM-DD) de una fecha con hora: el filtro compara días de calendario de quien mira. */
+const diaLocal = (iso) => {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 function Paginador({ pagina, total, onCambiar }) {
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
@@ -66,6 +75,8 @@ export default function Postventa() {
   const [estado, setEstado] = useState("");
   const [categoria, setCategoria] = useState("");
   const [vendedor, setVendedor] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
   const [pagina, setPagina] = useState(1);
   const [abierta, setAbierta] = useState(null);
 
@@ -94,7 +105,7 @@ export default function Postventa() {
     return () => { vivo = false; };
   }, []);
 
-  const limpiar = () => { setQ(""); setEstado(""); setCategoria(""); setVendedor(""); setPagina(1); setAbierta(null); };
+  const limpiar = () => { setQ(""); setEstado(""); setCategoria(""); setVendedor(""); setDesde(""); setHasta(""); setPagina(1); setAbierta(null); };
   const filtrar = (fijar) => (valor) => { fijar(valor); setPagina(1); setAbierta(null); };
 
   const texto = sinTildes(q.trim());
@@ -104,10 +115,14 @@ export default function Postventa() {
         if (estado === "abiertas" ? !esAbierta(s.estado) : estado && s.estado !== estado) return false;
         if (categoria && s.categoria !== categoria) return false;
         if (vendedor === "sin_asignar" ? !!s.vendedor_email : vendedor && s.vendedor_email !== vendedor) return false;
+        if (desde || hasta) {
+          const dia = diaLocal(s.created_at);
+          if (!dia || (desde && dia < desde) || (hasta && dia > hasta)) return false;
+        }
         if (!texto) return true;
         return sinTildes(`#${s.id} n°${s.id} ${s.cliente_nombre || ""} ${s.cliente_rut} ${s.cliente_rut_formateado} ${s.categoria_nombre} ${s.descripcion} ${s.documento_numero || ""} ${s.vendedor_email || ""} ${s.origen === "portal" ? "portal" : "plataforma"} ${s.productos.map((p) => `${p.sku || ""} ${p.nombre}`).join(" ")} ${s.acciones.map((a) => a.documento_numero || "").join(" ")}`).includes(texto);
       }),
-    [solicitudes, estado, categoria, vendedor, texto],
+    [solicitudes, estado, categoria, vendedor, desde, hasta, texto],
   );
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtradas.length / POR_PAGINA)));
   const visibles = filtradas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
@@ -122,7 +137,7 @@ export default function Postventa() {
       if (i < 0) {
         setToast({ type: "warning", message: `La solicitud N° ${pedida} no está entre las que puedes ver.` });
       } else {
-        setQ(""); setEstado(""); setCategoria(""); setVendedor("");
+        setQ(""); setEstado(""); setCategoria(""); setVendedor(""); setDesde(""); setHasta("");
         setPagina(Math.floor(i / POR_PAGINA) + 1);
         setAbierta(pedida);
       }
@@ -160,7 +175,8 @@ export default function Postventa() {
   const alCambiar = useCallback((s) => setSolicitudes((prev) => (prev || []).map((x) => (x.id === s.id ? s : x))), []);
 
   const bloqueo = contexto?.listo === false ? contexto.mensaje : null;
-  const hayFiltros = !!q.trim() || !!estado || !!categoria || !!vendedor;
+  const hayFiltros = !!q.trim() || !!estado || !!categoria || !!vendedor || !!desde || !!hasta;
+  const rangoInvertido = !!desde && !!hasta && desde > hasta;
   const tarjeta = (clave, etiquetaKpi, valor, pie) => (
     <button type="button" className="stat-card" onClick={() => { setEstado(estado === clave ? "" : clave); setPagina(1); setAbierta(null); }} title={estado === clave ? "Quitar el filtro" : `Ver solo las ${etiquetaKpi.toLowerCase()}`} style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", outline: estado === clave ? "2px solid var(--primary)" : "none", outlineOffset: -2 }}>
       <div className="stat-label">{etiquetaKpi}</div>
@@ -239,6 +255,15 @@ export default function Postventa() {
             <DropdownSelect value={vendedor} onChange={filtrar(setVendedor)} minWidth={220} style={{ width: "100%" }} options={opcionesVendedor} />
           </div>
         )}
+        {/* (2026-12-03) Rango de fechas de ingreso. */}
+        <div className="filter-field filtro-fechas-postventa" style={{ flex: "0 1 auto", minWidth: 0 }}>
+          <label className="filter-label">Ingresadas entre</label>
+          <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <input type="date" className="input campo-desde-postventa" value={desde} max={hasta || undefined} onChange={(e) => filtrar(setDesde)(e.target.value)} aria-label="Ingresadas desde" title="Desde este día (inclusive)" style={{ width: 142, borderColor: rangoInvertido ? "#dc2626" : undefined }} />
+            <span style={{ fontSize: 12, color: "var(--text-muted)" }}>y</span>
+            <input type="date" className="input campo-hasta-postventa" value={hasta} min={desde || undefined} onChange={(e) => filtrar(setHasta)(e.target.value)} aria-label="Ingresadas hasta" title="Hasta este día (inclusive)" style={{ width: 142, borderColor: rangoInvertido ? "#dc2626" : undefined }} />
+          </span>
+        </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto" }}>
           <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={limpiar} />
         </div>
@@ -262,7 +287,7 @@ export default function Postventa() {
             {solicitudes === null && <tr><td colSpan={7} style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted)" }}>Cargando…</td></tr>}
             {solicitudes !== null && filtradas.length === 0 && (
               <tr><td colSpan={7} style={{ textAlign: "center", padding: "40px 16px", color: "var(--text-muted)" }}>
-                {solicitudes.length ? "Ninguna solicitud calza con los filtros." : bloqueo ? "El módulo quedará disponible al aplicar la migración." : "Todavía no hay solicitudes de postventa. Registra la primera con «Nueva solicitud»."}
+                {solicitudes.length ? (rangoInvertido ? "El rango de fechas está al revés: «desde» es posterior a «hasta»." : "Ninguna solicitud calza con los filtros.") : bloqueo ? "El módulo quedará disponible al aplicar la migración." : "Todavía no hay solicitudes de postventa. Registra la primera con «Nueva solicitud»."}
               </td></tr>
             )}
             {visibles.map((s) => {
