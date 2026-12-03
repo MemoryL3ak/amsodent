@@ -83,6 +83,7 @@ import { useEstadosBsale } from "../lib/estadosBsale";
 import { pedirPendientesFacturar } from "../lib/pendientesFacturar";
 import { avisoEliminarFacturaConNotas, esNotaSinSuFactura, notasDeFactura, textoNotas } from "../lib/notasSinFactura";
 import { BotonComentarioDocumento, ObservacionesDocumentos } from "../components/ComentarioDocumento";
+import RecepcionConformeGuia from "../components/RecepcionConforme";
 
 // Mapping empresa courier → builder de URL de tracking. Si la empresa no
 // tiene URL o no hay número, devuelve "" (no renderizamos el link).
@@ -289,6 +290,7 @@ const DOC_TIPO_LABEL = {
   cierre_forzado: "Cierre forzado",
   multa: "Multa",
   portal_cliente: "Documento del portal",
+  recepcion_conforme: "Recepción conforme",
 };
 
 // Columnas del reporte que se formatean como pesos.
@@ -3432,6 +3434,14 @@ export default function Trazabilidad() {
                         {!esSoloClienteParticular && firstOfGuia && (
                           <td rowSpan={guiaSpan} style={{ verticalAlign: "middle", borderLeft: "1px solid #e5e7eb" }}>
                             <TrackingEnvioContenido empresa={guia?.empresa_despacho} nSeguimiento={guia?.n_seguimiento} />
+                            {/* (2026-12-03) Despacho interno: el documento «Recepción Conforme» que firma el cliente. */}
+                            <RecepcionConformeGuia
+                              guia={guia}
+                              docs={getDocsForLic(lic.id)}
+                              soloLectura={soloLectura}
+                              onCambio={() => refrescarDocumentosLic(lic.id)}
+                              onAviso={setToast}
+                            />
                           </td>
                         )}
                         {esSoloClienteParticular && isFirstRow && (() => {
@@ -3439,6 +3449,13 @@ export default function Trazabilidad() {
                           return (
                             <td rowSpan={cycles.length} style={{ verticalAlign: "middle", borderLeft: "1px solid #e5e7eb" }}>
                               <TrackingEnvioContenido empresa={info?.empresa_despacho} nSeguimiento={info?.n_seguimiento} />
+                              <RecepcionConformeGuia
+                                guia={info}
+                                docs={getDocsForLic(lic.id)}
+                                soloLectura={soloLectura}
+                                onCambio={() => refrescarDocumentosLic(lic.id)}
+                                onAviso={setToast}
+                              />
                             </td>
                           );
                         })()}

@@ -130,6 +130,7 @@ const NOMBRE_DOC: Record<string, string> = {
   info_despacho: 'la información de despacho',
   cierre_forzado: 'el cierre forzado',
   boleta_garantia: 'la boleta de garantía',
+  recepcion_conforme: 'la recepción conforme',
 };
 
 export function nombreDocumento(d: { tipo?: string | null; numero?: any; monto?: any }): string {

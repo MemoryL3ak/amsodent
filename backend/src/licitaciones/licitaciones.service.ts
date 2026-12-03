@@ -9,6 +9,7 @@ import { mpLimitador } from '../mercadopublico/mp-limitador';
 import { plantillaOcCargada } from '../correos/correos.templates';
 import { TIPO_OC_CARGADA, avisoOcCargada, clp as clpAviso, fechaCorta } from './oc-cargada-aviso';
 import { decidirAvisoGuia } from './aviso-guia-reemplazo';
+import { TIPO_RECEPCION_CONFORME, motivoRecepcionNoValida, nombreRecepcionConforme } from './recepcion-conforme';
 import {
   CotizacionInterna,
   FichaMp,
@@ -1792,6 +1793,7 @@ export class LicitacionesService {
       info_despacho: 'Información de despacho cargada',
       cierre_forzado: 'Cierre forzado del ciclo',
       boleta_garantia: 'Boleta de garantía cargada',
+      recepcion_conforme: 'Recepción conforme cargada',
     };
     const CATEGORIA_DOC: Record<string, string> = {
       orden_compra: 'documento',
@@ -1805,6 +1807,7 @@ export class LicitacionesService {
       multa: 'pago',
       info_despacho: 'despacho',
       cierre_forzado: 'cierre',
+      recepcion_conforme: 'despacho',
     };
 
     for (const d of ((docsRes.error ? [] : docsRes.data) || []) as any[]) {
@@ -2848,6 +2851,21 @@ export class LicitacionesService {
       const { comentario: _omit, ...resto } = body;
       body = resto;
     }
+    /* (2026-12-03) Recepción conforme: solo de una guía con «Despacho interno»
+       de la misma cotización. La pantalla ya lo filtra; aquí se decide. */
+    let guiaRecepcion: any = null;
+    if (String(body?.tipo || '') === TIPO_RECEPCION_CONFORME) {
+      if (Number(body?.deriva_de_id) > 0) {
+        const { data: g } = await this.supabase.getClient()
+          .from('licitacion_documentos')
+          .select('id, licitacion_id, tipo, numero, empresa_despacho')
+          .eq('id', Number(body.deriva_de_id))
+          .maybeSingle();
+        guiaRecepcion = g || null;
+      }
+      const motivo = motivoRecepcionNoValida(body, guiaRecepcion);
+      if (motivo) throw new BadRequestException(motivo);
+    }
     const inserted = await this.insertarDocumento(body, opts);
     if (observacion && Number(inserted?.id) > 0) {
       try {
@@ -2857,7 +2875,8 @@ export class LicitacionesService {
       }
     }
     if (Number(body?.licitacion_id) > 0) {
-      await this.registrarAccion(Number(body.licitacion_id), 'documento', `Cargó ${nombreDocumento(body)}`, opts?.usuarioEmail);
+      const queCargo = guiaRecepcion ? nombreRecepcionConforme(guiaRecepcion) : nombreDocumento(body);
+      await this.registrarAccion(Number(body.licitacion_id), 'documento', `Cargó ${queCargo}`, opts?.usuarioEmail);
     }
     if (String(body?.tipo || '') === 'orden_compra' && Number.isFinite(Number(body?.licitacion_id))) {
       try {
@@ -2997,7 +3016,8 @@ export class LicitacionesService {
       if (msg.includes('dinero')) { delete bodyWithout.dinero; removed = true; }
       // Un tipo nuevo (p. ej. 'devolucion') que la base aún no acepta: decirlo claro, no «violates check constraint».
       if (msg.includes('licitacion_documentos_tipo_check')) {
-        throw new BadRequestException(`El tipo de documento «${body.tipo}» todavía no está habilitado en la base: falta aplicar la migración 20261008_documentos_devolucion.`);
+        const migracion = body.tipo === TIPO_RECEPCION_CONFORME ? '20261203_documentos_recepcion_conforme' : '20261008_documentos_devolucion';
+        throw new BadRequestException(`El tipo de documento «${body.tipo}» todavía no está habilitado en la base: falta aplicar la migración ${migracion}.`);
       }
       if (removed) {
         const { data: d2, error: e2 } = await this.supabase.getClient()

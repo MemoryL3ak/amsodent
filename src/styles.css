@@ -2692,6 +2692,16 @@ img, video, canvas { height: auto; }
 .trazabilidad-table tbody tr:hover td:first-child::before {
   opacity: 1;
 }
+/* (2026-12-03) Recepción conforme de los despachos internos (columna «Tracking
+   Envío»). La celda deja ~75 px útiles en un notebook de 13": el texto parte
+   por palabras (heredaba el corte letra a letra de la tabla) y el ícono solo
+   aparece cuando cabe junto a «Recepción». */
+.recepcion-conforme { container-type: inline-size; }
+.recepcion-conforme button { overflow-wrap: normal; word-break: normal; hyphens: none; }
+.recepcion-conforme .rc-ico { display: none; }
+@container (min-width: 92px) {
+  .recepcion-conforme .rc-ico { display: inline-block; flex-shrink: 0; }
+}
 /* Bajo 900px la tabla deja de "caber a la fuerza" (table-fit partía cada celda
    en varias líneas y desalineaba los ciclos OC→Guía→Factura con rowSpan):
    recupera un ancho mínimo legible y se desplaza dentro de .table-scroll,

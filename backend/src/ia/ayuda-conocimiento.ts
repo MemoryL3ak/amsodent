@@ -719,6 +719,18 @@ y cruza las referencias de la guía contra el N° de la OC de la cotización. El
 ícono de camión junto a cada OC busca en Bsale TODAS las guías que la
 referencian (incluidas las no registradas en el sistema) y muestra el monto
 despachado y CUÁNTO FALTA POR DESPACHAR = monto OC − despachado según Bsale.
+RECEPCIÓN CONFORME (desde el 03-12-2026): en las guías con transporte "Despacho
+interno" (reparto propio de Amsodent, correlativo AMSO) la columna "Tracking
+Envío" trae el botón "Recepción conforme". Sirve para subir el documento con
+que el cliente firma que recibió el despacho: PDF o foto (hasta 15 MB), con la
+fecha de recepción y, opcional, quién recibió. Una vez cargada se ve en verde:
+un clic la abre y el basurero la elimina (para reemplazarla se elimina y se
+sube de nuevo). Las guías enviadas por courier (Starken, Blue Express, otro) NO
+muestran el botón: si una guía de reparto propio no lo tiene, es porque quedó
+registrada con otro transporte. La recepción conforme también aparece en los documentos de la
+cotización y en la hoja Documentos del reporte de Trazabilidad. Quien tiene
+Trazabilidad solo de lectura (vendedores) la ve pero no la sube ni la borra.
+
 EMITIR FACTURA EN BSALE (administración, contabilidad y jefe_ventas_especial).
 Hay dos entradas a lo mismo: el módulo FACTURACIÓN (/facturacion, menú
 Post-venta) y, en Trazabilidad, el botón "Emitir factura" de cada guía sin

@@ -351,6 +351,7 @@ const DOC_TIPOS = {
   nota_credito: "Nota de Crédito",
   nota_debito: "Nota de Débito",
   cierre_forzado: "Respaldo Cierre Forzado",
+  recepcion_conforme: "Recepción Conforme",
 };
 /* (2026-09-16) Estados del envío para cliente particular. Van del armado del
    pedido a la entrega, más las dos salidas que no son entrega a domicilio

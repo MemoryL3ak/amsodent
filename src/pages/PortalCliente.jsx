@@ -641,6 +641,7 @@ function tipoLabel(t) {
     case "guia_despacho": return "Guía de Despacho";
     case "factura": return "Factura";
     case "portal_cliente": return "Documento";
+    case "recepcion_conforme": return "Recepción Conforme";
     default: return t || "—";
   }
 }
