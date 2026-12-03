@@ -694,27 +694,37 @@
     padding-bottom: 14px;
     background: linear-gradient(180deg, #e3f5f8 0%, #ffffff 100%);
   }
+  /* Una sola ficha cuadrada con el arbolito; el globo de días va en la
+     esquina, por fuera, y el clic abre el panel. */
   .app-shell.is-collapsed .nvd-tarjeta {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 5px;
-    height: auto;
-    margin: 14px 9px 6px;
-    padding: 8px 0 7px;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    margin: 16px auto 10px;
+    padding: 0;
     border-radius: 14px;
-    background: linear-gradient(170deg, var(--nvd-noche) 0%, #0a3240 55%, #147274 100%);
+    overflow: visible;
+    background: linear-gradient(165deg, var(--nvd-noche) 0%, #0a3240 55%, #147274 100%);
   }
   .app-shell.is-collapsed .nvd-escena-fondo,
-  .app-shell.is-collapsed .nvd-tarjeta-texto { display: none; }
-  .app-shell.is-collapsed .nvd-tarjeta-arbol,
-  .app-shell.is-collapsed .nvd-tarjeta-ajustes {
-    position: relative;
-    inset: auto;
+  .app-shell.is-collapsed .nvd-tarjeta-nevada,
+  .app-shell.is-collapsed .nvd-tarjeta-texto,
+  .app-shell.is-collapsed .nvd-tarjeta-ajustes { display: none; }
+  .app-shell.is-collapsed .nvd-tarjeta-arbol {
+    position: static;
+    width: 46px;
+    height: 46px;
+    padding: 5px 8px 3px;
+    filter: none;
   }
-  .app-shell.is-collapsed .nvd-tarjeta-arbol { width: 38px; }
-  .app-shell.is-collapsed .nvd-tarjeta-globo { display: block; }
-  .app-shell.is-collapsed .nvd-tarjeta-ajustes { width: 24px; height: 24px; }
+  .app-shell.is-collapsed .nvd-tarjeta-globo {
+    display: block;
+    right: -7px;
+    top: -7px;
+    bottom: auto;
+  }
   .app-shell.is-collapsed .nvd-tarjeta-apagada {
     width: calc(100% - 18px);
     justify-content: center;

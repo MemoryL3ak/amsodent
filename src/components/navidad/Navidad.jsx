@@ -706,7 +706,7 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, nombre, onCerrar }) {
 
 /* ── Tarjeta del menú: escena con la cuenta regresiva + acceso al panel ── */
 
-export function TarjetaNavidad({ nombre }) {
+export function TarjetaNavidad({ nombre, contraido = false }) {
   const { temporada, prefs, activo, quieto, aTope } = useNavidad();
   const tarjetaRef = useRef(null);
   const [abierto, setAbierto] = useState(false);
@@ -745,6 +745,10 @@ export function TarjetaNavidad({ nombre }) {
 
   const frase = fraseDelDia(temporada);
   const objetivo = objetivoCuenta();
+  // Con el menú contraído (riel de iconos) la tarjeta es una sola ficha con el
+  // arbolito: ahí el clic abre el panel en vez de sacudir la nieve.
+  const enRiel = () => Boolean(tarjetaRef.current?.closest(".app-shell.is-collapsed")) && window.innerWidth > 1100;
+  const alArbol = () => (enRiel() ? setAbierto((v) => !v) : sacudirNieve());
   return (
     <>
       <div ref={tarjetaRef} className={`nvd-tarjeta ${abierto ? "es-abierta" : ""}`} data-fase={temporada.fase} data-html2canvas-ignore="true">
@@ -754,7 +758,13 @@ export function TarjetaNavidad({ nombre }) {
           <b className="nvd-tarjeta-titulo">{tituloEscena(temporada)}</b>
           {objetivo ? <CuentaViva objetivo={objetivo} /> : <small className="nvd-tarjeta-detalle">{temporada.detalle}</small>}
         </div>
-        <button type="button" className="nvd-tarjeta-arbol" onClick={sacudirNieve} title="Sacudir la nieve" aria-label="Sacudir la nieve">
+        <button
+          type="button"
+          className="nvd-tarjeta-arbol"
+          onClick={alArbol}
+          title={contraido ? `Adornos navideños · ${frase}` : "Sacudir la nieve"}
+          aria-label={contraido ? "Adornos navideños" : "Sacudir la nieve"}
+        >
           <ArbolNavidad />
           {temporada.numero ? <span className="nvd-tarjeta-globo">{temporada.numero}</span> : null}
         </button>

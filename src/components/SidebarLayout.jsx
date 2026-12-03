@@ -539,7 +539,7 @@ export default function SidebarLayout() {
         </div>
 
         {/* (2026-12-03) Cuenta regresiva de Navidad y ajuste de los adornos. */}
-        <TarjetaNavidad nombre={perfil?.nombre} />
+        <TarjetaNavidad nombre={perfil?.nombre} contraido={colapsada} />
 
         {/* Navigation — todos los grupos son colapsables con persistencia */}
         {/* Orden por flujo real del negocio: se VENDE (Comercial), se DESPACHA
