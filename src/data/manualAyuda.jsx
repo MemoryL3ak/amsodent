@@ -1309,4 +1309,8 @@ export const FAQ = [
     q: "¿Qué mira la fórmula de comisiones?",
     a: "Cuatro cosas del mes: venta neta adjudicada, margen real, productividad (actividades en la Bitácora) y conversión (adjudicadas / ingresadas), evaluadas en las tablas de tu canal.",
   },
+  {
+    q: "¿Cómo ajusto o apago los adornos navideños?",
+    a: "Del 1 de diciembre al 6 de enero la plataforma se adorna sola (nieve, luces, gorros) y el 7 de enero se retira sola. En la tarjeta verde de la cuenta regresiva, arriba del menú lateral, el botón de perillas abre \"Adornos navideños\": ahí eliges la nieve (sin nieve, suave o nevazón), el modo de las luces, o \"Apagar adornos\". El ajuste queda guardado en tu navegador y no afecta a los demás; apagados, la franja \"Encender\" los devuelve.",
+  },
 ];

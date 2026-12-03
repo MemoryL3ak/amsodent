@@ -77,6 +77,9 @@ import Notas from "./notas/Notas";
 import useChatNoLeidos from "../hooks/useChatNoLeidos";
 import AvisoMensajeChat from "./AvisoMensajeChat";
 import AvisoOcCargada from "./AvisoOcCargada";
+// (2026-12-03) Adornos navideños: se muestran solos del 1 de diciembre al 6 de enero.
+import { GorroNavidad, GuirnaldaLuces, NieveNavidad, RamaNavidad, TarjetaNavidad } from "./navidad/Navidad";
+import useNavidad, { atributosNavidad } from "../hooks/useNavidad";
 
 const ROLE_LABELS = {
   admin:                "Administrador",
@@ -110,6 +113,7 @@ export default function SidebarLayout() {
     }
   });
   const { requestNavigation } = useUnsavedChanges();
+  const navidad = atributosNavidad(useNavidad());
 
   function toggleSidebar() {
     setColapsada((v) => {
@@ -482,7 +486,10 @@ export default function SidebarLayout() {
   }
 
   return (
-    <div className={`app-shell ${colapsada ? "is-collapsed" : ""}`}>
+    <div className={`app-shell ${colapsada ? "is-collapsed" : ""} ${navidad.clase}`} {...navidad.datos}>
+      {/* (2026-12-03) Nieve y guirnalda de luces: decorativas, no reciben clics. */}
+      <NieveNavidad />
+      <GuirnaldaLuces />
       <SessionTracker />
       <SesionBloqueada />
       <PresenceTracker />
@@ -516,13 +523,20 @@ export default function SidebarLayout() {
         {/* Brand */}
         <div className="brand">
           <div className="brand-logo-wrap">
-            <img
-              className="brand-logo"
-              src="/logo-amsodent.png"
-              alt="Amsodent"
-            />
+            <div className="brand-logo-caja">
+              <img
+                className="brand-logo"
+                src="/logo-amsodent.png"
+                alt="Amsodent"
+              />
+              <GorroNavidad className="nvd-gorro-logo" />
+            </div>
           </div>
+          <RamaNavidad />
         </div>
+
+        {/* (2026-12-03) Cuenta regresiva de Navidad y ajuste de los adornos. */}
+        <TarjetaNavidad nombre={perfil?.nombre} />
 
         {/* Navigation — todos los grupos son colapsables con persistencia */}
         {/* Orden por flujo real del negocio: se VENDE (Comercial), se DESPACHA
@@ -622,7 +636,10 @@ export default function SidebarLayout() {
         {/* User section */}
         {perfil && (
           <div className="sidebar-user">
-            <Avatar src={perfil.avatarUrl} nombre={perfil.nombre} size={36} editable onUpload={subirMiFoto} title="Mi foto" />
+            <div className="nvd-avatar-caja">
+              <Avatar src={perfil.avatarUrl} nombre={perfil.nombre} size={36} editable onUpload={subirMiFoto} title="Mi foto" />
+              <GorroNavidad className="nvd-gorro-avatar" />
+            </div>
             <div className="user-info">
               <div className="user-name">{perfil.nombre}</div>
               <div className="user-role">{perfil.rolLabel}</div>

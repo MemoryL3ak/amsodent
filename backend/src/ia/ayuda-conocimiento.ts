@@ -1914,6 +1914,24 @@ girasol 🌻). Hoy ayuda en:
   · «Sin guardar» = no llegó al servidor (sin red o sesión bloqueada): no se
     pierde, «Reintentar» en el pie del tablero. Si el tablero dice que falta
     la migración 20261127_notas_adhesivas.sql, hay que aplicarla en Supabase.
+- ADORNOS NAVIDEÑOS (desde el 03-12-2026, para todo el equipo): del 1 de
+  diciembre al 6 de enero la plataforma y la pantalla de ingreso se adornan
+  solas (nieve, guirnalda de luces sobre el contenido, gorro en el logo y en
+  la foto del usuario, rama de pino, acebo junto al título de cada pantalla) y
+  el 7 de enero se retiran solas. Es solo decoración: no cambia datos, no
+  recibe clics y no sale en impresiones ni en los PDF.
+  · Arriba del menú lateral hay una tarjeta verde con la cuenta regresiva
+    («Faltan N días para Navidad», luego para el Año Nuevo). El botón de
+    perillas de esa tarjeta abre «Adornos navideños»: Nieve (Sin nieve / Suave /
+    Nevazón), Luces (Apagadas / Titilar / Carrera / Latido / Fijas), el
+    interruptor «Gorros, pino y esferas», «Sacudir la nieve» (una ráfaga de
+    unos segundos; también al hacer clic en el arbolito) y «Apagar adornos».
+  · Si molestan para trabajar: «Sin nieve» o «Apagar adornos». Apagados queda
+    una franja «Adornos navideños apagados · Encender» en el mismo lugar.
+  · El ajuste es de cada persona y de cada navegador (no se guarda en el
+    servidor): en otro computador parte con los valores iniciales (nieve suave,
+    luces titilando). Con «reducir movimiento» activado en el equipo, la nieve
+    no se muestra y las luces quedan fijas.
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;
