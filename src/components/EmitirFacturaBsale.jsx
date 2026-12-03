@@ -599,7 +599,12 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
                                       style={{ width: "100%", height: 26, fontSize: 11.5, marginTop: 3, padding: "0 6px" }}
                                     />
                                   )}
-                                  {!e.quitada && l.glosa && (
+                                  {!e.quitada && l.glosa && l.guia_ya_facturada && (
+                                    <div style={{ fontSize: 11, color: "#92400e", marginTop: 2 }} title="Bsale da la guía por facturada en cuanto una factura usa una de sus líneas, y no deja enlazar las demás (responde «Invalid quantity»). Como glosa no toca el stock que la guía ya sacó, pero en Bsale no suma a las ventas del producto.">
+                                      La factura {l.guia_ya_facturada} ya usó la guía {l.guia} en Bsale: va como glosa, «{[skuDe(l), productoDe(l)].filter(Boolean).join(" - ")}», sin producto de Bsale. No mueve stock.
+                                    </div>
+                                  )}
+                                  {!e.quitada && l.glosa && !l.guia_ya_facturada && (
                                     <div style={{ fontSize: 11, color: "#92400e", marginTop: 2 }} title="Bsale no deja facturar enlazando las líneas de una guía que no es de venta (responde «Invalid quantity»). Como glosa no toca el stock que la guía ya sacó, pero en Bsale no suma a las ventas del producto.">
                                       La guía {l.guia} es «{l.traslado_no_venta || "no venta"}»: va como glosa, «{[skuDe(l), productoDe(l)].filter(Boolean).join(" - ")}», sin producto de Bsale. No mueve stock.
                                     </div>
@@ -818,7 +823,7 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
                           ? "La factura no se despacha en Bsale, porque lleva líneas cuyo stock ya rebajó la guía: las copiadas o agregadas quedan reservadas como pendientes de despacho."
                           : "La factura no mueve stock: la guía ya lo rebajó."}{" "}
                       {hayNoVenta
-                        ? "Las líneas de una guía que no es de venta van como glosa (texto con SKU y nombre, sin producto de Bsale), igual que las de la guía a las que les cambies el precio o el SKU."
+                        ? "Las líneas de una guía que no es de venta, o que otra factura ya usó en Bsale, van como glosa (texto con SKU y nombre, sin producto de Bsale), igual que las de la guía a las que les cambies el precio o el SKU."
                         : hayGlosas
                           ? "Las líneas de la guía con otro precio o SKU van como glosa (texto con SKU y nombre, sin producto de Bsale)."
                           : "Si cambias el precio o el SKU de una línea de la guía, va como glosa (texto sin producto de Bsale) y tampoco mueve stock; en una línea copiada tras una nota de crédito, el SKU nuevo sale como producto."}

@@ -311,7 +311,7 @@ function porVariante<T extends { variante_id?: number | null; cantidad: number }
    respondió «Invalid quantity». Aquí se descuenta lo ya facturado, línea por
    línea (el detalle de la factura apunta al de la guía en `relatedDetailId`):
    la línea usada por completo no va y la usada en parte va por lo que queda.
-   Facturar el resto de una línea usada en parte no está probado en Bsale real. */
+   Lo que queda NO se puede enlazar (ver glosaTrasFacturaPrevia). */
 export type UsoLinea = { detalle_id: number; cantidad: number; factura_id: number; numero: string; fecha: string | null };
 export function descontarFacturado<T extends { detalle_id: number; cantidad: number; neto: number; neto_unitario?: number; neto_unitario_raw?: number }>(
   lineas: T[],
@@ -346,6 +346,26 @@ export function descontarFacturado<T extends { detalle_id: number; cantidad: num
     parciales.push({ linea: nueva, usos: de, cantidad_guia: cantidadGuia });
   }
   return { quedan, completas, parciales };
+}
+
+/* (2026-12-03) Bsale da por consumida la guía ENTERA en cuanto una factura
+   enlaza alguna de sus líneas: con la 600 enlazando solo SOLV2004, la
+   factura con FP00307 (detailId 2443, que nadie había usado) también
+   respondió «Invalid quantity» (emisión #394, segundo intento). En el
+   historial de la cuenta (350 guías facturadas enlazando líneas) ninguna se
+   facturó en dos documentos. Lo que queda de una guía así va como glosa
+   (glosaDe, probada en la factura 922): sin producto, así que no vuelve a
+   tocar el stock que la guía ya sacó. Las copiadas tras una nota de crédito
+   siguen copiadas (su stock lo devolvió la nota). */
+export function glosaTrasFacturaPrevia<T extends { guia: string; enlazada?: boolean; glosa?: boolean }>(
+  lineas: T[],
+  facturasPorGuia: Map<string, string>,
+): T[] {
+  return (lineas || []).map((l) => {
+    const facturas = facturasPorGuia.get(String(l.guia));
+    if (!facturas || l.glosa || l.enlazada === false) return l;
+    return { ...l, glosa: true, enlazada: false, guia_ya_facturada: facturas };
+  });
 }
 
 /* Lo que se le manda a Bsale. Función pura: recibe el borrador ya validado y
@@ -1498,6 +1518,7 @@ export class BsaleFacturacionService {
         const n = (x: number) => Number(x).toLocaleString('es-CL');
         const { quedan, completas, parciales } = descontarFacturado(lineas, usosVigentes);
         const deFacturas = (us: UsoLinea[]) => [...new Set(us.map((u) => `factura ${u.numero}${u.fecha ? ` del ${u.fecha}` : ''}`))].join(', ');
+        const facturasPorGuia = new Map<string, string>(); // guía → «600, …»: lo que queda va como glosa
         for (const g of guias) {
           const comp = completas.filter((c) => c.linea.guia === g.numero);
           const parc = parciales.filter((p) => p.linea.guia === g.numero);
@@ -1516,12 +1537,14 @@ export class BsaleFacturacionService {
             ...parc.map((p) => `${p.linea.sku || p.linea.producto}: ${n(p.cantidad_guia - p.linea.cantidad)} de ${n(p.cantidad_guia)} (${deFacturas(p.usos)})`),
           ];
           const netoResto = resto.reduce((a, l) => a + (Number(l.neto) || 0), 0);
+          facturasPorGuia.set(g.numero, [...new Set([...comp, ...parc].flatMap((x) => x.usos).map((u) => u.numero))].join(', '));
+          const enGlosa = resto.some((l) => l.enlazada !== false && !l.glosa);
           avisos.push({
             codigo: 'lineas_ya_facturadas',
-            mensaje: `La guía ${g.numero} ya tiene una parte facturada en Bsale, en una factura que no lleva la referencia a la guía: ${partes.join('; ')}. Bsale no deja facturar eso otra vez («Invalid quantity»), así que no se incluye. Esta factura sale solo por lo que queda de la guía: ${resto.map((l) => `${l.sku || l.producto} × ${n(l.cantidad)}`).join(', ')} ($${n(netoResto)} neto).`,
+            mensaje: `La guía ${g.numero} ya tiene una parte facturada en Bsale, en una factura que no lleva la referencia a la guía: ${partes.join('; ')}. Eso no se incluye. Esta factura sale solo por lo que queda de la guía: ${resto.map((l) => `${l.sku || l.producto} × ${n(l.cantidad)}`).join(', ')} ($${n(netoResto)} neto).${enGlosa ? ' Bsale da la guía por facturada desde que esa factura usó una de sus líneas, y no deja enlazar las demás («Invalid quantity»): van como glosa (texto con SKU y nombre, sin producto de Bsale). No mueven stock, porque la guía ya lo sacó, y la factura igual referencia la guía y la orden de compra.' : ''}`,
           });
         }
-        lineas.splice(0, lineas.length, ...quedan);
+        lineas.splice(0, lineas.length, ...glosaTrasFacturaPrevia(quedan, facturasPorGuia));
         descontado = true;
       }
 
