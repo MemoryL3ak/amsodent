@@ -1918,24 +1918,28 @@ girasol 🌻). Hoy ayuda en:
   diciembre al 6 de enero la plataforma y la pantalla de ingreso se adornan
   solas y el 7 de enero se retiran solas. Es solo decoración: no cambia datos,
   no recibe clics y no sale en impresiones ni en los PDF. Por defecto vienen en
-  intensidad «Normal», pensada para trabajar sin estorbo: nieve suave (puntos
-  chicos), guirnalda de pino con luces y moños en el borde de arriba (la
-  pantalla baja solo 8 px), gorro en el logo y en la foto del usuario, acebo
-  junto al título y un paisaje nevado al pie de cada pantalla (cabaña, pinos y
-  la mascota: un diente con gorro y bufanda). Nada cruza ni tapa el contenido.
-  · Arriba del menú lateral hay una escena nocturna con la cuenta regresiva en
-    vivo (días, horas, minutos y segundos para Navidad; pasada la Navidad,
-    para el Año Nuevo). El botón de perillas de esa escena abre un panel chico
-    con: «Intensidad» (Normal / Máxima), «Nieve» (Sin nieve / Suave /
-    Nevazón), «Luces» (Apagadas / Titilar / Carrera / Latido / Fijas), el
-    interruptor «Gorros, paisaje y trineo» y tres botones: «Sacudir» (una
-    ráfaga de nieve de unos segundos; también al hacer clic en el arbolito),
-    «Trineo» (cruza la pantalla una vez) y «Apagar». Con el menú contraído, la
-    escena es una ficha con el arbolito y el clic abre ese mismo panel.
+  intensidad «Normal», sobria y pensada para trabajar sin estorbo: nieve suave
+  (puntos chicos), guirnalda de pino con luces y moños en el borde de arriba
+  (la pantalla baja solo 8 px), otra bajo el logo del menú, gorro en el logo y
+  en la foto del usuario y acebo junto al título de cada pantalla. Nada cruza
+  ni tapa el contenido.
+  · Arriba del menú lateral hay una tarjeta verde con la cuenta regresiva
+    («Faltan para Navidad: 21 días 11 h 58 min»; pasada la Navidad, para el
+    Año Nuevo). El botón de perillas de esa tarjeta abre un panel chico con:
+    «Intensidad» (Normal / Máxima), «Nieve» (Sin nieve / Suave / Nevazón),
+    «Luces» (Apagadas / Titilar / Carrera / Latido / Fijas), el interruptor
+    «Gorros y detalles» y los botones «Sacudir» (una ráfaga de nieve de unos
+    segundos; también al hacer clic en el arbolito) y «Apagar». Con el menú
+    contraído, la tarjeta es una ficha con el arbolito y el clic abre ese
+    mismo panel.
   · «Máxima» es la versión recargada, para quien la quiera: guirnalda grande
-    con colgantes que se mecen (la pantalla baja 38 px), escena y paisaje más
-    grandes y el trineo pasando solo cada unos 4 minutos. La «Nevazón» agrega
-    cristales grandes que pasan por encima del contenido.
+    con colgantes que se mecen (la pantalla baja 38 px), la tarjeta pasa a ser
+    una escena nocturna con la cuenta en vivo hasta los segundos, aparece un
+    paisaje nevado al pie de cada pantalla (cabaña, pinos y la mascota: un
+    diente con gorro y bufanda) y un trineo cruza la pantalla a poco de entrar
+    y cada unos 4 minutos (en esa intensidad el panel suma el botón
+    «Trineo»). La «Nevazón» agrega cristales grandes que pasan por encima del
+    contenido.
   · Si molestan para trabajar: intensidad «Normal», «Sin nieve», luces
     «Apagadas» (la pantalla vuelve a su altura normal) o «Apagar». Apagados
     queda una franja «Adornos navideños apagados · Encender» en el mismo

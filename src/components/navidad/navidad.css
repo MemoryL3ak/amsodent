@@ -306,8 +306,8 @@
     linear-gradient(180deg, #eef7fb 0, #fafbfc 34px);
 }
 
-/* Opción activa del menú: bastón de caramelo */
-.nvd-on[data-nvd-detalles="1"] .nav-item.is-active::before {
+/* Opción activa del menú: bastón de caramelo (intensidad máxima) */
+.nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .nav-item.is-active::before {
   width: 4px;
   background: repeating-linear-gradient(-45deg, #e02b35 0 4px, #ffffff 4px 8px);
   box-shadow: 0 0 0 .5px rgba(165, 15, 29, .35);
@@ -324,11 +324,11 @@
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath d='M13 13C9 6 4 5 1 6c2 2 1 5 3 6-1 2 1 4 1 6 3-1 6-2 8-5Z' fill='%231f8a57'/%3E%3Cpath d='M15 13c4-7 9-8 12-7-2 2-1 5-3 6 1 2-1 4-1 6-3-1-6-2-8-5Z' fill='%232fa866'/%3E%3Cpath d='M12 13 4 8.5M16 13l8-4.5' stroke='%230f5c38' stroke-width='.8' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='13.5' r='3.2' fill='%23e02b35'/%3E%3Ccircle cx='10.8' cy='17.6' r='2.6' fill='%23c81e2d'/%3E%3Ccircle cx='17.2' cy='17.6' r='2.6' fill='%23ef3e4a'/%3E%3Ccircle cx='13' cy='12.4' r='.9' fill='%23ffd0d0'/%3E%3C/svg%3E") no-repeat center / contain;
 }
 
-/* Nieve posada sobre el botón principal de cada pantalla */
-.nvd-on[data-nvd-detalles="1"] .page-header .btn-primary {
+/* Nieve posada sobre el botón principal de cada pantalla (intensidad máxima) */
+.nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .page-header .btn-primary {
   position: relative;
 }
-.nvd-on[data-nvd-detalles="1"] .page-header .btn-primary::before {
+.nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .page-header .btn-primary::before {
   content: "";
   position: absolute;
   left: 5px;
@@ -342,18 +342,18 @@
 /* Botón del menú convertido en esfera (solo escritorio: en pantallas chicas
    ese botón es la hamburguesa y se deja como está). */
 @media (min-width: 1101px) {
-  .nvd-on[data-nvd-detalles="1"] .sidebar-toggle {
+  .nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .sidebar-toggle {
     background: radial-gradient(circle at 32% 26%, #ffa0a0 0%, #e5383b 42%, #a50f1d 100%);
     border-color: var(--nvd-oro-claro);
     box-shadow: 0 4px 12px rgba(200, 30, 45, .42), 0 0 0 0 rgba(224, 43, 53, .5);
     animation: nvd-esfera-pulso 2.8s ease-in-out infinite;
   }
-  .nvd-on[data-nvd-detalles="1"] .sidebar-toggle:hover {
+  .nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .sidebar-toggle:hover {
     background: radial-gradient(circle at 32% 26%, #ffc0c0 0%, #f0484b 42%, #b3141f 100%);
     box-shadow: 0 6px 18px rgba(200, 30, 45, .55), 0 0 0 6px rgba(224, 43, 53, .12);
     animation: none;
   }
-  .nvd-on[data-nvd-detalles="1"] .sidebar-toggle::before {
+  .nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .sidebar-toggle::before {
     content: "";
     position: absolute;
     top: -6px;
@@ -364,7 +364,7 @@
     border-radius: 2px 2px 0 0;
     background: linear-gradient(90deg, #c8961a, #ffe29a 50%, #c8961a);
   }
-  .nvd-on[data-nvd-detalles="1"] .sidebar-toggle::after {
+  .nvd-on[data-nvd-detalles="1"][data-nvd-nivel="full"] .sidebar-toggle::after {
     content: "";
     position: absolute;
     top: -11px;
@@ -643,13 +643,70 @@
   transform: rotate(90deg);
 }
 
-/* Intensidad normal: escena más baja, para no empujar tanto el menú */
-.nvd-on[data-nvd-nivel="festivo"] .nvd-tarjeta {
-  height: 154px;
+/* Intensidad normal: tarjeta sobria de una línea, sin escena */
+.nvd-tarjeta-sobria {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: auto;
   margin-top: 22px;
+  padding: 8px 8px 8px 6px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--nvd-pino) 0%, var(--nvd-pino-medio) 55%, var(--nvd-pino-claro) 100%);
+  box-shadow:
+    0 8px 16px -10px rgba(12, 59, 64, .7),
+    inset 0 0 0 1px rgba(255, 226, 154, .28);
 }
-.nvd-on[data-nvd-nivel="festivo"] .nvd-tarjeta-arbol {
-  width: 48px;
+.nvd-tarjeta-sobria .nvd-tarjeta-texto {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.nvd-tarjeta-sobria .nvd-tarjeta-arbol {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: 36px;
+  padding: 0 2px;
+  filter: none;
+}
+.nvd-tarjeta-sobria .nvd-tarjeta-ajustes {
+  position: static;
+  flex: none;
+}
+.nvd-tarjeta-rotulo {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nvd-cuenta-linea {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nvd-cuenta-linea b {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--nvd-oro-claro);
+}
+.nvd-cuenta-linea span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, .86);
+}
+.nvd-tarjeta-saludo {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--nvd-oro-claro);
 }
 
 /* Adornos apagados: franja discreta para volver a encenderlos */
@@ -774,14 +831,6 @@
 }
 @media (max-width: 900px) {
   .nvd-solo-ancho { display: none; }
-}
-/* Intensidad normal: más bajo y con las piezas más chicas */
-.nvd-on[data-nvd-nivel="festivo"] .nvd-paisaje {
-  --nvd-escala: .72;
-  height: 112px;
-}
-.nvd-on[data-nvd-nivel="festivo"] .nvd-paisaje-cerros {
-  height: 94px;
 }
 /* En el login va al fondo del panel oscuro, de noche */
 .nvd-paisaje-login {
@@ -952,6 +1001,30 @@
 }
 .nvd-panel-cerrar:hover { background: rgba(255, 255, 255, .3); }
 
+/* Intensidad normal: cabecera lisa, sin mascota ni letra navideña */
+.nvd-panel.es-sobrio.es-al-lado::before {
+  background: #ffffff;
+  box-shadow: -1px 1px 0 rgba(15, 79, 79, .12);
+}
+.nvd-panel.es-sobrio .nvd-panel-cabecera {
+  padding: 10px 10px 8px 12px;
+  background: #ffffff;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+.nvd-panel.es-sobrio .nvd-panel-cabecera::after { display: none; }
+.nvd-panel.es-sobrio .nvd-panel-titulos strong {
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.2;
+  color: var(--text);
+}
+.nvd-panel.es-sobrio .nvd-panel-titulos span { color: var(--text-muted); }
+.nvd-panel.es-sobrio .nvd-panel-cerrar {
+  background: var(--neutral-bg, #eef3f5);
+  color: var(--text-soft);
+}
+
 .nvd-panel-cuerpo {
   display: flex;
   flex-direction: column;
@@ -1116,6 +1189,28 @@
   margin-top: 2px;
   font-size: 13px;
   color: rgba(255, 255, 255, .8);
+}
+
+/* Intensidad normal: saludo con la letra de la plataforma */
+.nvd-saludo.es-sobrio {
+  padding: 5px 14px 5px 8px;
+  border-radius: 999px;
+}
+.nvd-saludo.es-sobrio .nvd-arbol { width: 26px; }
+.nvd-saludo.es-sobrio .nvd-saludo-texto {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.nvd-saludo.es-sobrio .nvd-saludo-texto b {
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+}
+.nvd-saludo.es-sobrio .nvd-saludo-texto small {
+  margin: 0;
+  font-size: 12px;
 }
 
 /* ── Adornos quietos / impresión ─────────────────────────────── */
