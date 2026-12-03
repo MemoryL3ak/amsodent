@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { claveDia, leerPrefsNavidad, suscribirPrefsNavidad, temporadaNavidad } from "../lib/navidad";
+import { adornosQuietos, claveDia, leerPrefsNavidad, suscribirPrefsNavidad, temporadaNavidad } from "../lib/navidad";
 
 /** Estado de los adornos navideños: temporada del día + preferencias de este navegador. */
 export default function useNavidad() {
@@ -14,10 +14,19 @@ export default function useNavidad() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const temporada = useMemo(() => temporadaNavidad(), [dia]);
   const activo = Boolean(temporada) && prefs.activo;
+  // «Menos movimiento»: los adornos quedan quietos y sin nieve, salvo que la
+  // persona pida animarlos igual desde el panel. Va en <html> porque también
+  // hay adornos fuera del contenedor de la plataforma (login, panel flotante).
+  const quieto = adornosQuietos(prefs);
+  useEffect(() => {
+    // Sin limpieza: varias piezas usan este hook a la vez y todas escriben lo mismo.
+    if (activo) document.documentElement.dataset.nvdQuieto = quieto ? "1" : "0";
+  }, [activo, quieto]);
   return {
     temporada,
     prefs,
     activo,
+    quieto,
     conDetalles: activo && prefs.detalles,
     conLuces: activo && prefs.luces !== "no",
     conNieve: activo && prefs.nieve !== "no",

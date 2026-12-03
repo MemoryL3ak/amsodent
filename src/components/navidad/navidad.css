@@ -1,10 +1,13 @@
+@import url("https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&display=swap");
+
 /* ═══════════════════════════════════════════════════════════════════════════
    ADORNOS NAVIDEÑOS (2026-12-03) — prefijo `nvd-`
-   Nieve, guirnalda de luces, gorros, rama de pino, tarjeta con la cuenta
-   regresiva y su panel. Todo es decorativo: nada recibe clics salvo la
-   tarjeta y el panel, y nada sale en impresiones ni en capturas a PDF.
-   Capas: nieve 900 (bajo las ventanas modales, que parten en 1000), guirnalda
-   6 (dentro de la pantalla), panel 11500.
+   Nieve, guirnalda de pino con luces, moños y colgantes, gorros, la escena con
+   la cuenta regresiva y su panel, el paisaje nevado al pie de cada pantalla y
+   el trineo que cruza. Todo es decorativo: nada recibe clics salvo la tarjeta
+   y el panel, y nada sale en impresiones ni en capturas a PDF.
+   Capas: nieve 900 y trineo 905 (bajo las ventanas modales, que parten en
+   1000), guirnalda 6 (dentro de la pantalla), panel 11500.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
@@ -15,6 +18,10 @@
   --nvd-pino: #0c3b40;
   --nvd-pino-medio: #0f4f4f;
   --nvd-pino-claro: #157a6c;
+  --nvd-noche: #06182c;
+  --nvd-letra: "Mountains of Christmas", "Caveat", var(--font);
+  /* Alto que la guirnalda grande le pide a cada pantalla */
+  --nvd-techo: 38px;
 }
 
 /* ── Nieve ───────────────────────────────────────────────────── */
@@ -31,18 +38,21 @@
   z-index: 0;
 }
 
-/* ── Guirnalda de luces ──────────────────────────────────────── */
-/* Las ampolletas llegan hasta los 19 px: los títulos de las pantallas parten
-   en los 20. El alto de la franja es mayor solo para no cortar el resplandor. */
+/* ── Guirnalda de pino ───────────────────────────────────────── */
+/* La guirnalda grande ocupa 58 px: por eso cada pantalla baja `--nvd-techo`
+   mientras está puesta (los títulos parten a los 20 px del borde). */
 .nvd-guirnalda {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 44px;
+  height: 70px;
   overflow: hidden;
   pointer-events: none;
   z-index: 6;
+}
+.nvd-on[data-nvd-luces="1"] .content {
+  padding-top: var(--nvd-techo);
 }
 /* En la plataforma cuelga sobre el contenido, desde el borde del menú. */
 .app-shell > .nvd-guirnalda {
@@ -63,6 +73,9 @@
   position: fixed;
   z-index: 5;
 }
+.nvd-pino-molde {
+  position: absolute;
+}
 .nvd-guirnalda-fila {
   display: flex;
   justify-content: center;
@@ -71,62 +84,50 @@
 .nvd-tramo {
   position: relative;
   flex: none;
-  width: 132px;
-  height: 22px;
 }
-.nvd-cable {
+.nvd-pino {
   position: absolute;
-  inset: 0;
-  overflow: visible;
-}
-.nvd-cable path {
-  fill: none;
-  stroke: #1d5b45;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-}
-.nvd-gancho {
-  position: absolute;
-  left: -3px;
+  left: 0;
   top: 0;
-  width: 6px;
-  height: 5px;
-  border-radius: 0 0 3px 3px;
-  background: linear-gradient(180deg, #9aa7b3, #6f7c88);
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px rgba(6, 40, 28, .3));
 }
+
+/* Ampolletas */
 .nvd-luz {
   position: absolute;
   left: var(--x);
   top: var(--y);
-  width: 7px;
-  height: 12px;
-  margin-left: -3.5px;
+  width: 9px;
+  height: 15px;
+  margin-left: -4.5px;
   transform: rotate(var(--giro));
   transform-origin: 50% 0;
+  z-index: 1;
 }
-/* Casquillo */
+/* Casquillo dorado */
 .nvd-luz::before {
   content: "";
   position: absolute;
-  left: 1.75px;
+  left: 2.5px;
   top: 0;
-  width: 3.5px;
-  height: 3px;
+  width: 4px;
+  height: 4.2px;
   border-radius: 1px 1px 0 0;
-  background: #2c3b36;
+  background: linear-gradient(90deg, #9c7412, #f3d77a 50%, #9c7412);
 }
 /* Ampolleta con su resplandor */
 .nvd-luz::after {
   content: "";
   position: absolute;
   left: 0;
-  top: 2.6px;
-  width: 7px;
-  height: 9.4px;
-  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
-  background: radial-gradient(circle at 34% 28%, #ffffff 0 10%, var(--c) 58%);
-  box-shadow: 0 0 4px 1px var(--c), 0 0 9px 2px var(--c);
-  box-shadow: 0 0 4px 1px var(--c), 0 0 11px 3px color-mix(in srgb, var(--c) 46%, transparent);
+  top: 3.6px;
+  width: 9px;
+  height: 11.4px;
+  border-radius: 50% 50% 50% 50% / 38% 38% 62% 62%;
+  background: radial-gradient(circle at 34% 26%, #ffffff 0 12%, var(--c) 60%);
+  box-shadow: 0 0 5px 1px var(--c), 0 0 12px 3px var(--c);
+  box-shadow: 0 0 5px 1px var(--c), 0 0 16px 5px color-mix(in srgb, var(--c) 55%, transparent);
 }
 
 .nvd-guirnalda[data-luces="titilar"] .nvd-luz::after {
@@ -139,26 +140,93 @@
 .nvd-guirnalda[data-luces="latido"] .nvd-luz::after {
   animation: nvd-latido 3.2s ease-in-out infinite;
 }
+/* Guirnalda del menú con las luces apagadas: las ampolletas quedan sin brillo */
+.nvd-guirnalda[data-luces="no"] .nvd-luz::after {
+  box-shadow: none;
+  filter: saturate(.45) brightness(.82);
+}
 .nvd-guirnalda.es-destello .nvd-luz::after {
   animation: nvd-destello .34s steps(1) infinite;
   animation-delay: calc(var(--turno) * -.11s);
 }
 @keyframes nvd-titilar {
-  0%, 100% { opacity: 1; filter: brightness(1.08); }
-  45%      { opacity: .32; filter: brightness(.8); }
-  62%      { opacity: .92; filter: brightness(1); }
+  0%, 100% { opacity: 1; filter: brightness(1.1); }
+  45%      { opacity: .36; filter: brightness(.8); }
+  62%      { opacity: .94; filter: brightness(1); }
 }
 @keyframes nvd-carrera {
-  0%, 22%   { opacity: 1; filter: brightness(1.15); }
-  34%, 100% { opacity: .28; filter: brightness(.75); }
+  0%, 22%   { opacity: 1; filter: brightness(1.18); }
+  34%, 100% { opacity: .3; filter: brightness(.75); }
 }
 @keyframes nvd-latido {
-  0%, 100% { opacity: .32; filter: brightness(.8); }
-  50%      { opacity: 1; filter: brightness(1.12); }
+  0%, 100% { opacity: .34; filter: brightness(.8); }
+  50%      { opacity: 1; filter: brightness(1.14); }
 }
 @keyframes nvd-destello {
   0%  { opacity: 1; filter: brightness(1.3); }
   50% { opacity: .25; filter: brightness(.8); }
+}
+
+/* Moño en cada gancho */
+.nvd-mono {
+  position: absolute;
+  left: -14px;
+  top: -4px;
+  width: 28px;
+  height: auto;
+  z-index: 2;
+  filter: drop-shadow(0 2px 2px rgba(90, 8, 16, .35));
+}
+
+/* Colgantes: se mecen del punto más bajo de cada tramo */
+.nvd-colgante {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 17px;
+  margin-left: -8.5px;
+  padding-top: var(--hilo);
+  transform-origin: 50% 0;
+  animation: nvd-mece var(--dura) ease-in-out var(--espera) infinite alternate;
+}
+.nvd-colgante::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: calc(var(--hilo) + 2px);
+  margin-left: -.5px;
+  background: #9a7a22;
+}
+.nvd-colgante svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 2px 2px rgba(10, 40, 50, .25));
+}
+@keyframes nvd-mece {
+  from { transform: rotate(-8deg); }
+  to   { transform: rotate(8deg); }
+}
+
+/* Guirnalda chica, bajo el logo del menú */
+.nvd-guirnalda-menu {
+  top: auto;
+  bottom: -15px;
+  height: 36px;
+  z-index: 1;
+}
+.nvd-guirnalda-menu .nvd-luz {
+  transform: rotate(var(--giro)) scale(.82);
+}
+.nvd-guirnalda-menu .nvd-mono {
+  left: -13px;
+  width: 26px;
+}
+/* El moño del borde quedaría cortado por la mitad: solo va el del centro. */
+.nvd-guirnalda-menu .nvd-tramo:first-child .nvd-mono {
+  display: none;
 }
 
 /* ── Gorro ───────────────────────────────────────────────────── */
@@ -182,17 +250,17 @@
 }
 /* Sobre la «A» del logo */
 .nvd-gorro-logo {
-  left: 6.5%;
-  top: -31%;
-  width: 20%;
+  left: 5%;
+  top: -37%;
+  width: 24%;
   transform: rotate(-13deg);
   transform-origin: 50% 100%;
   animation: nvd-gorro-saluda 6s ease-in-out infinite;
 }
 .nvd-gorro-avatar {
-  left: -7px;
-  top: -12px;
-  width: 25px;
+  left: -8px;
+  top: -14px;
+  width: 28px;
   transform: rotate(-22deg);
 }
 @keyframes nvd-gorro-saluda {
@@ -201,28 +269,17 @@
   94%           { transform: rotate(-8deg); }
 }
 
-/* ── Marca del menú: fondo, rama de pino y nieve posada ──────── */
+/* ── Marca del menú: cielo de invierno con cristales ─────────── */
 .nvd-on[data-nvd-detalles="1"] .brand {
-  padding-bottom: 26px;
+  padding-top: 26px;
+  padding-bottom: 32px;
   border-bottom-color: transparent;
   background:
-    radial-gradient(circle at 14% 22%, rgba(255, 209, 102, .22) 0 2px, transparent 3px),
-    radial-gradient(circle at 86% 30%, rgba(224, 43, 53, .16) 0 2px, transparent 3px),
-    radial-gradient(circle at 74% 78%, rgba(40, 174, 177, .2) 0 1.5px, transparent 2.5px),
-    linear-gradient(180deg, #eefafa 0%, #ffffff 100%);
-}
-.nvd-rama {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -9px;
-  display: block;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 2px rgba(12, 59, 64, .22));
-  z-index: 1;
-}
-.nvd-rama-oro {
-  animation: nvd-latido 2.8s ease-in-out infinite;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%2328aeb1' stroke-width='1.1' stroke-linecap='round' fill='none' opacity='.34'%3E%3Cpath d='M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M12 6 9.6 3.8M12 6l2.4-2.2M12 18l-2.4 2.2M12 18l2.4 2.2M6.8 9 3.7 9.9M6.8 9 6 5.9M17.2 15l3.1-.9M17.2 15l.8 3.1M6.8 15l-3.1-.9M6.8 15 6 18.1M17.2 9l3.1.9M17.2 9l.8-3.1'/%3E%3C/g%3E%3C/svg%3E") no-repeat 12px 10px / 30px 30px,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%2328aeb1' stroke-width='1.3' stroke-linecap='round' fill='none' opacity='.26'%3E%3Cpath d='M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M12 6 9.6 3.8M12 6l2.4-2.2M12 18l-2.4 2.2M12 18l2.4 2.2'/%3E%3C/g%3E%3C/svg%3E") no-repeat right 14px top 44px / 20px 20px,
+    radial-gradient(circle at 82% 16%, rgba(255, 209, 102, .3) 0 2.2px, transparent 3.2px),
+    radial-gradient(circle at 22% 78%, rgba(224, 43, 53, .2) 0 2px, transparent 3px),
+    linear-gradient(180deg, #e3f5f8 0%, #f4fbfc 55%, #ffffff 100%);
 }
 
 /* Nieve posada sobre el bloque del usuario */
@@ -234,15 +291,37 @@
     linear-gradient(180deg, #eef7fb 0, #fafbfc 34px);
 }
 
+/* Opción activa del menú: bastón de caramelo */
+.nvd-on[data-nvd-detalles="1"] .nav-item.is-active::before {
+  width: 4px;
+  background: repeating-linear-gradient(-45deg, #e02b35 0 4px, #ffffff 4px 8px);
+  box-shadow: 0 0 0 .5px rgba(165, 15, 29, .35);
+}
+
 /* Acebo junto al título de cada pantalla */
 .nvd-on[data-nvd-detalles="1"] .page-title::after {
   content: "";
   display: inline-block;
-  width: 24px;
-  height: 19px;
-  margin-left: 8px;
-  vertical-align: -2px;
+  width: 30px;
+  height: 24px;
+  margin-left: 9px;
+  vertical-align: -3px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath d='M13 13C9 6 4 5 1 6c2 2 1 5 3 6-1 2 1 4 1 6 3-1 6-2 8-5Z' fill='%231f8a57'/%3E%3Cpath d='M15 13c4-7 9-8 12-7-2 2-1 5-3 6 1 2-1 4-1 6-3-1-6-2-8-5Z' fill='%232fa866'/%3E%3Cpath d='M12 13 4 8.5M16 13l8-4.5' stroke='%230f5c38' stroke-width='.8' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='13.5' r='3.2' fill='%23e02b35'/%3E%3Ccircle cx='10.8' cy='17.6' r='2.6' fill='%23c81e2d'/%3E%3Ccircle cx='17.2' cy='17.6' r='2.6' fill='%23ef3e4a'/%3E%3Ccircle cx='13' cy='12.4' r='.9' fill='%23ffd0d0'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+
+/* Nieve posada sobre el botón principal de cada pantalla */
+.nvd-on[data-nvd-detalles="1"] .page-header .btn-primary {
+  position: relative;
+}
+.nvd-on[data-nvd-detalles="1"] .page-header .btn-primary::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: -7px;
+  height: 10px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='58' height='10' viewBox='0 0 58 10'%3E%3Cpath d='M0 10 C1 4 7 2 13 5 C17 1 26 0 31 4.5 C36 1.5 44 2 47 6 C51 3.5 57 5 58 10 Z' fill='%23ffffff' stroke='%23b6d3e2' stroke-width='1'/%3E%3C/svg%3E") repeat-x center bottom / 58px 10px;
 }
 
 /* Botón del menú convertido en esfera (solo escritorio: en pantallas chicas
@@ -295,60 +374,121 @@
   overflow: visible;
 }
 .nvd-arbol-esfera {
-  animation: nvd-esfera-titila 2.7s ease-in-out var(--espera, 0s) infinite;
+  animation: nvd-titila 2.7s ease-in-out var(--espera, 0s) infinite;
 }
 .nvd-arbol-estrella {
   transform-box: fill-box;
   transform-origin: center;
-  animation: nvd-estrella 3.4s ease-in-out infinite;
+  animation: nvd-estrella-gira 3.4s ease-in-out infinite;
   filter: drop-shadow(0 0 2.5px rgba(255, 209, 102, .95));
 }
-@keyframes nvd-esfera-titila {
+@keyframes nvd-titila {
   0%, 100% { opacity: 1; }
-  50%      { opacity: .35; }
+  50%      { opacity: .3; }
 }
-@keyframes nvd-estrella {
+@keyframes nvd-estrella-gira {
   0%, 100% { transform: scale(1) rotate(0deg); }
   50%      { transform: scale(1.18) rotate(12deg); }
 }
 
-/* ── Tarjeta del menú ────────────────────────────────────────── */
+/* ── Piezas que se mueven dentro de los dibujos ──────────────── */
+.nvd-humo {
+  fill: #ffffff;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nvd-humo 3.9s ease-out var(--espera, 0s) infinite;
+}
+@keyframes nvd-humo {
+  0%   { opacity: 0; transform: translate(0, 3px) scale(.5); }
+  22%  { opacity: .85; }
+  100% { opacity: 0; transform: translate(8px, -15px) scale(1.6); }
+}
+.nvd-ventana {
+  animation: nvd-ventana 4.6s ease-in-out infinite;
+}
+@keyframes nvd-ventana {
+  0%, 100% { filter: brightness(1); }
+  38%      { filter: brightness(1.16); }
+  44%      { filter: brightness(.9); }
+  52%      { filter: brightness(1.12); }
+}
+.nvd-diente-brazo {
+  transform-origin: 41px 39px;
+  animation: nvd-saluda 2.4s ease-in-out infinite;
+}
+@keyframes nvd-saluda {
+  0%, 100% { transform: rotate(8deg); }
+  50%      { transform: rotate(-16deg); }
+}
+.nvd-estela {
+  animation: nvd-titila .7s ease-in-out var(--espera, 0s) infinite;
+}
+.nvd-nariz {
+  filter: drop-shadow(0 0 2px #ff3b3b);
+}
+
+/* ── Tarjeta del menú: la escena ─────────────────────────────── */
 .nvd-tarjeta {
   position: relative;
   isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: 6px;
   flex-shrink: 0;
-  margin: 16px 12px 6px;
-  padding: 7px 8px 7px 4px;
-  border-radius: 14px;
+  height: 190px;
+  margin: 24px 12px 8px;
+  border-radius: 16px;
   color: #ffffff;
   overflow: hidden;
-  background:
-    radial-gradient(120% 150% at 0% 0%, rgba(40, 174, 177, .55) 0%, transparent 58%),
-    linear-gradient(135deg, var(--nvd-pino) 0%, var(--nvd-pino-medio) 48%, var(--nvd-pino-claro) 100%);
+  background: #0a3240;
   box-shadow:
-    0 8px 18px -8px rgba(12, 59, 64, .7),
-    inset 0 0 0 1px rgba(255, 226, 154, .3);
-  transition: box-shadow .25s ease, transform .25s ease;
+    0 14px 26px -12px rgba(5, 25, 45, .8),
+    inset 0 0 0 1px rgba(255, 226, 154, .34);
+  transition: box-shadow .25s ease;
 }
 .nvd-tarjeta:hover,
 .nvd-tarjeta.es-abierta {
   box-shadow:
-    0 10px 22px -8px rgba(12, 59, 64, .8),
-    inset 0 0 0 1px rgba(255, 226, 154, .62);
+    0 16px 30px -12px rgba(5, 25, 45, .9),
+    inset 0 0 0 1px rgba(255, 226, 154, .7);
 }
-/* Copos de fondo */
-.nvd-tarjeta::before {
-  content: "";
+.nvd-escena-fondo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+.nvd-estrella {
+  animation: nvd-titila 3.2s ease-in-out var(--espera, 0s) infinite;
+}
+.nvd-aurora {
+  animation: nvd-aurora 9s ease-in-out infinite alternate;
+}
+.nvd-aurora-2 {
+  animation-duration: 13s;
+  animation-direction: alternate-reverse;
+}
+@keyframes nvd-aurora {
+  from { transform: translate(-8px, -7px); }
+  to   { transform: translate(10px, 8px); }
+}
+/* El trineo cruza la luna cada tanto */
+.nvd-escena-trineo {
+  animation: nvd-escena-trineo 19s linear infinite;
+}
+@keyframes nvd-escena-trineo {
+  0%, 52% { transform: translate(0, 0); }
+  100%    { transform: translate(310px, -9px); }
+}
+/* Nieve que cae dentro de la tarjeta */
+.nvd-tarjeta-nevada {
   position: absolute;
   inset: 0;
   z-index: -1;
-  opacity: .5;
+  pointer-events: none;
+  opacity: .7;
   background-image:
     radial-gradient(circle, #ffffff 0 1px, transparent 1.6px),
-    radial-gradient(circle, #ffffff 0 1.4px, transparent 2px),
+    radial-gradient(circle, #ffffff 0 1.5px, transparent 2.1px),
     radial-gradient(circle, rgba(255, 255, 255, .7) 0 .8px, transparent 1.4px);
   background-size: 46px 38px, 71px 53px, 29px 31px;
   background-position: 8px 6px, 30px 22px, 17px 12px;
@@ -357,32 +497,85 @@
 @keyframes nvd-tarjeta-nieve {
   to { background-position: 8px 82px, 30px 128px, 17px 74px; }
 }
-/* Destello que cruza la tarjeta */
-.nvd-tarjeta-brillo {
+
+.nvd-tarjeta-texto {
   position: absolute;
-  top: -40%;
-  bottom: -40%;
-  left: -40%;
-  width: 34%;
-  z-index: -1;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .2), transparent);
-  transform: rotate(8deg);
-  animation: nvd-tarjeta-brillo 7s ease-in-out infinite;
+  left: 12px;
+  right: 12px;
+  top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
-@keyframes nvd-tarjeta-brillo {
-  0%, 62% { left: -40%; }
-  100%    { left: 130%; }
+.nvd-tarjeta-titulo {
+  padding-right: 26px;
+  font-family: var(--nvd-letra);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: .2px;
+  background: linear-gradient(180deg, #fff6d8 0%, var(--nvd-oro) 60%, #f4a917 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35));
+}
+.nvd-tarjeta-detalle {
+  font-size: 13px;
+  color: rgba(255, 255, 255, .88);
+}
+.nvd-cuenta {
+  display: flex;
+  gap: 5px;
+}
+.nvd-cuenta-caja {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 0 4px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .11);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .17);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.nvd-cuenta-caja b {
+  font: 700 18px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.3px;
+}
+.nvd-cuenta-caja small {
+  margin-top: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .6px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .72);
+}
+.nvd-cuenta-caja.es-dias {
+  background: linear-gradient(180deg, rgba(255, 209, 102, .38), rgba(255, 209, 102, .14));
+  box-shadow: inset 0 0 0 1px rgba(255, 226, 154, .62);
+}
+.nvd-cuenta-caja.es-dias b {
+  color: var(--nvd-oro-claro);
 }
 
 .nvd-tarjeta-arbol {
-  position: relative;
-  flex: none;
-  width: 42px;
+  position: absolute;
+  left: 4px;
+  bottom: 7px;
+  width: 54px;
   padding: 0 3px;
   border: 0;
   background: transparent;
   cursor: pointer;
   transform-origin: 50% 100%;
+  filter: drop-shadow(0 3px 3px rgba(5, 25, 45, .35));
+}
+.nvd-tarjeta-arbol .nvd-arbol {
+  width: 100%;
 }
 .nvd-tarjeta-arbol:hover,
 .nvd-tarjeta-arbol:focus-visible {
@@ -413,68 +606,39 @@
   font: 700 10px/14px var(--font);
   text-align: center;
 }
-
-.nvd-tarjeta-texto {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.nvd-tarjeta-numero {
-  flex: none;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -1px;
-  background: linear-gradient(180deg, #fff3cf 0%, var(--nvd-oro) 55%, #f4a917 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25));
-}
-.nvd-tarjeta-lineas {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-.nvd-tarjeta-lineas b {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-.nvd-tarjeta-lineas small {
-  margin-top: 1px;
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, .8);
-}
 .nvd-tarjeta-ajustes {
-  flex: none;
-  width: 28px;
-  height: 28px;
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  width: 25px;
+  height: 25px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .16);
   color: #ffffff;
   cursor: pointer;
   transition: background .2s ease, transform .2s ease;
 }
 .nvd-tarjeta-ajustes:hover,
 .nvd-tarjeta.es-abierta .nvd-tarjeta-ajustes {
-  background: rgba(255, 255, 255, .3);
+  background: rgba(255, 255, 255, .32);
   transform: rotate(90deg);
 }
 
 /* Adornos apagados: franja discreta para volver a encenderlos */
 .nvd-tarjeta-apagada {
+  display: flex;
+  align-items: center;
   width: calc(100% - 24px);
+  height: auto;
   margin-top: 10px;
   padding: 7px 8px 7px 10px;
   gap: 7px;
   border: 1px dashed #cdd7df;
+  border-radius: 14px;
   background: #f6f9fb;
   box-shadow: none;
   color: #6b7280;
@@ -482,7 +646,6 @@
   text-align: left;
   cursor: pointer;
 }
-.nvd-tarjeta-apagada::before { display: none; }
 .nvd-tarjeta-apagada:hover {
   border-color: var(--primary);
   box-shadow: none;
@@ -500,16 +663,33 @@
 
 /* Menú contraído (riel de iconos, solo escritorio) */
 @media (min-width: 1101px) {
-  .app-shell.is-collapsed .nvd-gorro-logo { display: none; }
+  .app-shell.is-collapsed .nvd-gorro-logo,
+  .app-shell.is-collapsed .nvd-guirnalda-menu { display: none; }
+  .app-shell.is-collapsed.nvd-on[data-nvd-detalles="1"] .brand {
+    padding-top: 22px;
+    padding-bottom: 14px;
+    background: linear-gradient(180deg, #e3f5f8 0%, #ffffff 100%);
+  }
   .app-shell.is-collapsed .nvd-tarjeta {
+    display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 5px;
+    height: auto;
     margin: 14px 9px 6px;
     padding: 8px 0 7px;
+    border-radius: 14px;
+    background: linear-gradient(170deg, var(--nvd-noche) 0%, #0a3240 55%, #147274 100%);
   }
+  .app-shell.is-collapsed .nvd-escena-fondo,
   .app-shell.is-collapsed .nvd-tarjeta-texto { display: none; }
-  .app-shell.is-collapsed .nvd-tarjeta-globo { display: block; }
+  .app-shell.is-collapsed .nvd-tarjeta-arbol,
+  .app-shell.is-collapsed .nvd-tarjeta-ajustes {
+    position: relative;
+    inset: auto;
+  }
   .app-shell.is-collapsed .nvd-tarjeta-arbol { width: 38px; }
+  .app-shell.is-collapsed .nvd-tarjeta-globo { display: block; }
   .app-shell.is-collapsed .nvd-tarjeta-ajustes { width: 24px; height: 24px; }
   .app-shell.is-collapsed .nvd-tarjeta-apagada {
     width: calc(100% - 18px);
@@ -518,6 +698,120 @@
   }
   .app-shell.is-collapsed .nvd-tarjeta-apagada-texto,
   .app-shell.is-collapsed .nvd-tarjeta-encender { display: none; }
+}
+
+/* ── Paisaje nevado al pie de cada pantalla ──────────────────── */
+.nvd-paisaje {
+  position: relative;
+  flex: none;
+  height: 156px;
+  margin-top: -30px;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(206, 230, 241, 0) 0%, rgba(206, 230, 241, .8) 62%);
+}
+.nvd-paisaje-cerros {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 130px;
+}
+.nvd-cerro-lejos {
+  fill: #c4deeb;
+}
+.nvd-cerro-cerca {
+  stroke: #bcd8e6;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.nvd-pieza {
+  position: absolute;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 4px 3px rgba(20, 60, 80, .18));
+}
+.nvd-pieza.es-lejos {
+  opacity: .78;
+  filter: none;
+}
+.nvd-pieza .nvd-humo {
+  fill: #b8cfdc;
+}
+@media (max-width: 900px) {
+  .nvd-solo-ancho { display: none; }
+}
+/* En el login va al fondo del panel oscuro, de noche */
+.nvd-paisaje-login {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 132px;
+  margin: 0;
+  z-index: 0;
+  background: none;
+}
+.nvd-paisaje-login .nvd-paisaje-cerros { height: 108px; }
+.nvd-paisaje-login .nvd-cerro-lejos { fill: rgba(170, 220, 232, .2); }
+.nvd-paisaje-login .nvd-cerro-cerca { stroke: none; opacity: .93; }
+.nvd-paisaje-login .nvd-pieza .nvd-humo { fill: #ffffff; }
+/* Luna sobre el panel oscuro */
+.nvd-luna {
+  position: absolute;
+  right: 11%;
+  top: 15%;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 34% 36%, #f1e2ae 0 6px, transparent 7px),
+    radial-gradient(circle at 62% 66%, #f1e2ae 0 4.5px, transparent 5.5px),
+    radial-gradient(circle at 68% 30%, #f1e2ae 0 3px, transparent 4px),
+    #fff4cf;
+  box-shadow:
+    0 0 0 14px rgba(255, 244, 207, .07),
+    0 0 0 32px rgba(255, 244, 207, .04),
+    0 0 60px 20px rgba(255, 244, 207, .22);
+}
+@media (max-width: 900px) {
+  .nvd-luna { display: none; }
+}
+
+/* ── Trineo que cruza la pantalla ────────────────────────────── */
+.nvd-vuelo {
+  position: fixed;
+  left: -340px;
+  top: 12vh;
+  width: 300px;
+  z-index: 905;
+  pointer-events: none;
+  color: #103d44;
+  animation: nvd-vuelo-x 9s linear forwards;
+}
+.nvd-vuelo.es-dentro {
+  position: absolute;
+  top: 7%;
+  width: 230px;
+  z-index: 1;
+  color: #ffffff;
+}
+.nvd-vuelo-trineo {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 8px 6px rgba(10, 40, 50, .16));
+  animation: nvd-vuelo-y 9s ease-in-out forwards;
+}
+@keyframes nvd-vuelo-x {
+  to { left: 100%; }
+}
+@keyframes nvd-vuelo-y {
+  0%   { transform: translateY(80px) rotate(-10deg); }
+  48%  { transform: translateY(-16px) rotate(-4deg); }
+  100% { transform: translateY(30px) rotate(6deg); }
 }
 
 /* ── Panel de adornos ────────────────────────────────────────── */
@@ -545,7 +839,7 @@
   width: 14px;
   height: 14px;
   border-radius: 3px;
-  background: var(--nvd-pino);
+  background: var(--nvd-noche);
   transform: rotate(45deg);
 }
 .nvd-panel-cabecera {
@@ -553,14 +847,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 12px 20px;
+  padding: 12px 12px 20px;
   border-radius: 16px 16px 0 0;
   color: #ffffff;
   overflow: hidden;
   background:
-    radial-gradient(circle at 88% 18%, rgba(255, 209, 102, .28) 0, transparent 34%),
-    radial-gradient(120% 150% at 0% 0%, rgba(40, 174, 177, .5) 0%, transparent 60%),
-    linear-gradient(135deg, var(--nvd-pino) 0%, var(--nvd-pino-medio) 50%, var(--nvd-pino-claro) 100%);
+    radial-gradient(circle at 88% 18%, rgba(255, 209, 102, .3) 0, transparent 34%),
+    radial-gradient(120% 150% at 0% 100%, rgba(63, 224, 200, .32) 0%, transparent 60%),
+    linear-gradient(160deg, var(--nvd-noche) 0%, #0a3240 55%, #147274 100%);
 }
 /* Nieve acumulada al pie de la cabecera */
 .nvd-panel-cabecera::after {
@@ -572,9 +866,12 @@
   height: 12px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='12' viewBox='0 0 96 12'%3E%3Cpath d='M-2 8 C8 2 16 2 24 6 C32 10 40 3 50 4 C60 5 64 10 74 8 C84 6 88 3 98 8 V14 H-2Z' fill='%23ffffff'/%3E%3C/svg%3E") repeat-x left bottom / 96px 12px;
 }
-.nvd-panel-arbol {
+.nvd-panel-mascota {
   flex: none;
   width: 46px;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .3));
 }
 .nvd-panel-titulos {
   flex: 1;
@@ -582,15 +879,17 @@
 }
 .nvd-panel-titulos strong {
   display: block;
-  font-size: 16px;
+  font-family: var(--nvd-letra);
+  font-size: 23px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.05;
+  color: var(--nvd-oro-claro);
 }
 .nvd-panel-titulos span {
   display: block;
-  margin-top: 2px;
+  margin-top: 3px;
   font-size: 12.5px;
-  color: rgba(255, 255, 255, .84);
+  color: rgba(255, 255, 255, .86);
 }
 .nvd-panel-cerrar {
   flex: none;
@@ -639,11 +938,26 @@
   font-weight: 600;
   color: var(--text);
 }
-.nvd-opcion-nombre svg { color: var(--primary-dark); }
-.nvd-opcion-aviso {
+.nvd-opcion-nombre svg {
+  flex: none;
+  color: var(--primary-dark);
+}
+.nvd-opcion-nombre small {
+  display: block;
+  margin-top: 1px;
   font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--text-muted);
 }
+.nvd-opcion-aviso-caja {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #fff8e6;
+  box-shadow: inset 0 0 0 1px #f3dfa6;
+}
+.nvd-opcion-aviso-caja .nvd-opcion-nombre { align-items: flex-start; }
+.nvd-opcion-aviso-caja .nvd-opcion-nombre svg { margin-top: 2px; }
 .nvd-segmentos {
   display: flex;
   flex-wrap: wrap;
@@ -715,18 +1029,25 @@
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
 .nvd-boton:active { transform: scale(.97); }
+.nvd-boton:disabled {
+  opacity: .45;
+  cursor: default;
+  box-shadow: none;
+}
 .nvd-boton-fiesta {
   background: linear-gradient(135deg, #e5383b, var(--nvd-rojo-oscuro));
   color: #ffffff;
   box-shadow: 0 5px 12px -4px rgba(200, 30, 45, .6);
 }
 .nvd-boton-fiesta:hover:not(:disabled) { box-shadow: 0 7px 16px -4px rgba(200, 30, 45, .75); }
-.nvd-boton-fiesta:disabled {
-  opacity: .45;
-  cursor: default;
-  box-shadow: none;
+.nvd-boton-trineo {
+  background: linear-gradient(135deg, #1e9295, var(--nvd-pino));
+  color: #ffffff;
+  box-shadow: 0 5px 12px -4px rgba(12, 59, 64, .6);
 }
+.nvd-boton-trineo:hover:not(:disabled) { box-shadow: 0 7px 16px -4px rgba(12, 59, 64, .75); }
 .nvd-boton-apagar {
+  flex-basis: 100%;
   background: #ffffff;
   border-color: var(--border-strong);
   color: var(--text-soft);
@@ -746,48 +1067,56 @@
 .nvd-saludo {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 5px 14px 5px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 226, 154, .38);
-  background: rgba(255, 255, 255, .07);
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 7px 18px 7px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 226, 154, .4);
+  background: linear-gradient(135deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .04));
   color: #ffffff;
 }
-.nvd-saludo .nvd-arbol { width: 26px; }
-.nvd-saludo span {
-  font-size: 14px;
-  font-weight: 600;
+.nvd-saludo .nvd-arbol { width: 40px; }
+.nvd-saludo-texto {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
 }
-.nvd-saludo small {
-  font-size: 12px;
-  color: rgba(255, 255, 255, .72);
+.nvd-saludo-texto b {
+  font-family: var(--nvd-letra);
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--nvd-oro-claro);
+}
+.nvd-saludo-texto small {
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, .8);
 }
 
-/* ── Menos movimiento / impresión ────────────────────────────── */
-@media (prefers-reduced-motion: reduce) {
-  .nvd-luz::after,
-  .nvd-gorro-logo,
-  .nvd-rama-oro,
-  .nvd-arbol-esfera,
-  .nvd-arbol-estrella,
-  .nvd-tarjeta::before,
-  .nvd-tarjeta-brillo,
-  .nvd-tarjeta-arbol,
-  .nvd-panel,
-  .nvd-on .sidebar-toggle {
-    animation: none !important;
-  }
+/* ── Adornos quietos / impresión ─────────────────────────────── */
+/* `data-nvd-quieto` lo pone useNavidad cuando el equipo pide «menos
+   movimiento» y la persona no eligió animar igual. El trineo queda fuera: solo
+   pasa si se le llama a mano. */
+html[data-nvd-quieto="1"] [class*="nvd-"]:not(.nvd-vuelo):not(.nvd-vuelo-trineo),
+html[data-nvd-quieto="1"] [class*="nvd-"]::before,
+html[data-nvd-quieto="1"] [class*="nvd-"]::after,
+html[data-nvd-quieto="1"] .nvd-on .sidebar-toggle {
+  animation: none !important;
 }
 @media print {
   .nvd-nieve,
   .nvd-guirnalda,
   .nvd-gorro,
-  .nvd-rama,
   .nvd-tarjeta,
+  .nvd-paisaje,
+  .nvd-luna,
+  .nvd-vuelo,
   .nvd-panel,
   .nvd-saludo {
     display: none !important;
   }
-  .nvd-on .page-title::after { display: none !important; }
+  .nvd-on .page-title::after,
+  .nvd-on .page-header .btn-primary::before { display: none !important; }
+  .nvd-on .content { padding-top: 0 !important; }
 }

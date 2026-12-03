@@ -1,25 +1,31 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Lightbulb, Power, SlidersHorizontal, Snowflake, Sparkles, Wind, X } from "lucide-react";
+import { Gift, Lightbulb, Play, Power, SlidersHorizontal, Snowflake, Sparkles, Wind, X } from "lucide-react";
 import {
   EVENTO_RAFAGA,
+  EVENTO_TRINEO,
   LUCES,
   NIEVES,
+  ahoraNavidad,
   fraseDelDia,
   guardarPrefsNavidad,
   leerPrefsNavidad,
+  llamarTrineo,
+  objetivoCuenta,
   prefiereMenosMovimiento,
   sacudirNieve,
 } from "../../lib/navidad";
 import useNavidad from "../../hooks/useNavidad";
+import { Cabana, Colgante, DientePascuero, MonoRojo, PinoNevado, Regalos, Trineo } from "./Dibujos";
 import Nieve from "./Nieve";
 import "./navidad.css";
 
 /* ── Adornos navideños de la plataforma (2026-12-03) ───────────────────────
    Todo lo que se ve entre el 1 de diciembre y el 6 de enero: nieve, guirnalda
-   de luces, gorros, rama de pino y la tarjeta con la cuenta regresiva (desde
-   la que cada persona ajusta o apaga los adornos). Fuera de temporada cada
-   pieza devuelve `null`: no hay que retirar nada a mano en enero. */
+   de pino con luces y colgantes, gorros, la escena con la cuenta regresiva
+   (desde la que cada persona ajusta o apaga los adornos), el paisaje nevado al
+   pie de cada pantalla y el trineo que cruza de vez en cuando. Fuera de
+   temporada cada pieza devuelve `null`: no hay que retirar nada en enero. */
 
 // Mismo «azar» en cada dibujo: los adornos no saltan al volver a pintarse.
 function azar(n) {
@@ -34,8 +40,8 @@ function idLimpio(id) {
 /* ── Nieve ─────────────────────────────────────────────────────────────── */
 
 export function NieveNavidad({ tono = "claro", dentro = false }) {
-  const { conNieve, prefs } = useNavidad();
-  if (!conNieve || prefiereMenosMovimiento()) return null;
+  const { conNieve, quieto, prefs } = useNavidad();
+  if (!conNieve || quieto) return null;
   return <Nieve intensidad={prefs.nieve} tono={tono} dentro={dentro} />;
 }
 
@@ -71,86 +77,126 @@ export function GorroNavidad({ className = "" }) {
   );
 }
 
-/* ── Rama de pino con bayas (bajo el logo del menú) ────────────────────── */
+/* ── Guirnalda de pino con luces, moños y colgantes ────────────────────── */
 
-const VERDES = ["#176b43", "#1f8a57", "#2fa866", "#14603c"];
+const VERDES = ["#0f5c3a", "#17754a", "#22915c", "#2fae70"];
+const COLGANTES = ["roja", "estrella", "teal", "baston", "diente", "dorada", "campana", "copo"];
+const COLORES_LUZ = ["#ff4d4f", "#ffc23d", "#35c46f", "#28c7ca", "#5aa2ff", "#ff62ae"];
 
-function agujasDePino() {
-  const lineas = [];
-  for (let i = 0; i < 22; i++) {
-    const x = 1 + i * 2.95;
-    const y = 10 + Math.sin((x / 64) * Math.PI * 2) * 1.8;
-    const largo = 5.2 + azar(i) * 2.6;
-    const abre = 4.6 + azar(i + 40) * 2.4;
-    lineas.push({ x1: x, y1: y, x2: x - largo, y2: y - abre, color: VERDES[i % 4] });
-    lineas.push({ x1: x, y1: y, x2: x - largo, y2: y + abre, color: VERDES[(i + 2) % 4] });
+/* Un tramo cuelga de gancho a gancho: las agujas salen en abanico a ambos
+   lados de la curva y las que miran hacia arriba llevan nieve en la punta. */
+function tramoPino({ ancho, y0, caida, n, largo, semilla }) {
+  const curva = (t) => y0 + caida * 4 * t * (1 - t);
+  const inclinacion = (t) => Math.atan2(caida * 4 * (1 - 2 * t), ancho);
+  const agujas = VERDES.map(() => "");
+  let nieve = "";
+  let tallo = "";
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = t * ancho;
+    const y = curva(t);
+    const tang = inclinacion(t);
+    tallo += `${i === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    for (let k = 0; k < 4; k++) {
+      const s = semilla + i * 7 + k * 131;
+      const base = k % 2 ? tang : tang + Math.PI;
+      const ang = base + (k < 2 ? 1 : -1) * (0.42 + azar(s) * 0.9);
+      const l = largo[0] + azar(s + 3) * (largo[1] - largo[0]);
+      const x2 = x + Math.cos(ang) * l;
+      const y2 = y + Math.sin(ang) * l;
+      agujas[Math.floor(azar(s + 5) * VERDES.length)] += `M${x.toFixed(1)} ${y.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      if (y2 < y - 2.5 && azar(s + 9) < 0.42) {
+        const xm = x + Math.cos(ang) * l * 0.52;
+        const ym = y + Math.sin(ang) * l * 0.52;
+        nieve += `M${xm.toFixed(1)} ${ym.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      }
+    }
   }
-  return lineas;
+  return {
+    ancho,
+    alto: Math.ceil(y0 + caida + largo[1] + 2),
+    agujas,
+    nieve,
+    tallo,
+    en: (t) => ({ x: t * ancho, y: curva(t), giro: (inclinacion(t) * 180) / Math.PI }),
+  };
 }
-const AGUJAS = agujasDePino();
 
-export function RamaNavidad() {
-  const { conDetalles } = useNavidad();
+const PINO_ARRIBA = tramoPino({ ancho: 176, y0: 6, caida: 13, n: 46, largo: [6.5, 10.5], semilla: 11 });
+const PINO_MENU = tramoPino({ ancho: 128, y0: 5, caida: 8, n: 34, largo: [5, 8.5], semilla: 57 });
+
+function TiraPino({ geo, tramos, puntos, colgantes = false }) {
   const id = idLimpio(useId());
-  if (!conDetalles) return null;
   return (
-    <svg className="nvd-rama" width="100%" height="22" aria-hidden="true" data-html2canvas-ignore="true">
-      <defs>
-        <pattern id={`${id}p`} patternUnits="userSpaceOnUse" width="64" height="22">
-          {/* Las agujas se repiten a los lados para que el empalme no se note. */}
-          {[-64, 0, 64].map((corrido) => (
-            <g key={corrido} transform={`translate(${corrido} 0)`} strokeLinecap="round" strokeWidth="1.5">
-              {AGUJAS.map((a, i) => (
-                <line key={i} x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2} stroke={a.color} />
+    <>
+      <svg className="nvd-pino-molde" width="0" height="0" aria-hidden="true">
+        <defs>
+          <g id={`${id}p`} fill="none" strokeLinecap="round">
+            <path d={geo.tallo} stroke="#3d2a17" strokeWidth="2.4" />
+            <g strokeWidth="1.7">
+              {geo.agujas.map((d, i) => (
+                <path key={i} d={d} stroke={VERDES[i]} />
               ))}
             </g>
-          ))}
-          <path d="M0 10 C16 6.6 16 6.6 32 10 S48 13.4 64 10" fill="none" stroke="#5b3d24" strokeWidth="1.3" />
-          {/* Bayas */}
-          <circle cx="15" cy="11.5" r="2.5" fill="#d7263d" />
-          <circle cx="19" cy="9.2" r="2.2" fill="#ef3e4a" />
-          <circle cx="14.2" cy="10.7" r=".7" fill="#ffd0d0" />
-          {/* Bolita dorada */}
-          <circle className="nvd-rama-oro" cx="47" cy="12" r="2.6" fill="#f4b942" />
-          <circle cx="46.2" cy="11.1" r=".8" fill="#fff3cf" />
-        </pattern>
-      </defs>
-      <rect width="100%" height="22" fill={`url(#${id}p)`} />
-    </svg>
+            <path d={geo.nieve} stroke="#ffffff" strokeWidth="2" opacity=".95" />
+          </g>
+        </defs>
+      </svg>
+      <div className="nvd-guirnalda-fila">
+        {Array.from({ length: tramos }, (_, t) => {
+          const centro = geo.en(0.5);
+          return (
+            <div className="nvd-tramo" key={t} style={{ width: geo.ancho, height: geo.alto }}>
+              <svg className="nvd-pino" width={geo.ancho} height={geo.alto} viewBox={`0 0 ${geo.ancho} ${geo.alto}`}>
+                <use href={`#${id}p`} />
+              </svg>
+              {puntos.map((p, k) => {
+                const n = t * puntos.length + k;
+                const lugar = geo.en(p);
+                return (
+                  <i
+                    key={k}
+                    className="nvd-luz"
+                    style={{
+                      "--c": COLORES_LUZ[n % COLORES_LUZ.length],
+                      "--x": `${lugar.x.toFixed(1)}px`,
+                      "--y": `${(lugar.y + 1).toFixed(1)}px`,
+                      "--giro": `${(-lugar.giro * 0.7 + (azar(n) - 0.5) * 10).toFixed(1)}deg`,
+                      "--dura": `${(1.9 + azar(n + 7) * 2.2).toFixed(2)}s`,
+                      "--espera": `${(-azar(n + 19) * 4).toFixed(2)}s`,
+                      "--turno": n % 6,
+                    }}
+                  />
+                );
+              })}
+              {colgantes ? (
+                <span
+                  className="nvd-colgante"
+                  style={{
+                    "--x": `${centro.x}px`,
+                    "--y": `${(centro.y + 3).toFixed(1)}px`,
+                    "--hilo": `${Math.round(4 + azar(t + 3) * 8)}px`,
+                    "--dura": `${(3.4 + azar(t + 31) * 2.4).toFixed(2)}s`,
+                    "--espera": `${(-azar(t + 47) * 5).toFixed(2)}s`,
+                  }}
+                >
+                  <Colgante tipo={COLGANTES[t % COLGANTES.length]} />
+                </span>
+              ) : null}
+              <MonoRojo className="nvd-mono" />
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
-/* ── Guirnalda de luces ────────────────────────────────────────────────── */
-
-const COLORES_LUZ = ["#e5383b", "#f4b942", "#2fa866", "#28aeb1", "#4a90e2", "#e0559c"];
-const TRAMO = 132; // px entre gancho y gancho
-// Dónde cuelga cada ampolleta dentro del tramo (sobre la curva del cable).
-const CUELGUES = [
-  { x: 22, y: 4.3, giro: -9 },
-  { x: 66, y: 6.5, giro: 0 },
-  { x: 110, y: 4.3, giro: 9 },
-];
-
-export function GuirnaldaLuces({ className = "" }) {
-  const { conLuces, prefs } = useNavidad();
-  const cajaRef = useRef(null);
-  const [tramos, setTramos] = useState(12);
+// Al sacudir la nieve, las luces parpadean un momento.
+function useDestello(activo) {
   const [destello, setDestello] = useState(false);
-
-  useLayoutEffect(() => {
-    const caja = cajaRef.current;
-    if (!caja) return undefined;
-    const medir = () => setTramos(Math.max(2, Math.ceil(caja.clientWidth / TRAMO) + 1));
-    medir();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const observador = new ResizeObserver(medir);
-    observador.observe(caja);
-    return () => observador.disconnect();
-  }, [conLuces]);
-
-  // Al sacudir la nieve, las luces parpadean un momento.
   useEffect(() => {
-    if (!conLuces) return undefined;
+    if (!activo) return undefined;
     let reloj = 0;
     const alRafaga = () => {
       setDestello(true);
@@ -162,6 +208,26 @@ export function GuirnaldaLuces({ className = "" }) {
       clearTimeout(reloj);
       window.removeEventListener(EVENTO_RAFAGA, alRafaga);
     };
+  }, [activo]);
+  return destello;
+}
+
+/** Guirnalda grande: cuelga sobre el contenido (y sobre el login). */
+export function GuirnaldaLuces({ className = "" }) {
+  const { conLuces, prefs } = useNavidad();
+  const cajaRef = useRef(null);
+  const [tramos, setTramos] = useState(11);
+  const destello = useDestello(conLuces);
+
+  useLayoutEffect(() => {
+    const caja = cajaRef.current;
+    if (!caja) return undefined;
+    const medir = () => setTramos(Math.max(2, Math.ceil(caja.clientWidth / PINO_ARRIBA.ancho) + 1));
+    medir();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observador = new ResizeObserver(medir);
+    observador.observe(caja);
+    return () => observador.disconnect();
   }, [conLuces]);
 
   if (!conLuces) return null;
@@ -173,34 +239,24 @@ export function GuirnaldaLuces({ className = "" }) {
       aria-hidden="true"
       data-html2canvas-ignore="true"
     >
-      <div className="nvd-guirnalda-fila">
-        {Array.from({ length: tramos }, (_, t) => (
-          <div className="nvd-tramo" key={t}>
-            <svg className="nvd-cable" viewBox={`0 0 ${TRAMO} 22`} width={TRAMO} height="22">
-              <path d={`M0 2 Q${TRAMO / 2} 12 ${TRAMO} 2`} />
-            </svg>
-            <span className="nvd-gancho" />
-            {CUELGUES.map((c, k) => {
-              const n = t * 3 + k;
-              return (
-                <i
-                  key={k}
-                  className="nvd-luz"
-                  style={{
-                    "--c": COLORES_LUZ[n % COLORES_LUZ.length],
-                    "--x": `${c.x}px`,
-                    "--y": `${c.y}px`,
-                    "--giro": `${c.giro + (azar(n) - 0.5) * 8}deg`,
-                    "--dura": `${(1.9 + azar(n + 7) * 2.2).toFixed(2)}s`,
-                    "--espera": `${(-azar(n + 19) * 4).toFixed(2)}s`,
-                    "--turno": n % 6,
-                  }}
-                />
-              );
-            })}
-          </div>
-        ))}
-      </div>
+      <TiraPino geo={PINO_ARRIBA} tramos={tramos} puntos={[0.15, 0.33, 0.67, 0.85]} colgantes />
+    </div>
+  );
+}
+
+/** Guirnalda chica: bajo el logo del menú. */
+export function RamaNavidad() {
+  const { conDetalles, prefs } = useNavidad();
+  const destello = useDestello(conDetalles);
+  if (!conDetalles) return null;
+  return (
+    <div
+      className={`nvd-guirnalda nvd-guirnalda-menu ${destello ? "es-destello" : ""}`}
+      data-luces={prefs.luces}
+      aria-hidden="true"
+      data-html2canvas-ignore="true"
+    >
+      <TiraPino geo={PINO_MENU} tramos={2} puntos={[0.2, 0.5, 0.8]} />
     </div>
   );
 }
@@ -226,10 +282,10 @@ const ESFERAS = [
   { x: 12.5, y: 38, c: "#ffd166" },
 ];
 
-export function ArbolNavidad({ className = "" }) {
+export function ArbolNavidad({ className = "", ...resto }) {
   const id = idLimpio(useId());
   return (
-    <svg className={`nvd-arbol ${className}`} viewBox="0 0 44 52" aria-hidden="true">
+    <svg className={`nvd-arbol ${className}`} viewBox="0 0 44 52" aria-hidden="true" {...resto}>
       <defs>
         <linearGradient id={`${id}v`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#4fd08a" />
@@ -256,6 +312,202 @@ export function ArbolNavidad({ className = "" }) {
   );
 }
 
+/* ── Cuenta regresiva en vivo ──────────────────────────────────────────── */
+
+function CuentaViva({ objetivo }) {
+  const [ahora, setAhora] = useState(() => ahoraNavidad().getTime());
+  useEffect(() => {
+    const reloj = setInterval(() => setAhora(ahoraNavidad().getTime()), 1000);
+    return () => clearInterval(reloj);
+  }, []);
+  const seg = Math.max(0, Math.floor((objetivo.getTime() - ahora) / 1000));
+  const dias = Math.floor(seg / 86400);
+  const cajas = [
+    [Math.floor(seg / 3600) % 24, "hrs"],
+    [Math.floor(seg / 60) % 60, "min"],
+    [seg % 60, "seg"],
+  ];
+  if (dias > 0) cajas.unshift([dias, dias === 1 ? "día" : "días"]);
+  return (
+    <div className="nvd-cuenta" role="timer" aria-live="off">
+      {cajas.map(([valor, nombre], i) => (
+        <span className={`nvd-cuenta-caja ${i === 0 && dias > 0 ? "es-dias" : ""}`} key={nombre}>
+          <b>{String(valor).padStart(2, "0")}</b>
+          <small>{nombre}</small>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function tituloEscena(temporada) {
+  if (temporada.fase === "adviento") return "Ya viene la Navidad";
+  if (temporada.fase === "fin_de_anio") return `Ya viene el ${temporada.anio + 1}`;
+  return temporada.titulo;
+}
+
+/* ── Escena de la tarjeta: noche con aurora, luna, cabaña y trineo ─────── */
+
+const ESTRELLAS = [
+  [14, 84, 0.9], [30, 98, 0.7], [52, 88, 1.1], [74, 102, 0.7], [92, 90, 0.9], [118, 96, 0.7], [140, 86, 1],
+  [160, 100, 0.7], [214, 88, 0.9], [224, 110, 0.7], [44, 112, 0.6], [128, 110, 0.6], [200, 124, 0.6], [8, 116, 0.7],
+];
+
+function EscenaNoche() {
+  const id = idLimpio(useId());
+  return (
+    <svg className="nvd-escena-fondo" viewBox="0 0 232 190" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${id}c`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#051427" />
+          <stop offset=".55" stopColor="#0a3240" />
+          <stop offset="1" stopColor="#147274" />
+        </linearGradient>
+        <radialGradient id={`${id}h`}>
+          <stop offset="0" stopColor="#fff4cf" stopOpacity=".55" />
+          <stop offset="1" stopColor="#fff4cf" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}n`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#d5ebf3" />
+        </linearGradient>
+        <filter id={`${id}f`} x="-20%" y="-80%" width="140%" height="260%">
+          <feGaussianBlur stdDeviation="7" />
+        </filter>
+      </defs>
+      <rect width="232" height="190" fill={`url(#${id}c)`} />
+      {/* Aurora en el verde de la casa */}
+      <g filter={`url(#${id}f)`} fill="none" strokeLinecap="round">
+        <path className="nvd-aurora" d="M-20 112 C30 82 80 124 130 98 S210 84 252 108" stroke="#3fe0c8" strokeWidth="20" opacity=".34" />
+        <path className="nvd-aurora nvd-aurora-2" d="M-20 96 C40 118 90 78 150 104 S220 116 252 92" stroke="#8dffb6" strokeWidth="13" opacity=".22" />
+      </g>
+      {ESTRELLAS.map(([x, y, r], i) => (
+        <circle key={i} className="nvd-estrella" cx={x} cy={y} r={r} fill="#ffffff" style={{ "--espera": `${-(i * 0.53) % 4}s` }} />
+      ))}
+      {/* Luna, y el trineo que la cruza */}
+      <circle cx="190" cy="108" r="30" fill={`url(#${id}h)`} />
+      <circle cx="190" cy="108" r="15" fill="#fff4cf" />
+      <circle cx="184" cy="103" r="3" fill="#f1e2ae" />
+      <circle cx="194" cy="114" r="2.2" fill="#f1e2ae" />
+      <circle cx="196" cy="102" r="1.4" fill="#f1e2ae" />
+      <g className="nvd-escena-trineo">
+        <Trineo x="-60" y="96" width="60" height="18" style={{ color: "#071c2b" }} />
+      </g>
+      {/* Cerro del fondo con pinos */}
+      <path d="M0 142 C40 122 82 138 122 130 S198 114 232 132 V190 H0 Z" fill="#b9dfeb" />
+      <PinoNevado x="62" y="112" width="15" height="22" opacity=".9" />
+      <PinoNevado x="78" y="118" width="11" height="16" opacity=".8" />
+      <PinoNevado x="208" y="108" width="17" height="25" opacity=".9" />
+      {/* Cerro de adelante */}
+      <path d="M0 158 C52 142 110 156 152 150 S210 142 232 152 V190 H0 Z" fill={`url(#${id}n)`} />
+      <Cabana x="96" y="114" width="52" height="46" />
+      <DientePascuero x="153" y="132" width="23" height="28" />
+      <Regalos x="58" y="158" width="27" height="18" />
+    </svg>
+  );
+}
+
+/* ── Paisaje nevado al pie de cada pantalla ────────────────────────────── */
+
+const PIEZAS = { pino: PinoNevado, cabana: Cabana, diente: DientePascuero, regalos: Regalos, arbol: ArbolNavidad };
+
+// [pieza, % desde la izquierda, ancho px, alto sobre el suelo px, clases]
+const PAISAJE_PLATAFORMA = [
+  ["pino", 1.5, 34, 58, "es-lejos"],
+  ["pino", 4.5, 52, 30, ""],
+  ["diente", 13, 46, 20, ""],
+  ["regalos", 17.6, 46, 16, ""],
+  ["pino", 26, 30, 62, "es-lejos nvd-solo-ancho"],
+  ["arbol", 33, 62, 24, ""],
+  ["pino", 44, 26, 64, "es-lejos"],
+  ["pino", 47, 40, 44, "nvd-solo-ancho"],
+  ["cabana", 58, 98, 26, ""],
+  ["pino", 66.5, 56, 28, ""],
+  ["pino", 78, 30, 60, "es-lejos nvd-solo-ancho"],
+  ["regalos", 82, 38, 18, "nvd-solo-ancho"],
+  ["pino", 88, 58, 26, ""],
+  ["pino", 94.5, 36, 52, "es-lejos"],
+];
+
+// En el login el texto ocupa el centro: las piezas van a los lados.
+const PAISAJE_LOGIN = [
+  ["pino", 1, 40, 30, ""],
+  ["pino", 9, 26, 54, "es-lejos"],
+  ["diente", 61, 44, 20, ""],
+  ["cabana", 70, 92, 26, ""],
+  ["pino", 86, 52, 26, ""],
+  ["pino", 93, 30, 54, "es-lejos"],
+];
+
+function Paisaje({ piezas, className = "" }) {
+  const id = idLimpio(useId());
+  return (
+    <div className={`nvd-paisaje ${className}`} aria-hidden="true" data-html2canvas-ignore="true">
+      <svg className="nvd-paisaje-cerros" viewBox="0 0 1200 130" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#ffffff" />
+            <stop offset="1" stopColor="#e3f1f7" />
+          </linearGradient>
+        </defs>
+        <path className="nvd-cerro-lejos" d="M0 62 C120 22 250 72 390 48 S650 14 810 46 S1090 76 1200 34 V130 H0 Z" />
+        <path className="nvd-cerro-cerca" d="M0 92 C150 66 300 100 470 84 S760 62 930 88 S1120 96 1200 78 V130 H0 Z" fill={`url(#${id}s)`} />
+      </svg>
+      {piezas.map(([tipo, izquierda, ancho, suelo, clases], i) => {
+        const Pieza = PIEZAS[tipo];
+        return (
+          <Pieza
+            key={i}
+            className={`nvd-pieza nvd-pieza-${tipo} ${clases}`}
+            style={{ left: `${izquierda}%`, width: ancho, bottom: suelo }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+export function PaisajeNavidad({ variante = "plataforma" }) {
+  const { conDetalles } = useNavidad();
+  if (!conDetalles) return null;
+  if (variante !== "login") return <Paisaje piezas={PAISAJE_PLATAFORMA} />;
+  return (
+    <>
+      <span className="nvd-luna" aria-hidden="true" />
+      <Paisaje piezas={PAISAJE_LOGIN} className="nvd-paisaje-login" />
+    </>
+  );
+}
+
+/* ── Trineo que cruza la pantalla ──────────────────────────────────────── */
+
+export function TrineoNavidad({ dentro = false }) {
+  const { conDetalles, quieto } = useNavidad();
+  const [vuelo, setVuelo] = useState(0);
+
+  // Pasa solo a poco de entrar y después cada varios minutos; desde el panel
+  // se le puede llamar cuando se quiera.
+  useEffect(() => {
+    if (!conDetalles) return undefined;
+    const volar = () => { if (!document.hidden) setVuelo((v) => v + 1); };
+    window.addEventListener(EVENTO_TRINEO, volar);
+    const primero = quieto ? 0 : setTimeout(volar, 5000);
+    const cada = quieto ? 0 : setInterval(volar, 4 * 60 * 1000);
+    return () => {
+      window.removeEventListener(EVENTO_TRINEO, volar);
+      clearTimeout(primero);
+      clearInterval(cada);
+    };
+  }, [conDetalles, quieto]);
+
+  if (!conDetalles || !vuelo) return null;
+  return (
+    <div key={vuelo} className={`nvd-vuelo ${dentro ? "es-dentro" : ""}`} aria-hidden="true" data-html2canvas-ignore="true">
+      <Trineo className="nvd-vuelo-trineo" />
+    </div>
+  );
+}
+
 /* ── Saludo (login) ────────────────────────────────────────────────────── */
 
 export function SaludoNavidad() {
@@ -265,8 +517,10 @@ export function SaludoNavidad() {
   return (
     <div className="nvd-saludo">
       <ArbolNavidad />
-      <span>{texto}</span>
-      <small>{temporada.numero ? fraseDelDia(temporada) : temporada.detalle}</small>
+      <span className="nvd-saludo-texto">
+        <b>{texto}</b>
+        <small>{temporada.numero ? fraseDelDia(temporada) : temporada.detalle}</small>
+      </span>
     </div>
   );
 }
@@ -292,16 +546,32 @@ function Segmentos({ opciones, valor, onChange, etiqueta }) {
   );
 }
 
-function PanelAdornos({ ancla, temporada, prefs, nombre, onCerrar }) {
+function Interruptor({ encendido, etiqueta, onChange }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={encendido}
+      aria-label={etiqueta}
+      className={`nvd-interruptor ${encendido ? "es-encendido" : ""}`}
+      onClick={() => onChange(!encendido)}
+    >
+      <span />
+    </button>
+  );
+}
+
+function PanelAdornos({ ancla, temporada, prefs, quieto, nombre, onCerrar }) {
   const panelRef = useRef(null);
   const [lugar, setLugar] = useState(null);
+  const pideQuietud = prefiereMenosMovimiento();
 
   // Se ubica junto a la tarjeta del menú; en pantallas angostas, debajo.
   useLayoutEffect(() => {
     function ubicar() {
       const r = ancla.current?.getBoundingClientRect();
-      const alto = panelRef.current?.offsetHeight || 420;
-      const ancho = Math.min(318, window.innerWidth - 24);
+      const alto = panelRef.current?.offsetHeight || 460;
+      const ancho = Math.min(326, window.innerWidth - 24);
       if (!r) return;
       const cabeAlLado = r.right + 14 + ancho <= window.innerWidth - 8;
       const left = cabeAlLado ? r.right + 14 : Math.max(12, Math.min(r.left, window.innerWidth - ancho - 12));
@@ -312,7 +582,7 @@ function PanelAdornos({ ancla, temporada, prefs, nombre, onCerrar }) {
     ubicar();
     window.addEventListener("resize", ubicar);
     return () => window.removeEventListener("resize", ubicar);
-  }, [ancla]);
+  }, [ancla, pideQuietud]);
 
   useEffect(() => {
     const alTeclear = (e) => { if (e.key === "Escape") onCerrar(); };
@@ -329,7 +599,6 @@ function PanelAdornos({ ancla, temporada, prefs, nombre, onCerrar }) {
   }, [ancla, onCerrar]);
 
   const primerNombre = nombre && !nombre.includes("@") ? nombre.trim().split(/\s+/)[0] : "";
-  const sinMovimiento = prefiereMenosMovimiento();
 
   return createPortal(
     <div
@@ -341,7 +610,7 @@ function PanelAdornos({ ancla, temporada, prefs, nombre, onCerrar }) {
       data-html2canvas-ignore="true"
     >
       <div className="nvd-panel-cabecera">
-        <ArbolNavidad className="nvd-panel-arbol" />
+        <DientePascuero className="nvd-panel-mascota" />
         <div className="nvd-panel-titulos">
           <strong>{primerNombre ? `¡Felices fiestas, ${primerNombre}!` : "¡Felices fiestas!"}</strong>
           <span>{fraseDelDia(temporada)}</span>
@@ -356,34 +625,48 @@ function PanelAdornos({ ancla, temporada, prefs, nombre, onCerrar }) {
           La plataforma se vistió de Navidad. Deja los adornos a tu gusto: el ajuste queda guardado en este navegador.
         </p>
 
+        {pideQuietud && (
+          <div className="nvd-opcion nvd-opcion-fila nvd-opcion-aviso-caja">
+            <div className="nvd-opcion-nombre">
+              <Play size={14} />
+              <span>
+                Animar los adornos
+                <small>Tu equipo tiene las animaciones apagadas: sin esto quedan quietos y sin nieve.</small>
+              </span>
+            </div>
+            <Interruptor
+              encendido={prefs.movimiento === true}
+              etiqueta="Animar los adornos"
+              onChange={(movimiento) => guardarPrefsNavidad({ movimiento })}
+            />
+          </div>
+        )}
+
         <div className="nvd-opcion">
           <div className="nvd-opcion-nombre"><Snowflake size={14} /> Nieve</div>
           <Segmentos etiqueta="Nieve" opciones={NIEVES} valor={prefs.nieve} onChange={(nieve) => guardarPrefsNavidad({ nieve })} />
-          {sinMovimiento && <small className="nvd-opcion-aviso">Tu equipo pide menos movimiento: la nieve no se muestra.</small>}
         </div>
 
         <div className="nvd-opcion">
-          <div className="nvd-opcion-nombre"><Lightbulb size={14} /> Luces</div>
+          <div className="nvd-opcion-nombre"><Lightbulb size={14} /> Guirnalda de luces</div>
           <Segmentos etiqueta="Luces" opciones={LUCES} valor={prefs.luces} onChange={(luces) => guardarPrefsNavidad({ luces })} />
         </div>
 
         <div className="nvd-opcion nvd-opcion-fila">
-          <div className="nvd-opcion-nombre"><Sparkles size={14} /> Gorros, pino y esferas</div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={prefs.detalles}
-            aria-label="Gorros, pino y esferas"
-            className={`nvd-interruptor ${prefs.detalles ? "es-encendido" : ""}`}
-            onClick={() => guardarPrefsNavidad({ detalles: !prefs.detalles })}
-          >
-            <span />
-          </button>
+          <div className="nvd-opcion-nombre"><Sparkles size={14} /> Gorros, pino, paisaje y trineo</div>
+          <Interruptor
+            encendido={prefs.detalles}
+            etiqueta="Gorros, pino, paisaje y trineo"
+            onChange={(detalles) => guardarPrefsNavidad({ detalles })}
+          />
         </div>
 
         <div className="nvd-panel-acciones">
-          <button type="button" className="nvd-boton nvd-boton-fiesta" onClick={sacudirNieve} disabled={prefs.nieve === "no" || sinMovimiento}>
+          <button type="button" className="nvd-boton nvd-boton-fiesta" onClick={sacudirNieve} disabled={prefs.nieve === "no" || quieto}>
             <Wind size={14} /> Sacudir la nieve
+          </button>
+          <button type="button" className="nvd-boton nvd-boton-trineo" onClick={llamarTrineo} disabled={!prefs.detalles}>
+            <Gift size={14} /> Llamar al trineo
           </button>
           <button
             type="button"
@@ -400,10 +683,10 @@ function PanelAdornos({ ancla, temporada, prefs, nombre, onCerrar }) {
   );
 }
 
-/* ── Tarjeta del menú: cuenta regresiva + acceso al panel ──────────────── */
+/* ── Tarjeta del menú: escena con la cuenta regresiva + acceso al panel ── */
 
 export function TarjetaNavidad({ nombre }) {
-  const { temporada, prefs, activo } = useNavidad();
+  const { temporada, prefs, activo, quieto } = useNavidad();
   const tarjetaRef = useRef(null);
   const [abierto, setAbierto] = useState(false);
   const anio = temporada?.anio || 0;
@@ -440,21 +723,20 @@ export function TarjetaNavidad({ nombre }) {
   }
 
   const frase = fraseDelDia(temporada);
+  const objetivo = objetivoCuenta();
   return (
     <>
       <div ref={tarjetaRef} className={`nvd-tarjeta ${abierto ? "es-abierta" : ""}`} data-fase={temporada.fase} data-html2canvas-ignore="true">
-        <span className="nvd-tarjeta-brillo" aria-hidden="true" />
+        <EscenaNoche />
+        <span className="nvd-tarjeta-nevada" aria-hidden="true" />
+        <div className="nvd-tarjeta-texto" title={frase}>
+          <b className="nvd-tarjeta-titulo">{tituloEscena(temporada)}</b>
+          {objetivo ? <CuentaViva objetivo={objetivo} /> : <small className="nvd-tarjeta-detalle">{temporada.detalle}</small>}
+        </div>
         <button type="button" className="nvd-tarjeta-arbol" onClick={sacudirNieve} title="Sacudir la nieve" aria-label="Sacudir la nieve">
           <ArbolNavidad />
           {temporada.numero ? <span className="nvd-tarjeta-globo">{temporada.numero}</span> : null}
         </button>
-        <div className="nvd-tarjeta-texto" title={frase}>
-          {temporada.numero ? <span className="nvd-tarjeta-numero">{temporada.numero}</span> : null}
-          <span className="nvd-tarjeta-lineas">
-            <b>{temporada.titulo}</b>
-            <small>{temporada.detalle}</small>
-          </span>
-        </div>
         <button
           type="button"
           className="nvd-tarjeta-ajustes"
@@ -463,11 +745,11 @@ export function TarjetaNavidad({ nombre }) {
           aria-label="Ajustar los adornos navideños"
           aria-expanded={abierto}
         >
-          <SlidersHorizontal size={14} />
+          <SlidersHorizontal size={13} />
         </button>
       </div>
       {abierto && (
-        <PanelAdornos ancla={tarjetaRef} temporada={temporada} prefs={prefs} nombre={nombre} onCerrar={() => setAbierto(false)} />
+        <PanelAdornos ancla={tarjetaRef} temporada={temporada} prefs={prefs} quieto={quieto} nombre={nombre} onCerrar={() => setAbierto(false)} />
       )}
     </>
   );

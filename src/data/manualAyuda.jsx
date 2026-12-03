@@ -1311,6 +1311,6 @@ export const FAQ = [
   },
   {
     q: "¿Cómo ajusto o apago los adornos navideños?",
-    a: "Del 1 de diciembre al 6 de enero la plataforma se adorna sola (nieve, luces, gorros) y el 7 de enero se retira sola. En la tarjeta verde de la cuenta regresiva, arriba del menú lateral, el botón de perillas abre \"Adornos navideños\": ahí eliges la nieve (sin nieve, suave o nevazón), el modo de las luces, o \"Apagar adornos\". El ajuste queda guardado en tu navegador y no afecta a los demás; apagados, la franja \"Encender\" los devuelve.",
+    a: "Del 1 de diciembre al 6 de enero la plataforma se adorna sola (nieve, guirnalda de pino con luces, gorros, paisaje nevado al pie de cada pantalla y un trineo que cruza de vez en cuando) y el 7 de enero se retira sola. En la escena de la cuenta regresiva, arriba del menú lateral, el botón de perillas abre \"Adornos navideños\": ahí eliges la nieve (sin nieve, suave o nevazón), el modo de las luces, quitas el paisaje y los gorros, llamas al trineo o usas \"Apagar adornos\". Si tu equipo tiene las animaciones apagadas, los adornos quedan quietos y sin nieve hasta que actives \"Animar los adornos\" en ese mismo panel. El ajuste queda guardado en tu navegador y no afecta a los demás; apagados, la franja \"Encender\" los devuelve.",
   },
 ];

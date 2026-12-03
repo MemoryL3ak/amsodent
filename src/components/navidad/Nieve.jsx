@@ -9,14 +9,15 @@ import { EVENTO_RAFAGA } from "../../lib/navidad";
    - `dentro`: ocupa a su contenedor en vez de la ventana. */
 
 const TONOS = {
-  claro: { cristal: "104, 178, 208", punto: "128, 196, 222" },
-  oscuro: { cristal: "255, 255, 255", punto: "255, 255, 255" },
+  // Sobre fondo claro el copo es celeste: blanco no se vería sobre las tarjetas.
+  claro: { cristal: "78, 156, 196", punto: "150, 204, 230", borde: "150, 204, 230" },
+  oscuro: { cristal: "255, 255, 255", punto: "255, 255, 255", borde: "255, 255, 255" },
 };
 
 // Un copo por cada tantos px² de pantalla, y su tope.
 const DENSIDAD = {
-  suave: { area: 36000, tope: 70 },
-  nevazon: { area: 10500, tope: 230 },
+  suave: { area: 24000, tope: 100 },
+  nevazon: { area: 8500, tope: 270 },
 };
 
 const RADIO_BASE = 18; // radio con que se dibuja cada cristal de muestra
@@ -75,8 +76,9 @@ function crearMuestras(tono) {
   const ctx = punto.getContext("2d");
   const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
   g.addColorStop(0, `rgba(${tono.punto}, 1)`);
-  g.addColorStop(0.45, `rgba(${tono.punto}, .85)`);
-  g.addColorStop(1, `rgba(${tono.punto}, 0)`);
+  g.addColorStop(0.4, `rgba(${tono.punto}, .92)`);
+  g.addColorStop(0.7, `rgba(${tono.borde}, .4)`);
+  g.addColorStop(1, `rgba(${tono.borde}, 0)`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 32, 32);
   return { cristales, punto };
@@ -90,7 +92,7 @@ function crearCopo(ancho, alto, desdeArriba, pasajero) {
     y: desdeArriba ? -24 - Math.random() * alto * 0.35 : Math.random() * alto,
     cristal,
     variante: Math.floor(Math.random() * 3),
-    tam: cristal ? 6 + cerca * 8 : 2 + cerca * 3,
+    tam: cristal ? 7 + cerca * 10 : 2.6 + cerca * 3.6,
     cerca,
     cae: 16 + cerca * 30 + Math.random() * 10,
     vaiven: 6 + Math.random() * 16,
@@ -98,7 +100,8 @@ function crearCopo(ancho, alto, desdeArriba, pasajero) {
     ritmo: 0.5 + Math.random() * 0.9,
     giro: Math.random() * Math.PI * 2,
     vgiro: (Math.random() - 0.5) * 0.8,
-    alfa: 0.42 + cerca * 0.48,
+    // Los cristales van más tenues: pasan por encima de textos y tablas.
+    alfa: cristal ? 0.36 + cerca * 0.42 : 0.52 + cerca * 0.44,
     ex: 0,
     ey: 0,
     pasajero,

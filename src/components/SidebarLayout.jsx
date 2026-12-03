@@ -78,7 +78,9 @@ import useChatNoLeidos from "../hooks/useChatNoLeidos";
 import AvisoMensajeChat from "./AvisoMensajeChat";
 import AvisoOcCargada from "./AvisoOcCargada";
 // (2026-12-03) Adornos navideños: se muestran solos del 1 de diciembre al 6 de enero.
-import { GorroNavidad, GuirnaldaLuces, NieveNavidad, RamaNavidad, TarjetaNavidad } from "./navidad/Navidad";
+import {
+  GorroNavidad, GuirnaldaLuces, NieveNavidad, PaisajeNavidad, RamaNavidad, TarjetaNavidad, TrineoNavidad,
+} from "./navidad/Navidad";
 import useNavidad, { atributosNavidad } from "../hooks/useNavidad";
 
 const ROLE_LABELS = {
@@ -487,9 +489,10 @@ export default function SidebarLayout() {
 
   return (
     <div className={`app-shell ${colapsada ? "is-collapsed" : ""} ${navidad.clase}`} {...navidad.datos}>
-      {/* (2026-12-03) Nieve y guirnalda de luces: decorativas, no reciben clics. */}
+      {/* (2026-12-03) Nieve, guirnalda y trineo: decorativos, no reciben clics. */}
       <NieveNavidad />
       <GuirnaldaLuces />
+      <TrineoNavidad />
       <SessionTracker />
       <SesionBloqueada />
       <PresenceTracker />
@@ -661,6 +664,8 @@ export default function SidebarLayout() {
             lo ve en cualquier pantalla, no solo si entra a Monitoreo. */}
         {esAdmin && <AvisoCredenciales />}
         <Outlet />
+        {/* (2026-12-03) Paisaje nevado al pie de cada pantalla. */}
+        <PaisajeNavidad />
       </main>
     </div>
   );

@@ -1916,22 +1916,32 @@ girasol 🌻). Hoy ayuda en:
     la migración 20261127_notas_adhesivas.sql, hay que aplicarla en Supabase.
 - ADORNOS NAVIDEÑOS (desde el 03-12-2026, para todo el equipo): del 1 de
   diciembre al 6 de enero la plataforma y la pantalla de ingreso se adornan
-  solas (nieve, guirnalda de luces sobre el contenido, gorro en el logo y en
-  la foto del usuario, rama de pino, acebo junto al título de cada pantalla) y
-  el 7 de enero se retiran solas. Es solo decoración: no cambia datos, no
-  recibe clics y no sale en impresiones ni en los PDF.
-  · Arriba del menú lateral hay una tarjeta verde con la cuenta regresiva
-    («Faltan N días para Navidad», luego para el Año Nuevo). El botón de
-    perillas de esa tarjeta abre «Adornos navideños»: Nieve (Sin nieve / Suave /
-    Nevazón), Luces (Apagadas / Titilar / Carrera / Latido / Fijas), el
-    interruptor «Gorros, pino y esferas», «Sacudir la nieve» (una ráfaga de
-    unos segundos; también al hacer clic en el arbolito) y «Apagar adornos».
-  · Si molestan para trabajar: «Sin nieve» o «Apagar adornos». Apagados queda
-    una franja «Adornos navideños apagados · Encender» en el mismo lugar.
+  solas y el 7 de enero se retiran solas: nieve, una guirnalda de pino con
+  luces, moños y colgantes sobre el contenido (cada pantalla baja unos 38 px
+  para darle espacio), gorro en el logo y en la foto del usuario, acebo junto
+  al título de cada pantalla, un paisaje nevado al pie de cada pantalla (con
+  cabaña, pinos y la mascota: un diente con gorro y bufanda) y un trineo que
+  cruza la pantalla a poco de entrar y luego cada unos 4 minutos. Es solo
+  decoración: no cambia datos, no recibe clics y no sale en impresiones ni en
+  los PDF.
+  · Arriba del menú lateral hay una escena nocturna con la cuenta regresiva en
+    vivo (días, horas, minutos y segundos para Navidad; pasada la Navidad,
+    para el Año Nuevo). El botón de perillas de esa escena abre «Adornos
+    navideños»: Nieve (Sin nieve / Suave / Nevazón), Guirnalda de luces
+    (Apagadas / Titilar / Carrera / Latido / Fijas), el interruptor «Gorros,
+    pino, paisaje y trineo», «Sacudir la nieve» (una ráfaga de unos segundos;
+    también al hacer clic en el arbolito), «Llamar al trineo» y «Apagar
+    adornos».
+  · Si molestan para trabajar: «Sin nieve», luces «Apagadas» (la pantalla
+    vuelve a su altura normal) o «Apagar adornos». Apagados queda una franja
+    «Adornos navideños apagados · Encender» en el mismo lugar.
+  · Si se ven quietos y sin nieve: el equipo tiene las animaciones apagadas
+    (Windows: Configuración > Accesibilidad > Efectos visuales > Efectos de
+    animación). En ese caso el panel muestra «Animar los adornos»; al
+    activarlo se animan igual.
   · El ajuste es de cada persona y de cada navegador (no se guarda en el
     servidor): en otro computador parte con los valores iniciales (nieve suave,
-    luces titilando). Con «reducir movimiento» activado en el equipo, la nieve
-    no se muestra y las luces quedan fijas.
+    luces titilando).
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;

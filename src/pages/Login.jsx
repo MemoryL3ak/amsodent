@@ -13,7 +13,9 @@ import {
   vieneDeGoogle,
 } from "../lib/ingresoEquipo";
 // (2026-12-03) Adornos navideños: se muestran solos del 1 de diciembre al 6 de enero.
-import { GorroNavidad, GuirnaldaLuces, NieveNavidad, SaludoNavidad } from "../components/navidad/Navidad";
+import {
+  GorroNavidad, GuirnaldaLuces, NieveNavidad, PaisajeNavidad, SaludoNavidad, TrineoNavidad,
+} from "../components/navidad/Navidad";
 
 /* ── Ingreso con Google (2026-11-12) ───────────────────────────────
    Google lleva a la MISMA cuenta que el correo y la contraseña (Supabase enlaza
@@ -268,6 +270,8 @@ export default function Login() {
       {/* ── LEFT: hero panel ──────────────────────────── */}
       <div className="login-hero">
         <div className="login-hero-noise" />
+        <PaisajeNavidad variante="login" />
+        <TrineoNavidad dentro />
         <NieveNavidad tono="oscuro" dentro />
         <div className="login-hero-content">
 

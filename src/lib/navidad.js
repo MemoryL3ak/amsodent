@@ -29,8 +29,9 @@ const PREFS_BASE = {
   activo: true,      // interruptor general
   nieve: "suave",    // no | suave | nevazon
   luces: "titilar",  // no | titilar | carrera | latido | fijas
-  detalles: true,    // gorros, ramas de pino y nieve posada
+  detalles: true,    // gorros, pino, paisaje nevado y trineo
   saludoVisto: 0,    // año de la temporada cuyo saludo ya se mostró
+  movimiento: null,  // true = animar aunque el equipo pida «menos movimiento»
 };
 
 /* ── Fecha ─────────────────────────────────────────────────────────────── */
@@ -54,6 +55,30 @@ function fechaDePrueba() {
 
 export function hoyNavidad() {
   return fechaDePrueba() || new Date();
+}
+
+/* Reloj de la cuenta regresiva. Con una fecha de prueba el reloj sigue andando
+   desde el mediodía de ese día (si no, la cuenta se vería detenida). */
+let desfase = null;
+export function ahoraNavidad() {
+  if (desfase === null) {
+    const prueba = fechaDePrueba();
+    desfase = prueba ? prueba.getTime() - Date.now() : 0;
+  }
+  return new Date(Date.now() + desfase);
+}
+
+/**
+ * Momento al que apunta la cuenta regresiva: la medianoche del 25 de diciembre
+ * y, pasada la Navidad, la del 1 de enero. `null` cuando no hay cuenta (el 25,
+ * y del 1 al 6 de enero).
+ */
+export function objetivoCuenta(fecha = hoyNavidad()) {
+  if (fecha.getMonth() !== 11) return null;
+  const dia = fecha.getDate();
+  if (dia < 25) return new Date(fecha.getFullYear(), 11, 25);
+  if (dia > 25) return new Date(fecha.getFullYear() + 1, 0, 1);
+  return null;
 }
 
 /** Día en curso como texto: cambia a medianoche y sirve para recalcular. */
@@ -158,10 +183,24 @@ export function sacudirNieve() {
   window.dispatchEvent(new CustomEvent(EVENTO_RAFAGA));
 }
 
+/* ── Trineo: cruza la pantalla cuando se le llama ──────────────────────── */
+
+export const EVENTO_TRINEO = "navidad:trineo";
+
+export function llamarTrineo() {
+  window.dispatchEvent(new CustomEvent(EVENTO_TRINEO));
+}
+
+/** El equipo pide «reducir movimiento» (Windows: «Efectos de animación» apagados). */
 export function prefiereMenosMovimiento() {
   try {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch {
     return false;
   }
+}
+
+/** Adornos quietos: lo pide el equipo y la persona no eligió animarlos igual. */
+export function adornosQuietos(p = prefs) {
+  return prefiereMenosMovimiento() && p.movimiento !== true;
 }
