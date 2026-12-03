@@ -27,6 +27,7 @@ export default function useNavidad() {
     prefs,
     activo,
     quieto,
+    aTope: prefs.nivel === "full",
     conDetalles: activo && prefs.detalles,
     conLuces: activo && prefs.luces !== "no",
     conNieve: activo && prefs.nieve !== "no",
@@ -41,6 +42,7 @@ export function atributosNavidad(navidad) {
     datos: {
       "data-nvd-detalles": navidad.conDetalles ? "1" : "0",
       "data-nvd-luces": navidad.conLuces ? "1" : "0",
+      "data-nvd-nivel": navidad.aTope ? "full" : "festivo",
     },
   };
 }

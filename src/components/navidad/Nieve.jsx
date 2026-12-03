@@ -16,7 +16,7 @@ const TONOS = {
 
 // Un copo por cada tantos px² de pantalla, y su tope.
 const DENSIDAD = {
-  suave: { area: 24000, tope: 100 },
+  suave: { area: 34000, tope: 56 },
   nevazon: { area: 8500, tope: 270 },
 };
 
@@ -197,8 +197,11 @@ export default function Nieve({ intensidad = "suave", tono = "claro", dentro = f
         if (c.x > ancho + 24) c.x = -20;
         else if (c.x < -24) c.x = ancho + 20;
 
-        ctx.globalAlpha = c.alfa;
-        if (c.cristal) {
+        // Los cristales grandes son de la nevazón: en «suave» todo copo es un
+        // punto chico y tenue, para no tapar textos ni tablas.
+        const nevazon = intensidadRef.current === "nevazon";
+        ctx.globalAlpha = nevazon ? c.alfa : c.alfa * 0.72;
+        if (c.cristal && nevazon) {
           const cos = Math.cos(c.giro) * dpr;
           const sin = Math.sin(c.giro) * dpr;
           ctx.setTransform(cos, sin, -sin, cos, c.x * dpr, c.y * dpr);
@@ -206,7 +209,8 @@ export default function Nieve({ intensidad = "suave", tono = "claro", dentro = f
           ctx.drawImage(muestras.cristales[c.variante], -lado / 2, -lado / 2, lado, lado);
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         } else {
-          ctx.drawImage(muestras.punto, c.x - c.tam, c.y - c.tam, c.tam * 2, c.tam * 2);
+          const r = c.cristal ? 2.4 + c.cerca * 2.6 : c.tam;
+          ctx.drawImage(muestras.punto, c.x - r, c.y - r, r * 2, r * 2);
         }
       }
       ctx.globalAlpha = 1;

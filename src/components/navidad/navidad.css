@@ -39,8 +39,9 @@
 }
 
 /* ── Guirnalda de pino ───────────────────────────────────────── */
-/* La guirnalda grande ocupa 58 px: por eso cada pantalla baja `--nvd-techo`
-   mientras está puesta (los títulos parten a los 20 px del borde). */
+/* Dos tamaños (`data-nivel`). «Festivo», el de siempre: 23 px, sin colgantes;
+   la pantalla baja apenas 8 px. «A todo dar»: 55 px con colgantes, y cada
+   pantalla baja `--nvd-techo`. Los títulos parten a los 20 px del borde. */
 .nvd-guirnalda {
   position: absolute;
   top: 0;
@@ -52,7 +53,21 @@
   z-index: 6;
 }
 .nvd-on[data-nvd-luces="1"] .content {
+  padding-top: 8px;
+}
+.nvd-on[data-nvd-luces="1"][data-nvd-nivel="full"] .content {
   padding-top: var(--nvd-techo);
+}
+.nvd-guirnalda[data-nivel="festivo"] {
+  height: 46px;
+}
+.nvd-guirnalda[data-nivel="festivo"] .nvd-luz {
+  transform: rotate(var(--giro)) scale(.85);
+}
+.nvd-guirnalda[data-nivel="festivo"] .nvd-mono {
+  left: -12px;
+  top: -6px;
+  width: 24px;
 }
 /* En la plataforma cuelga sobre el contenido, desde el borde del menú. */
 .app-shell > .nvd-guirnalda {
@@ -628,6 +643,15 @@
   transform: rotate(90deg);
 }
 
+/* «Festivo»: escena más baja, para no empujar tanto el menú */
+.nvd-on[data-nvd-nivel="festivo"] .nvd-tarjeta {
+  height: 154px;
+  margin-top: 22px;
+}
+.nvd-on[data-nvd-nivel="festivo"] .nvd-tarjeta-arbol {
+  width: 48px;
+}
+
 /* Adornos apagados: franja discreta para volver a encenderlos */
 .nvd-tarjeta-apagada {
   display: flex;
@@ -740,6 +764,14 @@
 }
 @media (max-width: 900px) {
   .nvd-solo-ancho { display: none; }
+}
+/* «Festivo»: más bajo y con las piezas más chicas */
+.nvd-on[data-nvd-nivel="festivo"] .nvd-paisaje {
+  --nvd-escala: .72;
+  height: 112px;
+}
+.nvd-on[data-nvd-nivel="festivo"] .nvd-paisaje-cerros {
+  height: 94px;
 }
 /* En el login va al fondo del panel oscuro, de noche */
 .nvd-paisaje-login {
@@ -947,6 +979,11 @@
   margin-top: 1px;
   font-size: 11.5px;
   font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.nvd-opcion-aviso {
+  font-size: 11.5px;
   line-height: 1.35;
   color: var(--text-muted);
 }

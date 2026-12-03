@@ -25,8 +25,16 @@ export const LUCES = [
   { id: "fijas", label: "Fijas" },
 ];
 
+// Cuánto se adorna: «festivo» deja libre el área de trabajo (nada cruza ni
+// tapa el contenido); «full» es la versión recargada, para quien la quiera.
+export const NIVELES = [
+  { id: "festivo", label: "Festivo" },
+  { id: "full", label: "A todo dar" },
+];
+
 const PREFS_BASE = {
   activo: true,      // interruptor general
+  nivel: "festivo",  // festivo | full
   nieve: "suave",    // no | suave | nevazon
   luces: "titilar",  // no | titilar | carrera | latido | fijas
   detalles: true,    // gorros, pino, paisaje nevado y trineo
@@ -131,6 +139,7 @@ function leerGuardadas() {
     const p = { ...PREFS_BASE, ...crudo };
     if (!NIEVES.some((n) => n.id === p.nieve)) p.nieve = PREFS_BASE.nieve;
     if (!LUCES.some((l) => l.id === p.luces)) p.luces = PREFS_BASE.luces;
+    if (!NIVELES.some((n) => n.id === p.nivel)) p.nivel = PREFS_BASE.nivel;
     p.activo = p.activo !== false;
     p.detalles = p.detalles !== false;
     return p;
