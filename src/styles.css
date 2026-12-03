@@ -2692,8 +2692,8 @@ img, video, canvas { height: auto; }
 .trazabilidad-table tbody tr:hover td:first-child::before {
   opacity: 1;
 }
-/* (2026-12-03) Recepción conforme de los despachos internos (columna «Tracking
-   Envío»). La celda deja ~75 px útiles en un notebook de 13": el texto parte
+/* (2026-12-03) Recepción conforme de los despachos internos (columna «Guía
+   Despacho»). La celda es angosta en un notebook de 13": el texto parte
    por palabras (heredaba el corte letra a letra de la tabla) y el ícono solo
    aparece cuando cabe junto a «Recepción». */
 .recepcion-conforme { container-type: inline-size; }

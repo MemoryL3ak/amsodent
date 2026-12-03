@@ -39,7 +39,8 @@ const fechaCorta = (v) => {
 const nombreGuia = (guia) =>
   guia?.tipo === "info_despacho" ? "el despacho" : `la guía${guia?.numero ? ` N° ${guia.numero}` : ""}`;
 
-/* Lo que va en la celda «Tracking Envío» de una guía de despacho interno:
+/* Lo que va en la celda «Guía Despacho» de una guía de despacho interno (en la
+   vista de cliente particular no hay esa columna y va en «Tracking Envío»):
    el botón para agregar la recepción conforme o, si ya está, el documento
    (se abre con un clic) y su basurero. No pinta nada en guías de courier. */
 export default function RecepcionConformeGuia({ guia, docs, soloLectura = false, onCambio, onAviso }) {

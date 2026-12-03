@@ -3247,6 +3247,15 @@ export default function Trazabilidad() {
                                     : ""}
                                 </div>
                                 <EstadoBsaleBadge estado={estadosBsale?.[guia.id]} style={{ marginTop: 2 }} />
+                                {/* (2026-12-03) Despacho interno: el documento «Recepción Conforme» que firma el cliente.
+                                    Va en esta columna, junto a su guía (corrección de Ariel: no en «Tracking Envío»). */}
+                                <RecepcionConformeGuia
+                                  guia={guia}
+                                  docs={getDocsForLic(lic.id)}
+                                  soloLectura={soloLectura}
+                                  onCambio={() => refrescarDocumentosLic(lic.id)}
+                                  onAviso={setToast}
+                                />
                               </div>
                             ) : (
                               <span style={{ color: "var(--text-muted)" }}>—</span>
@@ -3434,14 +3443,6 @@ export default function Trazabilidad() {
                         {!esSoloClienteParticular && firstOfGuia && (
                           <td rowSpan={guiaSpan} style={{ verticalAlign: "middle", borderLeft: "1px solid #e5e7eb" }}>
                             <TrackingEnvioContenido empresa={guia?.empresa_despacho} nSeguimiento={guia?.n_seguimiento} />
-                            {/* (2026-12-03) Despacho interno: el documento «Recepción Conforme» que firma el cliente. */}
-                            <RecepcionConformeGuia
-                              guia={guia}
-                              docs={getDocsForLic(lic.id)}
-                              soloLectura={soloLectura}
-                              onCambio={() => refrescarDocumentosLic(lic.id)}
-                              onAviso={setToast}
-                            />
                           </td>
                         )}
                         {esSoloClienteParticular && isFirstRow && (() => {
@@ -3449,6 +3450,7 @@ export default function Trazabilidad() {
                           return (
                             <td rowSpan={cycles.length} style={{ verticalAlign: "middle", borderLeft: "1px solid #e5e7eb" }}>
                               <TrackingEnvioContenido empresa={info?.empresa_despacho} nSeguimiento={info?.n_seguimiento} />
+                              {/* Cliente particular: no hay columna de guía; la recepción conforme queda junto al despacho. */}
                               <RecepcionConformeGuia
                                 guia={info}
                                 docs={getDocsForLic(lic.id)}

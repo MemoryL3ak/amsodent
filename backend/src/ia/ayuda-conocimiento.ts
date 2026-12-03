@@ -720,8 +720,9 @@ y cruza las referencias de la guía contra el N° de la OC de la cotización. El
 referencian (incluidas las no registradas en el sistema) y muestra el monto
 despachado y CUÁNTO FALTA POR DESPACHAR = monto OC − despachado según Bsale.
 RECEPCIÓN CONFORME (desde el 03-12-2026): en las guías con transporte "Despacho
-interno" (reparto propio de Amsodent, correlativo AMSO) la columna "Tracking
-Envío" trae el botón "Recepción conforme". Sirve para subir el documento con
+interno" (reparto propio de Amsodent, correlativo AMSO) la columna "Guía
+Despacho" trae, bajo el N° de la guía, el botón "Recepción conforme" (en la
+vista de cliente particular va en "Tracking Envío"). Sirve para subir el documento con
 que el cliente firma que recibió el despacho: PDF o foto (hasta 15 MB), con la
 fecha de recepción y, opcional, quién recibió. Una vez cargada se ve en verde:
 un clic la abre y el basurero la elimina (para reemplazarla se elimina y se
