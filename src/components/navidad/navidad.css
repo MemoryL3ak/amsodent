@@ -1213,6 +1213,149 @@
   font-size: 12px;
 }
 
+/* ── Portal del cliente (2026-12-04) ─────────────────────────── */
+/* Cara al cliente: siempre la intensidad normal, nada encima de lo que está
+   leyendo. La guirnalda cuelga del borde de la barra (o del borde de arriba en
+   el ingreso) y se va con la página al bajar; la barra queda fija sobre ella. */
+.nvd-portal-techo {
+  position: relative;
+  height: 0;
+  z-index: 6;
+}
+/* Nieve sobre la barra, pero bajo el botón del carrito (60), su panel (70) y
+   las ventanas del portal. */
+.nvd-portal .nvd-nieve {
+  z-index: 55;
+}
+/* En el teléfono el contenido parte a 18 px de la barra: baja lo justo para
+   que la guirnalda no toque la primera tarjeta. */
+@media (max-width: 640px) {
+  .nvd-portal[data-nvd-luces="1"] [data-portal-main] {
+    padding-top: 30px !important;
+  }
+}
+
+/* Barra superior: cielo de invierno con cristales tenues en el espacio libre */
+.nvd-portal[data-nvd-detalles="1"] [data-portal-header] {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%2328aeb1' stroke-width='1.1' stroke-linecap='round' fill='none' opacity='.34'%3E%3Cpath d='M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M12 6 9.6 3.8M12 6l2.4-2.2M12 18l-2.4 2.2M12 18l2.4 2.2M6.8 9 3.7 9.9M6.8 9 6 5.9M17.2 15l3.1-.9M17.2 15l.8 3.1M6.8 15l-3.1-.9M6.8 15 6 18.1M17.2 9l3.1.9M17.2 9l.8-3.1'/%3E%3C/g%3E%3C/svg%3E") no-repeat left 36% top 9px / 28px 28px,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%2328aeb1' stroke-width='1.3' stroke-linecap='round' fill='none' opacity='.26'%3E%3Cpath d='M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M12 6 9.6 3.8M12 6l2.4-2.2M12 18l-2.4 2.2M12 18l2.4 2.2'/%3E%3C/g%3E%3C/svg%3E") no-repeat left 47% top 38px / 16px 16px,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%2328aeb1' stroke-width='1.3' stroke-linecap='round' fill='none' opacity='.26'%3E%3Cpath d='M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M12 6 9.6 3.8M12 6l2.4-2.2M12 18l-2.4 2.2M12 18l2.4 2.2'/%3E%3C/g%3E%3C/svg%3E") no-repeat left 58% top 7px / 20px 20px,
+    radial-gradient(circle at 42% 26%, rgba(255, 209, 102, .4) 0 2.2px, transparent 3.2px),
+    radial-gradient(circle at 53% 70%, rgba(224, 43, 53, .22) 0 2px, transparent 3px),
+    radial-gradient(circle at 63% 64%, rgba(255, 209, 102, .3) 0 1.8px, transparent 2.8px),
+    linear-gradient(180deg, rgba(227, 245, 248, .92) 0%, rgba(255, 255, 255, .86) 100%) !important;
+}
+@media (max-width: 900px) {
+  .nvd-portal[data-nvd-detalles="1"] [data-portal-header] {
+    background: linear-gradient(180deg, rgba(227, 245, 248, .92) 0%, rgba(255, 255, 255, .86) 100%) !important;
+  }
+}
+
+/* Gorro en el avatar de la tarjeta del cliente (64 px) */
+.nvd-gorro-avatar-portal {
+  left: -10px;
+  top: -18px;
+  width: 42px;
+  transform: rotate(-20deg);
+}
+
+/* Saludo de la barra: abre el panel de adornos */
+.nvd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 13px 0 7px;
+  border: 1px solid rgba(15, 118, 110, .2);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffffff 0%, #f0fdfa 100%);
+  color: #0f172a;
+  font: 500 12.5px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.nvd-chip:hover,
+.nvd-chip.es-abierto {
+  border-color: rgba(15, 118, 110, .42);
+  box-shadow: 0 4px 14px rgba(15, 118, 110, .14);
+}
+.nvd-chip .nvd-arbol {
+  flex: none;
+  width: 21px;
+  margin-top: -3px;
+}
+.nvd-chip-texto {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.nvd-chip-texto b {
+  font-weight: 600;
+  color: #0f766e;
+}
+.nvd-chip-texto span {
+  color: #64748b;
+}
+.nvd-chip-apagado {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+  color: #7fb3c6;
+}
+@media (max-width: 1100px) {
+  .nvd-chip-texto span { display: none; }
+}
+@media (max-width: 760px) {
+  .nvd-chip {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .nvd-chip-texto { display: none; }
+}
+
+/* Nieve posada sobre el borde del pie */
+.nvd-portal[data-nvd-detalles="1"] .nvd-pie-portal {
+  position: relative;
+}
+.nvd-portal[data-nvd-detalles="1"] .nvd-pie-portal::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -9px;
+  height: 12px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='12' viewBox='0 0 96 12'%3E%3Cpath d='M-2 8 C8 2 16 2 24 6 C32 10 40 3 50 4 C60 5 64 10 74 8 C84 6 88 3 98 8 V14 H-2Z' fill='%23ffffff' stroke='%23bcd8e6' stroke-width='1.1'/%3E%3C/svg%3E") repeat-x left top / 96px 12px;
+}
+
+/* Ingreso, clave y acuerdo: cerros y pinos al pie, detrás del contenido (se
+   monta sobre el espacio libre del final: no alarga la página). */
+.nvd-paisaje-portal {
+  position: relative;
+  z-index: -1;
+  height: 128px;
+  margin-top: -128px;
+  background: none;
+}
+.nvd-paisaje-portal .nvd-paisaje-cerros { height: 96px; }
+.nvd-paisaje-portal .nvd-cerro-lejos { fill: rgba(196, 222, 235, .62); }
+@media (max-width: 640px) {
+  .nvd-paisaje-portal { display: none; }
+}
+
+/* Saludo del ingreso, sobre fondo claro */
+.nvd-saludo.es-claro {
+  border-color: rgba(15, 118, 110, .18);
+  background: linear-gradient(135deg, #ffffff 0%, #f0fdfa 100%);
+  box-shadow: 0 6px 16px rgba(15, 118, 110, .08);
+  color: #0f172a;
+}
+.nvd-saludo.es-claro .nvd-saludo-texto b { color: #0f766e; }
+.nvd-saludo.es-claro .nvd-saludo-texto small { color: #64748b; }
+
 /* ── Adornos quietos / impresión ─────────────────────────────── */
 /* `data-nvd-quieto` lo pone useNavidad cuando el equipo pide «menos
    movimiento» y la persona no eligió animar igual. El trineo queda fuera: solo
@@ -1232,9 +1375,11 @@ html[data-nvd-quieto="1"] .nvd-on .sidebar-toggle {
   .nvd-luna,
   .nvd-vuelo,
   .nvd-panel,
-  .nvd-saludo {
+  .nvd-saludo,
+  .nvd-chip {
     display: none !important;
   }
+  .nvd-portal .nvd-pie-portal::before { display: none !important; }
   .nvd-on .page-title::after,
   .nvd-on .page-header .btn-primary::before { display: none !important; }
   .nvd-on .content { padding-top: 0 !important; }

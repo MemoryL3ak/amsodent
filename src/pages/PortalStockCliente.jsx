@@ -55,6 +55,8 @@ import {
 
 import DropdownSelect from "../components/ui/DropdownSelect";
 import PostventaPortal from "../components/postventa/PostventaPortal";
+import { ChipNavidad, GorroNavidad, GuirnaldaLuces, NieveNavidad, PaisajeNavidad, SaludoNavidad } from "../components/navidad/Navidad";
+import useNavidad, { atributosNavidad } from "../hooks/useNavidad";
 import { celdaFecha, celdaMonto, descargarExcel, descargarReportePDF } from "../lib/reporteStock";
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
 import { CUENTA_VACIA, calcularCuentas, dedupFacturas, estadoDeFactura, plazoDias } from "../lib/cuentasFacturas";
@@ -459,6 +461,10 @@ export default function PortalStockCliente() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || "");
   const [cliente, setCliente] = useState(() => safeJSON(localStorage.getItem(CLIENTE_KEY)));
   const [toast, setToast] = useState(null);
+  // (2026-12-04) Adornos navideños del 1 de diciembre al 6 de enero, siempre
+  // en la intensidad normal (sobria): nieve suave, guirnalda bajo la barra,
+  // gorros, el saludo con la cuenta de días y nieve posada en el pie.
+  const navidad = atributosNavidad(useNavidad(), { portal: true });
 
   // Pantallas:
   //   'login'         → cliente ingresa RUT + contraseña
@@ -533,22 +539,26 @@ export default function PortalStockCliente() {
   }
 
   return (
-    <div style={styles.root}>
+    <div style={styles.root} className={navidad.clase || undefined} {...navidad.datos}>
       <Estilos />
 
       <div style={styles.fondo} aria-hidden />
       <div style={styles.fondoPattern} aria-hidden />
 
       <div style={styles.shell}>
+        <NieveNavidad />
         {/* Header solo cuando el cliente ya está identificado */}
         {paso === "declaracion" && (
           <header style={styles.header} data-portal-header>
             <div style={styles.brand}>
-              <img
-                src="/logo-amsodent.png"
-                alt="Amsodent"
-                style={styles.brandLogo}
-              />
+              <span className="nvd-logo-caja">
+                <img
+                  src="/logo-amsodent.png"
+                  alt="Amsodent"
+                  style={styles.brandLogo}
+                />
+                <GorroNavidad className="nvd-gorro-logo" />
+              </span>
               <span style={styles.brandDivider} aria-hidden />
               <div style={styles.brandTextWrap}>
                 <div style={styles.brandEyebrow}>Portal del Cliente</div>
@@ -560,6 +570,7 @@ export default function PortalStockCliente() {
               // position: relative → la lista de la campana se alinea al
               // borde derecho de la barra y no se sale en pantallas chicas.
               <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10 }}>
+                <ChipNavidad />
                 <CampanaPortal />
                 <button onClick={cerrarSesion} style={styles.btnGhost} title="Cerrar sesión">
                   <LogOut size={14} /> Cerrar sesión
@@ -568,6 +579,11 @@ export default function PortalStockCliente() {
             )}
           </header>
         )}
+
+        {/* Guirnalda de pino: cuelga del borde de la barra y se va al bajar. */}
+        <div className="nvd-portal-techo">
+          <GuirnaldaLuces sobria />
+        </div>
 
         <main style={styles.main} data-portal-main>
           {paso === "login" && (
@@ -600,9 +616,10 @@ export default function PortalStockCliente() {
           )}
         </main>
 
+        {paso !== "declaracion" && <PaisajeNavidad variante="portal" />}
         {paso === "declaracion" && <FooterContacto />}
         {paso !== "declaracion" && (
-          <footer style={styles.footer}>
+          <footer style={styles.footer} className="nvd-pie-portal">
             <div style={styles.footerInner}>
               <div style={styles.footerBrand}>
                 <span>© {new Date().getFullYear()} Amsodent · Portal seguro</span>
@@ -824,16 +841,23 @@ function PantallaLogin({ onLogin, setToast }) {
       {/* Columna izquierda: pitch */}
       <section style={styles.loginPitch}>
         <div style={styles.brandMark} className="anim-chip">
-          <img
-            src="/logo-amsodent.png"
-            alt="Amsodent Medical"
-            style={styles.brandMarkLogo}
-          />
+          <span className="nvd-logo-caja">
+            <img
+              src="/logo-amsodent.png"
+              alt="Amsodent Medical"
+              style={styles.brandMarkLogo}
+            />
+            <GorroNavidad className="nvd-gorro-logo" />
+          </span>
           <span style={styles.brandMarkDivider} aria-hidden />
           <div style={styles.brandMarkInfo}>
             <span style={styles.brandMarkEyebrow}>Portal del Cliente</span>
             <span style={styles.brandMarkSub}>Gestión de Stock</span>
           </div>
+        </div>
+        {/* (2026-12-04) Saludo de fiestas con la cuenta de días (solo en temporada). */}
+        <div>
+          <SaludoNavidad sobria className="es-claro" />
         </div>
         <h1 style={styles.loginHero}>
           Su stock,{" "}
@@ -2168,8 +2192,11 @@ function PantallaDeclaracion({ cliente, setToast }) {
 
         <div style={styles.heroTop}>
           <div style={styles.heroLeft}>
-            <div style={styles.avatarRing}>
-              <div style={styles.avatar}>{iniciales}</div>
+            <div className="nvd-avatar-caja">
+              <div style={styles.avatarRing}>
+                <div style={styles.avatar}>{iniciales}</div>
+              </div>
+              <GorroNavidad className="nvd-gorro-avatar-portal" />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={styles.heroNombre}>{nombreClienteDisplay}</div>
@@ -10017,7 +10044,7 @@ function getIniciales(nombre) {
 function FooterContacto() {
   const anio = new Date().getFullYear();
   return (
-    <footer style={stylesFooter.wrap}>
+    <footer style={stylesFooter.wrap} className="nvd-pie-portal">
       <div style={stylesFooter.inner} data-portal-footer>
         <span style={stylesFooter.copy}>© {anio} Amsodent Medical</span>
 

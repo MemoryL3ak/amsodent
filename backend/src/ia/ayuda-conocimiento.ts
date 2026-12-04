@@ -1951,6 +1951,16 @@ girasol 🌻). Hoy ayuda en:
   · El ajuste es de cada persona y de cada navegador (no se guarda en el
     servidor): en otro computador parte con los valores iniciales (intensidad
     Normal, nieve suave, luces titilando).
+  · Portal del cliente (/portal-cliente, desde el 04-12-2026): también se
+    adorna en esas fechas, pero siempre en intensidad «Normal», porque es lo
+    que ve el cliente: nieve suave, guirnalda de pino bajo la barra de arriba
+    (se va al bajar la página; no tapa nada), gorro en el logo y en el círculo
+    con las iniciales del cliente, nieve posada en el pie y, en la barra, una
+    ficha «¡Felices fiestas! Faltan N días para Navidad» que abre el panel de
+    adornos sin «Intensidad» (Nieve, Luces, Gorros y detalles, Sacudir,
+    Apagar). En la pantalla de ingreso del portal: guirnalda arriba, el mismo
+    saludo bajo el logo y cerros con pinos al pie. Si el cliente los apaga,
+    queda un copo en la barra para volver a encenderlos.
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;

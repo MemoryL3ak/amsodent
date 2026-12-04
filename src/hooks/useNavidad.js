@@ -34,15 +34,18 @@ export default function useNavidad() {
   };
 }
 
-/** Clase y atributos para el contenedor de la pantalla (menú + contenido). */
-export function atributosNavidad(navidad) {
+/** Clase y atributos para el contenedor de la pantalla (menú + contenido).
+    `portal`: el portal del cliente lleva su propia clase (las reglas de
+    `.nvd-on` son del menú y las pantallas de la plataforma) y va siempre en la
+    intensidad normal. */
+export function atributosNavidad(navidad, { portal = false } = {}) {
   if (!navidad.activo) return { clase: "", datos: {} };
   return {
-    clase: "nvd-on",
+    clase: portal ? "nvd-portal" : "nvd-on",
     datos: {
       "data-nvd-detalles": navidad.conDetalles ? "1" : "0",
       "data-nvd-luces": navidad.conLuces ? "1" : "0",
-      "data-nvd-nivel": navidad.aTope ? "full" : "festivo",
+      "data-nvd-nivel": navidad.aTope && !portal ? "full" : "festivo",
     },
   };
 }

@@ -215,9 +215,12 @@ function useDestello(activo) {
   return destello;
 }
 
-/** Guirnalda grande: cuelga sobre el contenido (y sobre el login). */
-export function GuirnaldaLuces({ className = "" }) {
-  const { conLuces, prefs, aTope } = useNavidad();
+/** Guirnalda grande: cuelga sobre el contenido (y sobre el login).
+    `sobria`: siempre la de intensidad normal (portal del cliente). */
+export function GuirnaldaLuces({ className = "", sobria = false }) {
+  const navidad = useNavidad();
+  const { conLuces, prefs } = navidad;
+  const aTope = navidad.aTope && !sobria;
   const geo = aTope ? PINO_ARRIBA : PINO_COMPACTO;
   const cajaRef = useRef(null);
   const [tramos, setTramos] = useState(11);
@@ -496,6 +499,8 @@ function Paisaje({ piezas, className = "" }) {
 export function PaisajeNavidad({ variante = "plataforma" }) {
   const { conDetalles, aTope } = useNavidad();
   if (!conDetalles) return null;
+  // Portal del cliente (login, clave y acuerdo): cerros y pinos sobrios, de día.
+  if (variante === "portal") return <Paisaje piezas={PAISAJE_LOGIN_SOBRIO} className="nvd-paisaje-portal" />;
   // En la plataforma el paisaje es de la intensidad máxima: con la normal el
   // pie de cada pantalla queda como siempre.
   if (variante !== "login") return aTope ? <Paisaje piezas={PAISAJE_PLATAFORMA} /> : null;
@@ -540,12 +545,12 @@ export function TrineoNavidad({ dentro = false }) {
 
 /* ── Saludo (login) ────────────────────────────────────────────────────── */
 
-export function SaludoNavidad() {
+export function SaludoNavidad({ className = "", sobria = false }) {
   const { activo, temporada, aTope } = useNavidad();
   if (!activo) return null;
   const texto = temporada.numero ? "¡Felices fiestas!" : temporada.titulo;
   return (
-    <div className={`nvd-saludo ${aTope ? "" : "es-sobrio"}`}>
+    <div className={`nvd-saludo ${aTope && !sobria ? "" : "es-sobrio"} ${className}`} data-html2canvas-ignore="true">
       <ArbolNavidad />
       <span className="nvd-saludo-texto">
         <b>{texto}</b>
@@ -591,7 +596,9 @@ function Interruptor({ encendido, etiqueta, onChange }) {
   );
 }
 
-function PanelAdornos({ ancla, temporada, prefs, quieto, aTope, nombre, onCerrar }) {
+/* `simple` (portal del cliente): sin «Intensidad» ni trineo, siempre sobrio.
+   `debajo`: se abre bajo el botón que lo llama, alineado a su borde derecho. */
+function PanelAdornos({ ancla, temporada, prefs, quieto, aTope, nombre, onCerrar, simple = false, debajo = false }) {
   const panelRef = useRef(null);
   const [lugar, setLugar] = useState(null);
   const pideQuietud = prefiereMenosMovimiento();
@@ -603,8 +610,9 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, aTope, nombre, onCerrar
       const alto = panelRef.current?.offsetHeight || 300;
       const ancho = Math.min(292, window.innerWidth - 24);
       if (!r) return;
-      const cabeAlLado = r.right + 14 + ancho <= window.innerWidth - 8;
-      const left = cabeAlLado ? r.right + 14 : Math.max(12, Math.min(r.left, window.innerWidth - ancho - 12));
+      const cabeAlLado = !debajo && r.right + 14 + ancho <= window.innerWidth - 8;
+      const izquierda = debajo ? r.right - ancho : r.left;
+      const left = cabeAlLado ? r.right + 14 : Math.max(12, Math.min(izquierda, window.innerWidth - ancho - 12));
       const topDeseado = cabeAlLado ? r.top - 6 : r.bottom + 10;
       const top = Math.max(12, Math.min(topDeseado, window.innerHeight - alto - 12));
       setLugar({ left, top, width: ancho, alLado: cabeAlLado });
@@ -612,7 +620,7 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, aTope, nombre, onCerrar
     ubicar();
     window.addEventListener("resize", ubicar);
     return () => window.removeEventListener("resize", ubicar);
-  }, [ancla, pideQuietud]);
+  }, [ancla, pideQuietud, debajo]);
 
   useEffect(() => {
     const alTeclear = (e) => { if (e.key === "Escape") onCerrar(); };
@@ -662,10 +670,12 @@ function PanelAdornos({ ancla, temporada, prefs, quieto, aTope, nombre, onCerrar
           </div>
         )}
 
-        <div className="nvd-fila" title="Normal: deja libre el área de trabajo. Máxima: guirnalda grande con colgantes y trineo que pasa solo.">
-          <span className="nvd-fila-nombre"><Sparkles size={13} /> Intensidad</span>
-          <Segmentos etiqueta="Intensidad de los adornos" opciones={NIVELES} valor={prefs.nivel} onChange={(nivel) => guardarPrefsNavidad({ nivel })} />
-        </div>
+        {simple ? null : (
+          <div className="nvd-fila" title="Normal: deja libre el área de trabajo. Máxima: guirnalda grande con colgantes y trineo que pasa solo.">
+            <span className="nvd-fila-nombre"><Sparkles size={13} /> Intensidad</span>
+            <Segmentos etiqueta="Intensidad de los adornos" opciones={NIVELES} valor={prefs.nivel} onChange={(nivel) => guardarPrefsNavidad({ nivel })} />
+          </div>
+        )}
 
         <div className="nvd-fila">
           <span className="nvd-fila-nombre"><Snowflake size={13} /> Nieve</span>
@@ -803,6 +813,59 @@ export function TarjetaNavidad({ nombre, contraido = false }) {
       </div>
       {abierto && (
         <PanelAdornos ancla={tarjetaRef} temporada={temporada} prefs={prefs} quieto={quieto} aTope={aTope} nombre={nombre} onCerrar={() => setAbierto(false)} />
+      )}
+    </>
+  );
+}
+
+/* ── Saludo de la barra del portal del cliente (2026-12-04) ────────────────
+   Cara al cliente: una ficha sobria con el arbolito, el saludo y la cuenta de
+   días; el clic abre el panel de adornos (sin «Intensidad»: el portal siempre
+   va en la normal). Apagados, queda solo un copo para volver a encenderlos. */
+
+export function ChipNavidad() {
+  const { temporada, prefs, quieto } = useNavidad();
+  const chipRef = useRef(null);
+  const [abierto, setAbierto] = useState(false);
+  if (!temporada) return null;
+
+  if (!prefs.activo) {
+    return (
+      <button
+        type="button"
+        className="nvd-chip nvd-chip-apagado"
+        onClick={() => guardarPrefsNavidad({ activo: true })}
+        title="Encender los adornos navideños"
+        aria-label="Encender los adornos navideños"
+        data-html2canvas-ignore="true"
+      >
+        <Snowflake size={15} />
+      </button>
+    );
+  }
+
+  const titulo = temporada.numero ? "¡Felices fiestas!" : temporada.titulo;
+  const detalle = temporada.numero ? fraseDelDia(temporada) : temporada.detalle;
+  return (
+    <>
+      <button
+        ref={chipRef}
+        type="button"
+        className={`nvd-chip ${abierto ? "es-abierto" : ""}`}
+        onClick={() => setAbierto((v) => !v)}
+        title={`${titulo} ${detalle} · Adornos navideños`}
+        aria-label="Adornos navideños"
+        aria-expanded={abierto}
+        data-html2canvas-ignore="true"
+      >
+        <ArbolNavidad />
+        <span className="nvd-chip-texto">
+          <b>{titulo}</b>
+          <span>{detalle}</span>
+        </span>
+      </button>
+      {abierto && (
+        <PanelAdornos ancla={chipRef} temporada={temporada} prefs={prefs} quieto={quieto} aTope={false} simple debajo onCerrar={() => setAbierto(false)} />
       )}
     </>
   );
