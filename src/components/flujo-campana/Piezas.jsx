@@ -43,6 +43,14 @@ const ESTILOS = `
 .fc-pildora b { font-size: 13px; }
 .fc-pildora span { font-size: 11.5px; color: var(--text-soft); }
 .fc-pildora.activo { border-color: var(--fc-color); background: var(--fc-bg); box-shadow: inset 0 0 0 1px var(--fc-color); }
+.fc-wsp-panel { border: 1px solid #bbf7d0; background: linear-gradient(90deg, #f0fdf4, var(--surface) 60%); border-radius: var(--radius-lg); padding: 8px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.fc-wsp-panel.fc-wsp-off { flex-direction: row; gap: 8px; align-items: flex-start; border-color: var(--border); background: var(--surface); color: var(--text-soft); line-height: 1.5; }
+.fc-wsp-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.fc-wsp-titulo { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; color: #15803d; white-space: nowrap; }
+.fc-wsp-dato { display: inline-flex; align-items: center; gap: 5px; color: var(--text-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fc-punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.fc-wsp-espera { font-size: 11.5px; color: #b45309; overflow-wrap: anywhere; }
+.fc-respuesta { font-size: 12.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px 10px 2px 10px; padding: 7px 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 `;
 
 export function EstilosFlujo() {

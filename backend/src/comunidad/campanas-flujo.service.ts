@@ -15,6 +15,7 @@ import {
   contactosIniciales,
   embudo,
   esAccion,
+  sinCamposWhatsapp,
   sinTabla,
   validarCampana,
   vistaContacto,
@@ -32,7 +33,8 @@ import {
      · accion     → una gestión a mano sobre una o varias filas (respondió,
                     WhatsApp enviado, resultado de la llamada, pasar al
                     siguiente, reabrir, corregir el teléfono, nota).
-   No envía WhatsApp ni correos: solo registra lo que hace el equipo.
+   No envía WhatsApp ni correos: solo registra lo que hace el equipo (el envío
+   automático del WhatsApp está en campanas-whatsapp.service.ts).
    Tablas: campanas_flujo y campanas_flujo_contactos (migración
    20261203_campanas_flujo.sql); sin ella las lecturas responden `listo: false`
    con el aviso y las escrituras fallan con el mismo mensaje. */
@@ -87,6 +89,10 @@ export class CampanasFlujoService {
       creado_por: camp.creado_por || null,
       created_at: camp.created_at || null,
       updated_at: camp.updated_at || null,
+      // (2026-12-03) Envío automático del WhatsApp (sin la migración, false).
+      whatsapp_auto: camp.whatsapp_auto === true,
+      whatsapp_auto_at: camp.whatsapp_auto_at || null,
+      whatsapp_auto_por: camp.whatsapp_auto_por || null,
       envio: envio ? { id: Number(envio.id), asunto: String(envio.asunto || ''), total: Number(envio.total) || 0, creado_at: envio.creado_at || null } : null,
     };
   }
@@ -113,7 +119,7 @@ export class CampanasFlujoService {
   }
 
   /* Correos dados de baja de los mailings: a esas personas no se les sigue contactando. */
-  private async bajas(): Promise<Set<string>> {
+  async bajas(): Promise<Set<string>> {
     try {
       const r = await this.mailing.bajas();
       return new Set((r.bajas || []).map((b) => String(b.correo || '').trim().toLowerCase()));
@@ -123,10 +129,12 @@ export class CampanasFlujoService {
     }
   }
 
-  /* Guarda contactos completos (los que cambiaron), de a 500. */
+  /* Guarda contactos completos (los que cambiaron), de a 500. Sin las columnas
+     del envío automático de WhatsApp: esas las escribe solo
+     CampanasWhatsappService, y una gestión leída antes no debe pisar la cola. */
   private async guardar(contactos: ContactoFlujo[]) {
     for (let i = 0; i < contactos.length; i += LOTE) {
-      const { error } = await this.db.from(T_CONT).upsert(contactos.slice(i, i + LOTE) as any[], { onConflict: 'id' });
+      const { error } = await this.db.from(T_CONT).upsert(contactos.slice(i, i + LOTE).map((c) => sinCamposWhatsapp(c)) as any[], { onConflict: 'id' });
       if (error) throw this.fallo(error);
     }
   }
@@ -201,6 +209,31 @@ export class CampanasFlujoService {
         return { ...this.vistaCampana(camp, envios.get(Number(camp.envio_id)) || null), embudo: embudo(alDia) };
       }),
     };
+  }
+
+  /* ── Avance automático sin abrir la pantalla (2026-12-03) ─────────────────
+     Lo usa el barrido del envío automático de WhatsApp: con la campaña en
+     «envío automático», quien vence su plazo de Mailing pasa a WhatsApp sin
+     esperar a que alguien abra la campaña. Devuelve los contactos al día. */
+  async avanzarCampana(id: number): Promise<{ camp: any; reglas: ReglasCampana; contactos: ContactoFlujo[]; bajas: Set<string>; avanzados: number }> {
+    const camp = await this.cargar(id);
+    const reglas = this.reglas(camp);
+    const [filas, bajas] = await Promise.all([this.contactosDe([Number(camp.id)]), this.bajas()]);
+    const ahora = new Date();
+    const cambiados: ContactoFlujo[] = [];
+    const contactos = filas.map((f) => {
+      const c = this.contacto(f);
+      const cambio = avanzar(c, reglas, ahora, { deBaja: bajas.has(c.email) });
+      if (!cambio) return c;
+      const nuevo = conCambio(c, cambio);
+      cambiados.push(nuevo);
+      return nuevo;
+    });
+    if (cambiados.length) {
+      await this.guardar(cambiados);
+      this.logger.log(`Flujo de campaña ${camp.id}: ${cambiados.length} contacto(s) avanzaron solos (barrido del envío automático)`);
+    }
+    return { camp, reglas, contactos, bajas, avanzados: cambiados.length };
   }
 
   /* ── Detalle (aplica el avance automático) ────────────────────────────── */

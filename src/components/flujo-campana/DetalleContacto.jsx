@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NOMBRE_ACCION, fechaHora, personalizar, usuarioCorto } from "./comun";
+import { Aviso } from "./Piezas";
 
 /* ── Detalle de un contacto del flujo (2026-12-03) ───────────────────────────
    Lo que se despliega bajo su fila: el historial completo (lo que hizo el
@@ -43,6 +44,14 @@ export default function DetalleContacto({ contacto, campana, ocupado, bloqueado,
       </div>
 
       <div style={{ flex: "1 1 280px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+        {/* (2026-12-03) Lo que contestó por WhatsApp (envío automático) y por qué no salió, si falló. */}
+        {contacto.whatsapp_respuesta ? (
+          <div>
+            <span style={etiqueta}>Respondió por WhatsApp · {fechaHora(contacto.whatsapp_respuesta_at)}</span>
+            <div className="fc-respuesta">{contacto.whatsapp_respuesta}</div>
+          </div>
+        ) : null}
+        {contacto.whatsapp_estado === "error" && contacto.whatsapp_error ? <Aviso tipo="error">{contacto.whatsapp_error}</Aviso> : null}
         <div>
           <span style={etiqueta}>Agregar una nota</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

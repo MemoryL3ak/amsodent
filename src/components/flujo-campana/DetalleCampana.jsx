@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCheck, ChevronDown, ChevronRight, Loader2, Lock, LockOpen, MessageCircle, Pencil, Phone, RefreshCw, Reply, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCheck, ChevronDown, ChevronRight, Loader2, Lock, LockOpen, MessageCircle, Pencil, Phone, RefreshCw, Reply, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { api } from "../../lib/api";
 import ConfirmModal from "../ConfirmModal";
 import BotonLimpiarFiltros from "../BotonLimpiarFiltros";
@@ -9,7 +9,8 @@ import FormularioCampana from "./FormularioCampana";
 import VentanaLlamada from "./VentanaLlamada";
 import DetalleContacto from "./DetalleContacto";
 import { Aviso, ChipEstado, ChipPaso } from "./Piezas";
-import { ESTADOS_CONTACTO, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceCuanto, num, pasoDe, siguientePaso, sinTildes, usuarioCorto } from "./comun";
+import { PanelWhatsapp, VentanaWhatsapp } from "./PanelWhatsapp";
+import { ESTADOS_CONTACTO, ESTADO_WSP, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceCuanto, num, pasoDe, siguientePaso, sinTildes, usuarioCorto } from "./comun";
 
 /* ── Una campaña: embudo y bandeja de contactos (2026-12-03) ─────────────────
    Arriba, el embudo de los tres pasos (Mailing → WhatsApp → Llamada), que
@@ -19,6 +20,10 @@ import { ESTADOS_CONTACTO, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceC
                   WhatsApp al vencer los días de espera).
      · WhatsApp → «WhatsApp» abre el chat con el mensaje escrito y pregunta si
                   se envió; al marcarlo corre el plazo para pasar a Llamada.
+                  Con el número de campañas conectado (Green API), la
+                  plataforma lo envía sola: a los marcados («Enviar por
+                  WhatsApp») o a todos con el envío automático activo
+                  (PanelWhatsapp.jsx), y la respuesta marca «Respondió».
      · Llamada  → «Llamada» abre la ventana para registrar el resultado.
    Marcando filas, las mismas gestiones se aplican en lote. La fila se
    despliega para ver el historial, agregar una nota o corregir el teléfono.
@@ -45,6 +50,23 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
   const [wspAbierto, setWspAbierto] = useState(null); // contacto cuyo chat se acaba de abrir
   const [editando, setEditando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
+  // (2026-12-03) WhatsApp automático: estado del número y de la cola; ventana Simular → Enviar/Activar.
+  const [wsp, setWsp] = useState(null);
+  const [cargandoWsp, setCargandoWsp] = useState(false);
+  const [ventanaWsp, setVentanaWsp] = useState(null); // { ids: number[] | null }
+  const [pausando, setPausando] = useState(false);
+
+  const cargarWsp = useCallback(async () => {
+    setCargandoWsp(true);
+    try {
+      setWsp(await api.get("/comunidad/campanas-whatsapp/estado"));
+    } catch {
+      setWsp(null); // sin el estado, el panel no se muestra y el flujo sigue a mano
+    } finally {
+      setCargandoWsp(false);
+    }
+  }, []);
+  useEffect(() => { cargarWsp(); }, [cargarWsp]);
 
   const cargar = useCallback(async (forzar = false) => {
     setCargando(true);
@@ -141,6 +163,47 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
     }
   }
 
+  /* Tras encolar, activar o pausar: la campaña y el estado del número, de nuevo. */
+  function trasWhatsapp() {
+    setVentanaWsp(null);
+    setMarcadas(new Set());
+    cargar();
+    cargarWsp();
+    onCambio?.();
+  }
+
+  async function pausarAutomatico() {
+    setPausando(false);
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      const r = await api.post(`/comunidad/campanas/${id}/whatsapp/automatico`, { activo: false });
+      setToast?.({ type: "success", message: `Envío automático pausado${r?.quitados ? `: ${num(r.quitados)} contacto(s) salieron de la cola` : ""}. El WhatsApp de esta campaña vuelve a escribirse a mano.` });
+      trasWhatsapp();
+    } catch (e) {
+      setToast?.({ type: "error", message: e?.message || "No se pudo pausar el envío automático." });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function quitarDeCola(ids) {
+    if (!ids.length || ocupado) return;
+    setOcupado(true);
+    try {
+      const r = await api.post(`/comunidad/campanas/${id}/whatsapp/quitar-cola`, { ids });
+      const nuevos = new Map((r?.contactos || []).map((c) => [c.id, c]));
+      setDatos((prev) => (prev ? { ...prev, embudo: r?.embudo || prev.embudo, contactos: (prev.contactos || []).map((c) => (nuevos.has(c.id) ? { ...c, ...nuevos.get(c.id) } : c)) } : prev));
+      setToast?.({ type: "success", message: `${num(r?.quitados)} contacto(s) fuera de la cola: el envío automático ya no les escribirá.` });
+      if (ids.length > 1) setMarcadas(new Set());
+      cargarWsp();
+    } catch (e) {
+      setToast?.({ type: "error", message: e?.message || "No se pudo sacar de la cola." });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function cambiarEstadoCampana() {
     if (ocupado) return;
     setOcupado(true);
@@ -181,6 +244,8 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
   const ahora = Date.now();
   const enlace = { color: "var(--primary-dark, #1e9295)", textDecoration: "none" };
   const marcadasIds = [...marcadas];
+  const wspListo = !!wsp?.configurado && wsp?.listo !== false;
+  const marcadasEnCola = contactos.filter((c) => marcadas.has(c.id) && c.whatsapp_estado === "en_cola").map((c) => c.id);
 
   return (
     <div className="fc-detalle-campana">
@@ -204,6 +269,17 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
         onConfirm={() => { const c = wspAbierto; setWspAbierto(null); accion([c.id], "whatsapp_enviado"); }}
         onCancel={() => setWspAbierto(null)}
       />
+      <ConfirmModal
+        open={pausando}
+        title="Pausar el envío automático"
+        message="La plataforma deja de enviar sola el WhatsApp de esta campaña. Quienes esperaban en la cola salen de ella y quedan para escribirles a mano; lo ya enviado no cambia. Se puede volver a activar."
+        confirmText="Pausar"
+        onConfirm={pausarAutomatico}
+        onCancel={() => setPausando(false)}
+      />
+      {ventanaWsp && (
+        <VentanaWhatsapp campanaId={id} ids={ventanaWsp.ids} onCerrar={() => setVentanaWsp(null)} onHecho={trasWhatsapp} setToast={setToast} />
+      )}
       {llamada && (
         <VentanaLlamada
           contacto={llamada}
@@ -253,6 +329,16 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       {error && <div style={{ marginBottom: 10 }}><Aviso tipo="error">{error}</Aviso></div>}
       {cerrada && <div style={{ marginBottom: 10 }}><Aviso>La campaña está cerrada: los contactos no avanzan y no se pueden registrar gestiones. «Reabrir campaña» la reactiva.</Aviso></div>}
 
+      <PanelWhatsapp
+        campana={campana}
+        estado={wsp}
+        cargando={cargandoWsp}
+        ocupado={ocupado}
+        cerrada={cerrada}
+        onActivar={() => setVentanaWsp({ ids: null })}
+        onPausar={() => setPausando(true)}
+      />
+
       <EmbudoPasos
         embudo={datos.embudo}
         campana={campana}
@@ -283,6 +369,12 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       {marcadas.size > 0 && (
         <div className="fc-lote" style={{ display: "flex", gap: "8px 10px", flexWrap: "wrap", alignItems: "center", padding: "9px 14px", marginBottom: 12, border: "1px solid var(--primary)", background: "var(--primary-light)", borderRadius: 10, fontSize: 13 }}>
           <strong>{num(marcadas.size)} contacto{marcadas.size === 1 ? "" : "s"} marcado{marcadas.size === 1 ? "" : "s"}</strong>
+          {wspListo && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={ocupado || cerrada} onClick={() => setVentanaWsp({ ids: marcadasIds })} title="Simula y luego los pone en la cola: la plataforma les escribe desde el número de campañas (solo a los que están en el paso WhatsApp)" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Send size={13} /> Enviar por WhatsApp</button>
+          )}
+          {marcadasEnCola.length > 0 && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado} onClick={() => quitarDeCola(marcadasEnCola)} title="Los saca de la cola del envío automático: no se les escribirá solo" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><X size={13} /> Quitar de la cola ({num(marcadasEnCola.length)})</button>
+          )}
           <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado || cerrada} onClick={() => accion(marcadasIds, "whatsapp_enviado")} title="Marca que ya se les escribió (solo a los que están en el paso WhatsApp)" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><CheckCheck size={13} /> WhatsApp enviado</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado || cerrada} onClick={() => accion(marcadasIds, "respondio")} title="Respondieron o interactuaron: salen del flujo como respondidos" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Reply size={13} /> Respondieron</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado || cerrada} onClick={() => accion(marcadasIds, "siguiente")} title="Los pasa ya al paso siguiente, sin esperar los días" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><ArrowRight size={13} /> Pasar al siguiente</button>
@@ -363,6 +455,9 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                       <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
                         <ChipPaso paso={enCurso ? c.paso : c.respondio_en || c.paso} />
                         <ChipEstado contacto={c} />
+                        {c.whatsapp_estado && ESTADO_WSP[c.whatsapp_estado] && (enCurso || c.whatsapp_estado === "error") ? (
+                          <span className="fc-chip" style={{ background: ESTADO_WSP[c.whatsapp_estado].bg, color: ESTADO_WSP[c.whatsapp_estado].color }} title={c.whatsapp_estado === "error" && c.whatsapp_error ? c.whatsapp_error : ESTADO_WSP[c.whatsapp_estado].ayuda}>{ESTADO_WSP[c.whatsapp_estado].texto}</span>
+                        ) : null}
                         {enCurso ? <span style={{ color: "var(--text-muted)", fontSize: 11.5 }} title={`En este paso desde el ${fechaHora(c.paso_desde)}`}>{haceCuanto(c.paso_desde, ahora)}</span> : null}
                       </div>
                       {espera ? (
@@ -378,6 +473,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                           <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{fechaHora(ultima.fecha)}{ultima.usuario ? ` · ${usuarioCorto(ultima.usuario)}` : ""}</div>
                         </>
                       ) : "—"}
+                      {c.whatsapp_respuesta ? <div style={{ fontSize: 11.5, color: "#15803d", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }} title={`Respondió por WhatsApp el ${fechaHora(c.whatsapp_respuesta_at)}: ${c.whatsapp_respuesta}`}>«{c.whatsapp_respuesta}»</div> : null}
                       {c.nota ? <div style={{ fontSize: 11.5, color: "var(--text-soft)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }} title={c.nota}>«{c.nota}»</div> : null}
                     </td>
                     <td>
@@ -386,7 +482,11 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                           <button type="button" className="fc-btn" disabled={ocupado || cerrada} onClick={() => accion([c.id], "reabrir")} title="Devolverlo a «en curso» en su paso"><RotateCcw size={12} /> Reabrir</button>
                         ) : (
                           <>
-                            {c.paso === "whatsapp" && (
+                            {c.paso === "whatsapp" && c.whatsapp_estado === "en_cola" && !c.whatsapp_enviado_at ? (
+                              <button type="button" className="fc-btn" disabled={ocupado} onClick={() => quitarDeCola([c.id])} title="Sacarlo de la cola del envío automático (no se le escribirá solo)"><X size={12} /> Quitar de cola</button>
+                            ) : c.paso === "whatsapp" && c.whatsapp_estado === "enviando" ? (
+                              <span className="fc-btn" aria-disabled="true" style={{ cursor: "default", opacity: 0.7 }}><Loader2 size={12} className="spin" /> Enviando</span>
+                            ) : c.paso === "whatsapp" && (
                               c.enlace_whatsapp && !cerrada ? (
                                 <a className="fc-btn fc-wsp" href={c.enlace_whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => setWspAbierto(c)} title="Abre el chat de WhatsApp con el mensaje de la campaña ya escrito">
                                   <MessageCircle size={12} /> {c.whatsapp_enviado_at ? "Reescribir" : "WhatsApp"}
@@ -395,7 +495,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                                 <button type="button" className="fc-btn" disabled title={cerrada ? "La campaña está cerrada" : "Sin un teléfono utilizable: corrígelo en el detalle de la fila"}><MessageCircle size={12} /> WhatsApp</button>
                               )
                             )}
-                            {c.paso === "whatsapp" && !c.whatsapp_enviado_at && (
+                            {c.paso === "whatsapp" && !c.whatsapp_enviado_at && c.whatsapp_estado !== "en_cola" && c.whatsapp_estado !== "enviando" && (
                               <button type="button" className="fc-btn fc-icono" disabled={ocupado || cerrada} onClick={() => accion([c.id], "whatsapp_enviado")} title="WhatsApp enviado: ya le escribí" aria-label="WhatsApp enviado"><CheckCheck size={13} /></button>
                             )}
                             {c.paso === "llamada" && (

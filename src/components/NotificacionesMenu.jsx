@@ -19,6 +19,7 @@ import {
   Download,
   UserX,
   Banknote,
+  MessageCircle,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -379,6 +380,15 @@ function getNotifVisuales(notif) {
       color: "#0f766e",
       bg: "#ccfbf1",
       etiqueta: "Pago a proveedor",
+    };
+  }
+  // (2026-12-03) WhatsApp automático del flujo de campaña: alguien respondió, o el número se detuvo.
+  if (tipo === "campana_whatsapp_respuesta" || tipo === "campana_whatsapp_numero") {
+    return {
+      icono: MessageCircle,
+      color: "#15803d",
+      bg: "#dcfce7",
+      etiqueta: tipo === "campana_whatsapp_numero" ? "WhatsApp de campañas" : "Respuesta por WhatsApp",
     };
   }
   // (2026-11-26) Personas que abrieron un mailing enviado por el usuario.

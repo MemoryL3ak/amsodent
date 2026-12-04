@@ -1387,11 +1387,35 @@ campaña» en un mailing enviado): seguimiento persona por persona en tres
 pasos: Mailing → WhatsApp → Llamada. Parte de un mailing ya enviado. Quien no
 responde el correo en los días definidos pasa a WhatsApp; quien no interactúa
 por WhatsApp pasa a Llamada. En cada paso se marca «Respondió» (cierra a esa
-persona), «WhatsApp enviado» (el botón abre WhatsApp con el mensaje escrito:
-la plataforma NO envía WhatsApp ni llama sola) o el resultado de la llamada.
+persona), «WhatsApp enviado» (el botón abre WhatsApp con el mensaje escrito)
+o el resultado de la llamada. La plataforma nunca llama sola.
 El embudo muestra cuántos hay en cada paso. La baja del correo cierra el
 contacto; sin teléfono se cierra «sin teléfono» al vencer el plazo del correo.
 Requiere la migración 20261203_campanas_flujo.sql.
+WHATSAPP AUTOMÁTICO DEL FLUJO (desde el 3-12-2026): con un número de campañas
+APARTE conectado por Green API (no es el del Chat Grupal), la plataforma envía
+sola el WhatsApp del paso 2. En la campaña, el recuadro «WhatsApp automático»
+muestra si el número está conectado, cuántos salieron hoy, la cola y el
+horario. «Activar envío automático» simula primero (a quiénes, el mensaje de
+ejemplo, en cuántos días sale la cola) y luego activa: cada persona que llega
+al paso WhatsApp entra sola a la cola. Con filas marcadas, «Enviar por
+WhatsApp» (también con simulación). Ritmo para que WhatsApp no bloquee el
+número: de a uno, pausa al azar de 75 a 120 s, lunes a viernes de 10 a 18 h
+(hora de Chile), tope de 60 al día y máximo 3 días seguidos (ajustable con
+variables, con topes de 200 al día y 8 horas). Antes de escribir comprueba
+que el número tenga WhatsApp: si no, pasa a Llamada. Estados por fila: «En
+cola», «Enviando», «Enviado solo», «No salió» (con el motivo). Respuesta: la
+persona queda «Respondió» con su texto a la vista y quien creó la campaña
+recibe un aviso en la campana; si contesta BAJA no se le escribe más.
+«Pausar» detiene la campaña (la cola vuelve a quedar a mano); «Quitar de
+cola» saca a una persona. Si el número se desconecta o lo bloquean, llega un
+aviso. Configuración (la hace un administrador): instancia de Green API en
+plan Business (el gratis solo deja escribir a 3 chats), variables
+WHATSAPP_CAMPANAS_INSTANCE, WHATSAPP_CAMPANAS_TOKEN y
+WHATSAPP_CAMPANAS_WEBHOOK_SECRET en el servidor, y el webhook de la instancia
+apuntado a /api/comunidad/campanas-whatsapp/entrante/<secreto>. Requiere la
+migración 20261203_campanas_flujo_whatsapp.sql. Sin número conectado, el
+WhatsApp se escribe a mano como antes.
 
 ### Marcar Asistencia (/marcaje)
 Reloj de marcaje de entrada/salida con geolocalización puntual: pide el GPS al

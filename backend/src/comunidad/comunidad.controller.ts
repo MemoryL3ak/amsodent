@@ -18,6 +18,7 @@ import { ComunidadService } from './comunidad.service';
 import { ComunidadMailingService } from './comunidad-mailing.service';
 import { RastreoService } from './rastreo.service';
 import { CampanasFlujoService } from './campanas-flujo.service';
+import { CampanasWhatsappService } from './campanas-whatsapp.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { baseDesdePeticion } from './mailing-aperturas';
@@ -44,6 +45,7 @@ export class ComunidadController {
     private rastreo: RastreoService,
     private mailing: ComunidadMailingService,
     private campanas: CampanasFlujoService,
+    private whatsapp: CampanasWhatsappService,
   ) {}
 
   // PÚBLICO (sin AuthGuard) — lo usa el portal /comunidad (destino del QR)
@@ -188,8 +190,9 @@ export class ComunidadController {
   /* ── Flujo de campaña: Mailing → WhatsApp → Llamada (2026-12-03) ──
      Seguimiento por contacto sobre un mailing ya enviado. Leer una campaña
      aplica el avance automático (quien venció su plazo pasa al paso
-     siguiente); `avanzar` lo fuerza sin esperar a que alguien la abra. Nada de
-     esto envía WhatsApp ni correos: solo registra las gestiones del equipo. */
+     siguiente); `avanzar` lo fuerza sin esperar a que alguien la abra. Estas
+     rutas solo registran las gestiones del equipo; el envío automático del
+     WhatsApp va más abajo (campanas-whatsapp.service.ts). */
   @Get('campanas')
   @UseGuards(AuthGuard, Comunidad)
   campanasListar() {
@@ -231,6 +234,55 @@ export class ComunidadController {
   @UseGuards(AuthGuard, Comunidad)
   campanasEliminar(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
     return this.campanas.eliminar(id, correoDe(req));
+  }
+
+  /* ── WhatsApp automático del flujo (2026-12-03) ──
+     Número aparte conectado por Green API (WHATSAPP_CAMPANAS_*). Encolar o
+     activar el envío automático tiene su «Simular» al lado; el envío real lo
+     hace el proceso de fondo, de a uno y con pausas. */
+  @Get('campanas-whatsapp/estado')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasWhatsappEstado() {
+    return this.whatsapp.estado();
+  }
+
+  // { ids?: number[] } — con ids, los marcados; sin ids, lo que haría el envío automático.
+  @Post('campanas/:id/whatsapp/simular')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasWhatsappSimular(@Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.whatsapp.simular(id, body);
+  }
+
+  @Post('campanas/:id/whatsapp/encolar')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasWhatsappEncolar(@Req() req: any, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.whatsapp.encolar(id, body, correoDe(req));
+  }
+
+  @Post('campanas/:id/whatsapp/quitar-cola')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasWhatsappQuitar(@Req() req: any, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.whatsapp.quitarDeCola(id, body, correoDe(req));
+  }
+
+  // { activo: boolean }
+  @Post('campanas/:id/whatsapp/automatico')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasWhatsappAutomatico(@Req() req: any, @Param('id', ParseIntPipe) id: number, @Body() body: any) {
+    return this.whatsapp.automatico(id, body, correoDe(req));
+  }
+
+  // PÚBLICO — webhook de Green API de la instancia de campañas. La URL lleva
+  // WHATSAPP_CAMPANAS_WEBHOOK_SECRET. Responde 200 aunque algo falle de
+  // nuestro lado: un error haría que Green API reintente en bucle.
+  @Post('campanas-whatsapp/entrante/:secreto')
+  async campanasWhatsappEntrante(@Param('secreto') secreto: string, @Body() body: any) {
+    this.whatsapp.validarSecreto(secreto);
+    try {
+      return await this.whatsapp.entrante(body);
+    } catch (e: any) {
+      return { ok: false, motivo: String(e?.message || e).slice(0, 200) };
+    }
   }
 
   // PÚBLICO — el enlace «date de baja» de los correos. El correo viaja firmado:

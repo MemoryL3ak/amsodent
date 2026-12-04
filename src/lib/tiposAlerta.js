@@ -13,6 +13,8 @@ export const TIPOS_ALERTA = {
   oc_agradecimiento: "Correo de agradecimiento OC",
   oc_cargada: "Orden de compra cargada por otra persona",
   mailing_apertura: "Aperturas de un mailing",
+  campana_whatsapp_respuesta: "Respuesta al WhatsApp de una campaña",
+  campana_whatsapp_numero: "Número de WhatsApp de campañas detenido",
   postventa_solicitud: "Solicitud de postventa",
   postventa_asignada: "Solicitud de postventa asignada",
   postventa_avance: "Avance de una solicitud de postventa que levantaste",

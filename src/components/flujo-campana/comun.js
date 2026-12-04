@@ -33,6 +33,7 @@ export const NOMBRE_RESULTADO = {
   sin_telefono: "Sin teléfono",
   baja: "Se dio de baja",
   correo_fallido: "Correo no entregado",
+  baja_whatsapp: "Pidió no más WhatsApp",
 };
 
 /* Cómo se llama cada línea del historial de un contacto. */
@@ -48,9 +49,25 @@ export const NOMBRE_ACCION = {
   reabrir: "Reabierto",
   telefono: "Teléfono corregido",
   nota: "Nota",
+  // (2026-12-03) Envío automático del WhatsApp.
+  whatsapp_cola: "Cola de WhatsApp",
+  whatsapp_quitado: "Sacado de la cola",
+  whatsapp_auto: "WhatsApp automático",
+  whatsapp_error: "WhatsApp no salió",
+  whatsapp_sin_cuenta: "Sin WhatsApp",
+  whatsapp_leido: "Leyó el WhatsApp",
+  respuesta_whatsapp: "Respondió por WhatsApp",
 };
 
-export const MENSAJE_SUGERIDO = "Hola {nombre}, te escribimos de Amsodent. Hace unos días te enviamos un correo y queremos saber si pudiste verlo. ¿Te podemos ayudar con algo?";
+/* Estado del envío automático de una fila (2026-12-03). */
+export const ESTADO_WSP = {
+  en_cola: { texto: "En cola", color: "#b45309", bg: "#fef3c7", ayuda: "Espera su turno en el envío automático (de a uno, con pausas y solo en el horario de envío)" },
+  enviando: { texto: "Enviando", color: "#0369a1", bg: "#e0f2fe", ayuda: "Se está enviando ahora" },
+  enviado: { texto: "Enviado solo", color: "#15803d", bg: "#dcfce7", ayuda: "Lo envió la plataforma desde el número de campañas" },
+  error: { texto: "No salió", color: "#b91c1c", bg: "#fee2e2", ayuda: "El envío automático no pudo: escríbele a mano" },
+};
+
+export const MENSAJE_SUGERIDO = "Hola {nombre}, te escribimos de Amsodent. Hace unos días te enviamos un correo y queremos saber si pudiste verlo. ¿Te podemos ayudar con algo? Si no quieres recibir más mensajes, responde BAJA.";
 export const MENSAJE_MAX = 1000;
 export const DIAS_MAX = 60;
 
@@ -116,7 +133,12 @@ export function esperaDe(c, campana, ahora = Date.now()) {
   if (campana?.estado === "cerrada") return { texto: "Campaña cerrada: no avanza", pendiente: false };
   if (c.paso === "mailing") return { texto: c.avanza_at ? `Pasa a WhatsApp ${enCuanto(c.avanza_at, ahora)}` : "Esperando respuesta del correo", pendiente: false, fecha: c.avanza_at };
   if (c.paso === "whatsapp") {
-    if (!c.whatsapp_enviado_at) return { texto: "Falta escribirle: no avanza solo", pendiente: true };
+    if (!c.whatsapp_enviado_at) {
+      if (c.whatsapp_estado === "en_cola") return { texto: "En la cola del envío automático", pendiente: false };
+      if (c.whatsapp_estado === "enviando") return { texto: "Enviándose ahora…", pendiente: false };
+      if (c.whatsapp_estado === "error") return { texto: "No salió solo: escríbele a mano", pendiente: true };
+      return { texto: "Falta escribirle: no avanza solo", pendiente: true };
+    }
     return { texto: `Escrito ${haceCuanto(c.whatsapp_enviado_at, ahora)} · pasa a Llamada ${enCuanto(c.avanza_at, ahora)}`, pendiente: false, fecha: c.avanza_at };
   }
   return { texto: "Falta llamarle", pendiente: true };

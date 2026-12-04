@@ -64,8 +64,12 @@ export default function ComunidadRegistros() {
   const [vista, setVista] = useStickyState("comunidad.vista", "lista"); // 'lista' | 'rastreo' | 'mailing' | 'flujo'
   // (2026-11-26) El aviso de aperturas de la campana llega con ?vista=mailing&envio=<id>: abre esa pestaña.
   useEffect(() => {
-    const pedida = new URLSearchParams(window.location.search).get("vista");
+    const params = new URLSearchParams(window.location.search);
+    const pedida = params.get("vista");
     if (["lista", "rastreo", "mailing", "flujo"].includes(pedida)) setVista(pedida);
+    // (2026-12-03) El aviso de una respuesta por WhatsApp llega con ?vista=flujo&campana=<id>: abre esa campaña.
+    const campana = Number(params.get("campana"));
+    if (pedida === "flujo" && Number.isInteger(campana) && campana > 0) setPedidoFlujo({ campana_id: campana });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // (2026-12-03) Lo que el historial de Mailing le pide a la pestaña «Flujo de campaña»:

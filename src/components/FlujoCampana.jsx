@@ -207,7 +207,11 @@ export default function FlujoCampana({ setToast, pedido = null, onPedidoAtendido
                   </td>
                   <td>
                     <MiniEmbudo embudo={e} />
-                    {e.whatsapp_por_escribir > 0 && c.estado !== "cerrada" ? <div style={{ fontSize: 11, color: "#b45309", fontWeight: 600, marginTop: 2 }}>{num(e.whatsapp_por_escribir)} por escribir</div> : null}
+                    {e.whatsapp_por_escribir > 0 && c.estado !== "cerrada" ? (
+                      c.whatsapp_auto
+                        ? <div style={{ fontSize: 11, color: "#15803d", fontWeight: 600, marginTop: 2 }} title="La plataforma les escribe sola desde el número de campañas">{num(e.whatsapp_por_escribir)} por enviar (automático)</div>
+                        : <div style={{ fontSize: 11, color: "#b45309", fontWeight: 600, marginTop: 2 }}>{num(e.whatsapp_por_escribir)} por escribir</div>
+                    ) : null}
                   </td>
                   <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                     <b style={{ color: e.respondieron ? "#15803d" : undefined }}>{num(e.respondieron)}</b>{e.tasa_respuesta != null ? ` · ${e.tasa_respuesta} %` : ""}

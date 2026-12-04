@@ -19,8 +19,11 @@ import { nombreParaSaludo, personalizar } from './comunidad-mailing';
      · Llamada   → se le llama y se registra el resultado, que cierra el
                    contacto («interesado» cuenta como que respondió).
    En cualquier paso se puede marcar «Respondió / interactuó» o pasarlo a mano
-   al paso siguiente. La plataforma no envía WhatsApp ni llama: deja el enlace
-   listo y registra cada gestión en el historial del contacto.
+   al paso siguiente. La plataforma no llama: registra cada gestión en el
+   historial del contacto. El WhatsApp se escribe a mano (enlace wa.me con el
+   mensaje listo) o, desde el 2026-12-03, lo envía la plataforma con un número
+   aparte conectado por Green API (campanas-whatsapp.ts), que además reconoce
+   la respuesta.
 
    El avance no usa tareas programadas: `avanzar` es una función pura que el
    servicio aplica cada vez que se abre la campaña.
@@ -63,6 +66,8 @@ export const RESULTADOS: Record<string, string> = {
   sin_telefono: 'Sin teléfono',
   baja: 'Se dio de baja',
   correo_fallido: 'Correo no entregado',
+  // (2026-12-03) Contestó «BAJA» al WhatsApp automático.
+  baja_whatsapp: 'Pidió no recibir más WhatsApp',
 };
 export const nombreResultado = (r: any) => RESULTADOS[String(r || '')] || '';
 
@@ -108,6 +113,36 @@ export interface ContactoFlujo {
   nota: string | null;
   historial: EntradaHistorial[];
   updated_at?: string;
+  /* (2026-12-03) Envío automático del WhatsApp (migración
+     20261203_campanas_flujo_whatsapp.sql): los escribe solo
+     CampanasWhatsappService, nunca las gestiones a mano. */
+  whatsapp_estado?: 'en_cola' | 'enviando' | 'enviado' | 'error' | null;
+  whatsapp_cola_at?: string | null;
+  whatsapp_intentos?: number;
+  whatsapp_error?: string | null;
+  whatsapp_mensaje_id?: string | null;
+  whatsapp_destino?: string | null;
+  whatsapp_respuesta?: string | null;
+  whatsapp_respuesta_at?: string | null;
+}
+
+/** Columnas del envío automático: las gestiones a mano no las tocan (las guarda solo el servicio de WhatsApp). */
+export const CAMPOS_WHATSAPP_AUTO = [
+  'whatsapp_estado',
+  'whatsapp_cola_at',
+  'whatsapp_intentos',
+  'whatsapp_error',
+  'whatsapp_mensaje_id',
+  'whatsapp_destino',
+  'whatsapp_respuesta',
+  'whatsapp_respuesta_at',
+] as const;
+
+/** El contacto sin las columnas del envío automático (para guardar una gestión sin pisar la cola). */
+export function sinCamposWhatsapp<T extends Record<string, any>>(c: T): T {
+  const copia: Record<string, any> = { ...c };
+  for (const k of CAMPOS_WHATSAPP_AUTO) delete copia[k];
+  return copia as T;
 }
 
 /** Lo que cambia en un contacto y la línea que deja en su historial. */
@@ -520,5 +555,11 @@ export function vistaContacto(c: ContactoFlujo, campana: ReglasCampana) {
     nota: c.nota || null,
     historial: Array.isArray(c.historial) ? c.historial : [],
     updated_at: c.updated_at || null,
+    // (2026-12-03) Envío automático del WhatsApp.
+    whatsapp_estado: c.whatsapp_estado || null,
+    whatsapp_error: c.whatsapp_error || null,
+    whatsapp_destino: c.whatsapp_destino || null,
+    whatsapp_respuesta: c.whatsapp_respuesta || null,
+    whatsapp_respuesta_at: c.whatsapp_respuesta_at || null,
   };
 }
