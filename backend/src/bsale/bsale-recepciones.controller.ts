@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { BsaleRecepcionesService } from './bsale-recepciones.service';
@@ -34,6 +34,12 @@ export class BsaleRecepcionesController {
   @Post('simular')
   simular(@Body() body: any) {
     return this.recepciones.simular(body || {});
+  }
+
+  // (2026-12-03) Corregir lote, vencimiento o costo de una línea ya registrada.
+  @Put(':id/lineas/:lineaId')
+  corregirLinea(@Param('id', ParseIntPipe) id: number, @Param('lineaId', ParseIntPipe) lineaId: number, @Body() body: any, @Req() req: any) {
+    return this.recepciones.corregirLinea(id, lineaId, body || {}, String(req?.user?.email || '').trim().toLowerCase());
   }
 
   @Post()

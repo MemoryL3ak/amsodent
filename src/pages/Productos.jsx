@@ -29,6 +29,7 @@ import EnviarPendientesBsale from "../components/EnviarPendientesBsale";
 import { descargarFichaTecnica } from "../utils/generarFichaTecnica";
 import { fichaTecnicaCompleta, CAMPOS_FICHA_TECNICA } from "../utils/fichaTecnicaCompleta";
 import { calcularLista3 } from "../lib/listas";
+import { COLUMNAS_PLANTILLA, ESTADOS_PRODUCTO, leerPlanillaProductos } from "../lib/cargaProductos";
 import { precioCampanaMargen } from "../lib/campanasMargen";
 import { useStickyState } from "../lib/useStickyState";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
@@ -1235,31 +1236,21 @@ export default function Productos() {
    ─ Campos editables: sku, sku_marca, nombre, categoria, marca, formato,
      costo, lista1, lista2, estado, peso (kg), alto/largo/ancho (cm)
 ============================================================ */
-const COLUMNAS_PLANTILLA = ["sku", "sku_marca", "nombre", "categoria", "marca", "formato", "costo", "lista1", "lista2", "estado", "peso", "alto", "largo", "ancho"];
-// El SKU de Marca también se reconoce con el título que trae el Excel exportado
-// («SKU Marca») o escrito «SKU de Marca», para poder subir ese mismo archivo.
-const ALIAS_COLUMNAS = { "sku marca": "sku_marca", "sku de marca": "sku_marca", "sku de la marca": "sku_marca" };
-function claveColumna(titulo) {
-  const k = String(titulo).trim().toLowerCase().replace(/\s+/g, " ");
-  return ALIAS_COLUMNAS[k] || k;
-}
-// Numéricos con decimales (peso en kg, dimensiones en cm): "0,5" y "0.5" valen 0.5.
-const COLUMNAS_DECIMALES = ["peso", "alto", "largo", "ancho"];
-
-function parseDecimal(valor) {
-  let s = String(valor).replace(/[^\d.,-]/g, "");
-  if (s === "") return null;
-  // Con punto Y coma → punto = miles, coma = decimal ("1.234,5" → 1234.5).
-  if (s.includes(".") && s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
-  else s = s.replace(",", ".");
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-}
+/* (2026-12-02) La lectura y la revisión de la planilla viven en
+   src/lib/cargaProductos.js: títulos alternativos («Producto», «Lista 1»,
+   «Pesos»…), columnas que no se cargan, estados que no existen (columnas
+   corridas) y precios bajo el costo. */
+const NOMBRE_COLUMNA_CARGA = { sku: "SKU", sku_marca: "SKU de marca", nombre: "Nombre", categoria: "Categoría", marca: "Marca", formato: "Formato", costo: "Costo", lista1: "Lista 1", lista2: "Lista 2", estado: "Estado", peso: "Peso", alto: "Alto", largo: "Largo", ancho: "Ancho" };
+const REVISION_VACIA = { reconocidas: [], ignoradas: [], faltantes: [], estadosInvalidos: [], bajoCosto: [] };
 
 function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
   const [archivo, setArchivo] = useState(null);
   const [filas, setFilas] = useState([]);
   const [duplicados, setDuplicados] = useState([]);
+  // Lo que se le muestra a quien carga antes de importar.
+  const [revision, setRevision] = useState(REVISION_VACIA);
+  // Hay que marcarla para importar con listas de precio menores o iguales al costo.
+  const [aceptaBajoCosto, setAceptaBajoCosto] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [resumen, setResumen] = useState(null);
@@ -1269,6 +1260,8 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
     setArchivo(file);
     setResumen(null);
     setDuplicados([]);
+    setRevision(REVISION_VACIA);
+    setAceptaBajoCosto(false);
     setParsing(true);
     try {
       const XLSX = await import("xlsx");
@@ -1277,52 +1270,29 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
       const sheet = wb.Sheets[wb.SheetNames[0]];
       // defval: "" para que columnas vacías vengan como string vacío y se descarten luego.
       const raw = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });
-      const normalizadas = raw.map((row) => {
-        const out = {};
-        for (const [k, v] of Object.entries(row)) {
-          const key = claveColumna(k);
-          if (!COLUMNAS_PLANTILLA.includes(key)) continue;
-          let val = typeof v === "string" ? v.trim() : v;
-          if (val === "" || val == null) continue;
-          // Campos numéricos: quitar símbolos ($, espacios, NBSP, letras) y
-          // luego puntos de miles y comas decimales. Así "$23.482" → 23482.
-          if (["costo", "lista1", "lista2"].includes(key)) {
-            const limpioNum = String(val).replace(/[^\d.,-]/g, "");
-            if (limpioNum === "") continue;
-            const n = Number(limpioNum.replace(/\./g, "").replace(",", "."));
-            if (!Number.isFinite(n)) continue;
-            val = Math.round(n);
-          }
-          if (COLUMNAS_DECIMALES.includes(key)) {
-            const n = parseDecimal(val);
-            if (n == null || n < 0) continue;
-            val = n;
-          }
-          out[key] = val;
-        }
-        return out;
-      }).filter((r) => r.sku);
-      setFilas(normalizadas);
-
-      // Detectar SKUs repetidos dentro del archivo: la base no permite SKU
-      // duplicado, y un solo repetido hace fallar el lote completo en el insert.
-      // Avisamos ANTES de enviar para que se corrija sin cargas a medias.
-      const conteo = new Map();
-      for (const r of normalizadas) {
-        const key = String(r.sku).trim().toUpperCase();
-        if (!conteo.has(key)) conteo.set(key, { sku: String(r.sku).trim(), nombres: [] });
-        conteo.get(key).nombres.push(r.nombre || "(sin nombre)");
-      }
-      setDuplicados([...conteo.values()].filter((x) => x.nombres.length > 1));
+      // SKU repetidos, columnas que no se cargan, estados que no existen y
+      // precios bajo el costo se avisan ANTES de enviar, para no dejar cargas a medias.
+      const leida = leerPlanillaProductos(raw);
+      setFilas(leida.filas);
+      setDuplicados(leida.duplicados);
+      setRevision(leida);
     } catch (e) {
       console.error(e);
       onToast?.({ type: "error", message: "No se pudo leer el archivo. ¿Es un .xlsx, .xls o .csv válido?" });
       setFilas([]);
       setDuplicados([]);
+      setRevision(REVISION_VACIA);
     } finally {
       setParsing(false);
     }
   }
+
+  // Por qué no se puede importar todavía (null = se puede).
+  const bloqueoCarga = revision.estadosInvalidos.length > 0
+    ? "La columna Estado trae valores que no son un estado. Revisa el orden de las columnas antes de importar."
+    : revision.bajoCosto.length > 0 && !aceptaBajoCosto
+      ? "Hay precios menores o iguales al costo. Revísalos o confirma que son correctos."
+      : null;
 
   async function descargarPlantilla() {
     try {
@@ -1344,6 +1314,10 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
     if (filas.length === 0) return;
     if (duplicados.length > 0) {
       onToast?.({ type: "error", message: "Hay SKU duplicados en el archivo. Corrígelos antes de importar." });
+      return;
+    }
+    if (bloqueoCarga) {
+      onToast?.({ type: "error", message: bloqueoCarga });
       return;
     }
     setEnviando(true);
@@ -1473,6 +1447,58 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
           </div>
         )}
 
+        {/* (2026-12-02) Qué columnas del archivo se van a cargar y cuáles no. */}
+        {archivo && !parsing && !resumen && filas.length > 0 && (
+          <div className="carga-columnas" style={{ marginTop: 10, padding: "10px 12px", background: "var(--bg, #f8fafc)", border: "1px solid var(--border, #e2e8f0)", borderRadius: 8, fontSize: 12.5, lineHeight: 1.5 }}>
+            <div>
+              <strong>Se cargan {revision.reconocidas.length} columnas:</strong>{" "}
+              {revision.reconocidas.map((c) => NOMBRE_COLUMNA_CARGA[c.clave] || c.clave).join(", ")}
+            </div>
+            {revision.faltantes.length > 0 && (
+              <div style={{ color: "var(--text-muted, #64748b)" }}>
+                No vienen en el archivo (no se tocan): {revision.faltantes.map((c) => NOMBRE_COLUMNA_CARGA[c] || c).join(", ")}
+              </div>
+            )}
+            {revision.ignoradas.length > 0 && (
+              <div className="carga-ignoradas" style={{ marginTop: 6, color: "#92400e", fontWeight: 600, display: "flex", alignItems: "flex-start", gap: 6 }}>
+                <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  {revision.ignoradas.length === 1 ? "Esta columna del archivo NO se va a cargar" : "Estas columnas del archivo NO se van a cargar"} (no se reconoce el título): {revision.ignoradas.map((t) => `«${t}»`).join(", ")}.
+                  <span style={{ fontWeight: 400 }}> Usa los títulos de la plantilla.</span>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!parsing && !resumen && revision.estadosInvalidos.length > 0 && (
+          <div className="carga-estados" style={{ marginTop: 10, padding: "10px 12px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, fontSize: 13 }}>
+            <div style={{ color: "#b91c1c", fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
+              <AlertCircle size={15} /> La columna Estado trae {revision.estadosInvalidos.length === 1 ? "un valor que no es un estado" : `${revision.estadosInvalidos.length} valores que no son un estado`}
+            </div>
+            <p style={{ margin: "6px 0 0", color: "#7f1d1d" }}>
+              Por ejemplo {revision.estadosInvalidos.slice(0, 3).map((e) => `${e.sku}: «${e.valor}»`).join(" · ")}. Los estados son {ESTADOS_PRODUCTO.join(", ")}.
+              Lo más probable es que las columnas estén en otro orden que sus títulos (un precio quedó bajo «estado»): corrige el archivo y vuelve a subirlo.
+            </p>
+          </div>
+        )}
+
+        {!parsing && !resumen && revision.bajoCosto.length > 0 && (
+          <div className="carga-bajo-costo" style={{ marginTop: 10, padding: "10px 12px", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, fontSize: 13 }}>
+            <div style={{ color: "#92400e", fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
+              <AlertCircle size={15} /> {revision.bajoCosto.length} {revision.bajoCosto.length === 1 ? "producto con un precio menor o igual al costo" : "productos con un precio menor o igual al costo"}
+            </div>
+            <p style={{ margin: "6px 0 8px", color: "#78350f" }}>
+              {revision.bajoCosto.slice(0, 3).map((b) => `${b.sku}: costo ${Number(b.costo).toLocaleString("es-CL")}, Lista 1 ${b.lista1 == null ? "—" : Number(b.lista1).toLocaleString("es-CL")}, Lista 2 ${b.lista2 == null ? "—" : Number(b.lista2).toLocaleString("es-CL")}`).join(" · ")}
+              {revision.bajoCosto.length > 3 ? ` · y ${revision.bajoCosto.length - 3} más` : ""}. Suele pasar cuando una columna quedó corrida.
+            </p>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#78350f", cursor: "pointer" }}>
+              <input type="checkbox" checked={aceptaBajoCosto} onChange={(e) => setAceptaBajoCosto(e.target.checked)} disabled={enviando} />
+              Los revisé: esos precios son correctos
+            </label>
+          </div>
+        )}
+
         {resumen && (
           <div style={{ marginTop: 14, padding: "10px 12px", background: "#f1f5f9", borderRadius: 8, fontSize: 13 }}>
             <div>✅ Creados: <strong>{resumen.creados}</strong></div>
@@ -1500,8 +1526,8 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={importar}
-              disabled={filas.length === 0 || enviando || duplicados.length > 0}
-              title={duplicados.length > 0 ? "Corrige los SKU duplicados antes de importar" : undefined}
+              disabled={filas.length === 0 || enviando || duplicados.length > 0 || !!bloqueoCarga}
+              title={duplicados.length > 0 ? "Corrige los SKU duplicados antes de importar" : bloqueoCarga || undefined}
             >
               {enviando ? "Importando…" : `Importar ${filas.length || ""}`}
             </button>

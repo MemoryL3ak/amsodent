@@ -98,6 +98,11 @@ export const MODULOS: string[] = [
   // contabilidad; qué solicitudes ve cada uno lo decide postventa.service
   // (responsable o quien la registró; todas con 'cotizaciones_todas').
   'postventa',
+  // (2026-12-03) Pagos a proveedores (Abastecimiento): pedir un pago y seguirlo.
+  // Entran también quienes ya trabajan las compras ('gestion_compras',
+  // 'ordenes_compra': ver el guard del controlador). Cada persona ve lo que
+  // pidió; todo lo ven y lo mueven los gestores (Ruth, Damaris, administración).
+  'pagos_proveedores',
 ];
 
 // Módulos visibles para todos los roles autenticados (base comercial + comunicación).
@@ -128,13 +133,14 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
   // (2026-10-14) 'inventario' para ventas y jefaturas: ven el stock, sin las
   // tarjetas KPI (solo admin desde 2026-10-22) y sin mover stock.
   // (2026-11-26) 'postventa' para ventas, jefaturas y contabilidad.
+  // (2026-12-03) 'pagos_proveedores' para quien paga: jefatura especial (Ruth) y contabilidad.
   jefe_ventas: [...BASE, 'trazabilidad', 'metas', 'panel_indicadores', 'resumen_comercial', 'cotizaciones_vendedor', 'monitoreo_alertas', 'inventario', 'postventa'],
-  jefe_ventas_especial: [...BASE, 'trazabilidad', 'seguimiento_pagos', 'cobranza', 'factoring', 'facturacion', 'venta_directa', 'metas', 'panel_indicadores', 'resumen_comercial', 'cotizaciones_vendedor', 'monitoreo_alertas', 'inventario', 'postventa'],
+  jefe_ventas_especial: [...BASE, 'trazabilidad', 'seguimiento_pagos', 'cobranza', 'factoring', 'facturacion', 'venta_directa', 'metas', 'panel_indicadores', 'resumen_comercial', 'cotizaciones_vendedor', 'monitoreo_alertas', 'inventario', 'postventa', 'pagos_proveedores'],
   // (2026-10-23) Venta directa para todos los vendedores (pedido de Ariel): el
   // módulo y la emisión (puedeEmitir usa estos permisos efectivos).
   ventas: [...BASE, 'metas', 'inventario', 'venta_directa', 'postventa'],
   ventas_especial: [...BASE, 'metas', 'sorteo', 'monitoreo_stock', 'inventario', 'venta_directa', 'postventa'],
-  contabilidad: ['mi_correo', 'chat', 'seguimiento_pagos', 'cobranza', 'facturacion', 'venta_directa', 'metas', 'postventa'],
+  contabilidad: ['mi_correo', 'chat', 'seguimiento_pagos', 'cobranza', 'facturacion', 'venta_directa', 'metas', 'postventa', 'pagos_proveedores'],
 };
 
 // (2026-10-16) Pedido de Ariel: "todos pueden ver el inventario" (las tarjetas

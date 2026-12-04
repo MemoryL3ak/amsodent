@@ -10,6 +10,8 @@ export const CATEGORIAS_POSTVENTA = [
   { clave: "faltan_cantidades", nombre: "Faltan cantidades" },
   { clave: "sobran_cantidades", nombre: "Sobran cantidades" },
   { clave: "cambio_peticion_cliente", nombre: "Cambio a petición del cliente" },
+  // (2026-12-03) Categoría nueva pedida por Ariel.
+  { clave: "cambio_producto", nombre: "Cambio de producto" },
   { clave: "apelacion_multa", nombre: "Gestión de apelación de multa" },
   { clave: "otros", nombre: "Otros" },
 ];
@@ -37,12 +39,18 @@ export const NOMBRE_DOCUMENTO = {
   factura_boleta: "Factura o boleta",
   guia_despacho: "Guía de despacho",
   nota_credito: "Nota de crédito",
+  // (2026-12-03) La orden de compra del cliente también puede ser el documento afectado.
+  orden_compra: "Orden de compra",
 };
+
+/* Tipos de documento que se pueden señalar como afectados (factura_boleta se guarda como «factura»). */
+export const TIPOS_DOCUMENTO_AFECTABLE = ["factura", "factura_boleta", "guia_despacho", "orden_compra"];
+export const NOMBRE_AFECTADO = { factura: "Factura", guia_despacho: "Guía de despacho", orden_compra: "Orden de compra" };
 
 /* «Factura N° 123» / «Guía de despacho N° 45» para el documento afectado de una solicitud. */
 export function textoDocumentoAfectado(s) {
   if (!s?.documento_tipo && !s?.documento_numero) return "";
-  const nombre = s.documento_tipo === "guia_despacho" ? "Guía de despacho" : "Factura";
+  const nombre = NOMBRE_AFECTADO[s.documento_tipo] || "Factura";
   return `${nombre}${s.documento_numero ? ` N° ${s.documento_numero}` : ""}`;
 }
 

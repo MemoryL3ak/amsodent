@@ -270,6 +270,38 @@ export class LotesService {
     return res;
   }
 
+  /** (2026-12-03) Unidades recibidas y despachadas (salidas vigentes) de un lote. */
+  async usoDeLote(loteId: number): Promise<{ recibido: number; despachado: number }> {
+    const [entradas, salidas] = await Promise.all([
+      this.db.from('recepcion_stock_lineas').select('cantidad').eq('lote_id', loteId).range(0, 9999),
+      this.db.from('inventario_lote_salidas').select('cantidad').eq('lote_id', loteId).is('anulada_at', null).range(0, 9999),
+    ]);
+    if (entradas.error) throw new Error(entradas.error.message);
+    if (salidas.error) throw new Error(salidas.error.message);
+    const suma = (filas: any[]) => Math.round(filas.reduce((a, f) => a + (Number(f.cantidad) || 0), 0) * 100) / 100;
+    return { recibido: suma((entradas.data || []) as any[]), despachado: suma((salidas.data || []) as any[]) };
+  }
+
+  /**
+   * (2026-12-03) Al corregir el lote de una recepción, el lote anterior puede
+   * quedar sin ninguna línea (un código mal escrito): se borra para que no siga
+   * apareciendo. Solo si no tiene recepciones ni salidas (ni siquiera anuladas:
+   * son historia de guías). Si algo falla se deja como está.
+   */
+  async borrarSiSinUso(loteId: number): Promise<boolean> {
+    try {
+      const [entradas, salidas] = await Promise.all([
+        this.db.from('recepcion_stock_lineas').select('id').eq('lote_id', loteId).limit(1),
+        this.db.from('inventario_lote_salidas').select('id').eq('lote_id', loteId).limit(1),
+      ]);
+      if (entradas.error || salidas.error || (entradas.data || []).length || (salidas.data || []).length) return false;
+      const { error } = await this.db.from('inventario_lotes').delete().eq('id', loteId);
+      return !error;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Recepción aceptada por Bsale: crea los lotes que faltan y enlaza cada
    * línea con el suyo (desde ahí cuentan como recibidos). Devuelve los avisos.

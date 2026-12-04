@@ -3,11 +3,13 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle, Boxes, Building2, CalendarDays, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
-  ClipboardList, Download, ExternalLink, Eye, PackageCheck, PackageX, Paperclip, Plus, RefreshCw, Search, ShoppingCart, Trash2, Wallet, X,
+  ClipboardList, Download, ExternalLink, Eye, FileDown, MessageSquareWarning, PackageCheck, PackageX, Paperclip, Plus, RefreshCw, Search, ShoppingCart, Trash2, Wallet, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
 import { descargarCSV } from "../lib/reporteStock";
+import { armarPdfCotizaciones, armarPdfPorComprar, descargarPdfProductos } from "../lib/pdfProductosCompras";
+import NuevaSolicitudPostventa from "../components/postventa/NuevaSolicitudPostventa";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import MultiSelect from "../components/ui/MultiSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
@@ -50,7 +52,18 @@ import VistaRapidaCotizacion, { abrirArchivoDocumento } from "../components/Vist
      aviso (campana + ventana flotante). Los quiebres quedan en la pestaña
      «Quiebres de stock» y salen solos cuando el producto se despacha.
      (2026-11-09) El aviso va también por correo (uno por vendedor, con el
-     respaldo adjunto) y la campana / ventana flotante permiten bajarlo. */
+     respaldo adjunto) y la campana / ventana flotante permiten bajarlo.
+
+   2026-12-03 (Ariel):
+   · «Seleccionar una fila y permitir generar un documento pdf con el detalle
+     del producto con su cantidad (excluir precio)»: casilla en cada fila de
+     «Cotizaciones» y de «Por comprar» + botón «PDF de productos». El PDF no
+     lleva costo ni valores (lib/pdfProductosCompras.js). En el detalle de una
+     cotización hay además un botón directo para la suya.
+   · «Tener la opción de levantar un ticket a PostVenta»: botón «Ticket de
+     postventa» en el detalle de cada cotización; abre la ventana de Postventa
+     con el cliente y la cotización ya elegidos. Quien tiene Gestión de compras
+     puede crear el ticket y seguirlo en /postventa (el servidor lo permite). */
 
 const POR_PAGINA = 20;
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
@@ -384,6 +397,12 @@ export default function GestionCompras() {
   const [pagina, setPagina] = useState(1);
   const [modalQuiebre, setModalQuiebre] = useState(false);
   const [quiebreAQuitar, setQuiebreAQuitar] = useState(null);
+  // (2026-12-03) Filas marcadas para el PDF de productos: ids de cotización y claves de «Por comprar».
+  const [marcadas, setMarcadas] = useState({ cotizaciones: [], compras: [] });
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  // (2026-12-03) Ticket de postventa desde una cotización: { cotizacion, contexto }.
+  const [ticket, setTicket] = useState(null);
+  const [abriendoTicket, setAbriendoTicket] = useState(null);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -509,6 +528,52 @@ export default function GestionCompras() {
   const alternar = (id) => setAbiertas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const verFaltantes = (c) => { setPestana("compras"); setQ(`#${c.id}`); };
 
+  /* (2026-12-03) Marcar filas → PDF de productos y cantidades, sin precios. La
+     marca sobrevive a la paginación y a los filtros; el PDF sale en el orden
+     de la lista filtrada. */
+  const conMarcas = pestana === "cotizaciones" || pestana === "compras";
+  const claveFila = (x) => (pestana === "compras" ? x.clave || `${x.sku}|${x.producto}` : x.id);
+  const marcadasAca = conMarcas ? marcadas[pestana] : [];
+  const alternarMarca = (clave) => setMarcadas((prev) => ({ ...prev, [pestana]: prev[pestana].includes(clave) ? prev[pestana].filter((x) => x !== clave) : [...prev[pestana], clave] }));
+  const paginaMarcada = conMarcas && visibles.length > 0 && visibles.every((x) => marcadasAca.includes(claveFila(x)));
+  const alternarPagina = () => {
+    const claves = visibles.map(claveFila);
+    setMarcadas((prev) => ({ ...prev, [pestana]: paginaMarcada ? prev[pestana].filter((x) => !claves.includes(x)) : [...new Set([...prev[pestana], ...claves])] }));
+  };
+  async function generarPdf(filas) {
+    if (generandoPdf) return;
+    const elegidas = filas || (pestana === "compras" ? compras : cotizaciones).filter((x) => marcadasAca.includes(claveFila(x)));
+    if (!elegidas.length) {
+      setToast({ type: "warning", message: "Las filas marcadas no están en la lista con los filtros actuales: limpia los filtros o vuelve a marcarlas." });
+      return;
+    }
+    setGenerandoPdf(true);
+    try {
+      await descargarPdfProductos(pestana === "compras" ? armarPdfPorComprar(elegidas, datos?.hoy) : armarPdfCotizaciones(elegidas, datos?.hoy));
+    } catch (err) {
+      setToast({ type: "error", message: err?.message || "No se pudo generar el PDF." });
+    } finally {
+      setGenerandoPdf(false);
+    }
+  }
+
+  /* (2026-12-03) Ticket de postventa de una cotización: se pide el contexto de
+     Postventa (categorías, vendedores) y se abre su ventana con el cliente y la
+     cotización ya elegidos. */
+  async function abrirTicket(c) {
+    if (abriendoTicket) return;
+    setAbriendoTicket(c.id);
+    try {
+      const contexto = await api.get("/postventa/contexto");
+      if (contexto?.listo === false) setToast({ type: "warning", message: contexto.mensaje || "El módulo de Postventa todavía no está disponible." });
+      else setTicket({ cotizacion: c, contexto });
+    } catch (err) {
+      setToast({ type: "error", message: err?.message || "No se pudo abrir el ticket de postventa." });
+    } finally {
+      setAbriendoTicket(null);
+    }
+  }
+
   /* Proveedores de un producto: se guarda al marcar; si el servidor rechaza, vuelve a como estaba. */
   const ponerProveedores = (clave, ids) => setDatos((prev) => (prev ? { ...prev, compras: prev.compras.map((x) => (x.clave === clave ? { ...x, proveedores: ids } : x)) } : prev));
   async function cambiarProveedores(e, ids) {
@@ -599,6 +664,17 @@ export default function GestionCompras() {
     <div className="page gestion-compras">
       {toast && <Toast type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
       {vistaCot && <VistaRapidaCotizacion id={vistaCot} onCerrar={() => setVistaCot(null)} />}
+      {ticket && (
+        <NuevaSolicitudPostventa
+          contexto={ticket.contexto}
+          inicial={ticket.cotizacion.rut ? { cliente: { rut: ticket.cotizacion.rut, nombre: ticket.cotizacion.cliente }, licitacion_id: ticket.cotizacion.id } : null}
+          onCerrar={() => setTicket(null)}
+          onCreada={(s) => {
+            setTicket(null);
+            setToast({ type: "success", message: s ? `Ticket de postventa N° ${s.id} levantado para la cotización #${ticket.cotizacion.id}${s.vendedor_email ? `: responsable ${quien(s.vendedor_email)}` : ""}. Lo sigues en Postventa.` : "Ticket de postventa levantado." });
+          }}
+        />
+      )}
       <ConfirmModal
         open={quiebreAQuitar !== null}
         title="¿Quitar este quiebre de stock?"
@@ -765,6 +841,21 @@ export default function GestionCompras() {
           </>
         )}
         <div className="gc-filtros-extremo">
+          {conMarcas && lista.length > 0 && (
+            <>
+              <button
+                type="button" className="btn btn-secondary btn-sm btn-pdf-productos" onClick={() => generarPdf()} disabled={!marcadasAca.length || generandoPdf}
+                title={marcadasAca.length ? "Genera un PDF con los productos y sus cantidades de las filas marcadas, sin precios" : "Marca una o más filas con su casilla para generar el PDF de productos (sin precios)"}
+              >
+                <FileDown size={14} /> {generandoPdf ? "Generando…" : `PDF de productos${marcadasAca.length ? ` (${num(marcadasAca.length)})` : ""}`}
+              </button>
+              {marcadasAca.length > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMarcadas((prev) => ({ ...prev, [pestana]: [] }))} title="Quitar todas las marcas">
+                  <X size={13} /> Desmarcar
+                </button>
+              )}
+            </>
+          )}
           {(pestana === "cotizaciones" || pestana === "consolidado") && visibles.length > 0 && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={alternarTodas} title={todasAbiertas ? "Contraer el detalle de todas las filas de esta página" : "Desplegar el detalle de todas las filas de esta página"}>
               {todasAbiertas ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />} {todasAbiertas ? "Contraer todo" : "Expandir todo"}
@@ -831,7 +922,11 @@ export default function GestionCompras() {
             <table className="data-table tabla-compacta cabecera-flexible tabla-texto gc-tabla gc-tabla-compras">
               <thead>
                 <tr>
-                  <th>Producto</th>
+                  <th>
+                    <label className="gc-marca-cab" title={paginaMarcada ? "Desmarcar las filas de esta página" : "Marcar las filas de esta página para el PDF de productos"}>
+                      <input type="checkbox" className="gc-marca" checked={paginaMarcada} onChange={alternarPagina} aria-label="Marcar las filas de esta página" /> Producto
+                    </label>
+                  </th>
                   <th className="gc-num" title="Unidades que falta despachar sumando todas las cotizaciones">Por despachar</th>
                   <th className="gc-num" title="Stock actual del inventario">Stock</th>
                   <th className="gc-num" title="Unidades que el stock no alcanza a cubrir">Falta comprar</th>
@@ -845,8 +940,13 @@ export default function GestionCompras() {
                 {visibles.map((e) => (
                   <tr key={e.clave || `${e.sku}|${e.producto}`} className="gc-fila-compra">
                     <td className="gc-col-producto">
-                      <NombreProducto p={e} />
-                      <div className="gc-producto-meta"><span className="gc-sku">{e.sku || "Sin SKU"}</span><Etiquetas p={e} quiebre={!!e.quiebre_id} /></div>
+                      <div className="gc-con-marca">
+                        <input type="checkbox" className="gc-marca" checked={marcadasAca.includes(claveFila(e))} onChange={() => alternarMarca(claveFila(e))} aria-label={`Marcar ${e.producto} para el PDF de productos`} title="Marcar para el PDF de productos" />
+                        <div className="gc-con-marca-texto">
+                          <NombreProducto p={e} />
+                          <div className="gc-producto-meta"><span className="gc-sku">{e.sku || "Sin SKU"}</span><Etiquetas p={e} quiebre={!!e.quiebre_id} /></div>
+                        </div>
+                      </div>
                     </td>
                     <td className="gc-num">{num(e.por_despachar)}</td>
                     <td className="gc-num">{e.stock == null ? <span className="gc-sin-dato">—</span> : num(e.stock)}</td>
@@ -1015,7 +1115,11 @@ export default function GestionCompras() {
               <thead>
                 <tr>
                   <th className="gc-col-chevron" aria-label="Detalle" />
-                  <th>Cotización</th>
+                  <th>
+                    <label className="gc-marca-cab" title={paginaMarcada ? "Desmarcar las cotizaciones de esta página" : "Marcar las cotizaciones de esta página para el PDF de productos"}>
+                      <input type="checkbox" className="gc-marca" checked={paginaMarcada} onChange={alternarPagina} aria-label="Marcar las cotizaciones de esta página" /> Cotización
+                    </label>
+                  </th>
                   <th className="gc-col-oc" title="Orden de compra cargada en la cotización">OC</th>
                   <th className="gc-col-fecha">Adjudicada</th>
                   <th className="gc-num" title="Productos y unidades por despachar que el stock cubre">Con stock</th>
@@ -1036,6 +1140,7 @@ export default function GestionCompras() {
                         <td className="gc-col-chevron"><span className="gc-chevron">{abierta ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span></td>
                         <td className="gc-col-cot">
                           <div className="gc-cot-linea">
+                            <input type="checkbox" className="gc-marca" checked={marcadasAca.includes(c.id)} onClick={(e) => e.stopPropagation()} onChange={() => alternarMarca(c.id)} aria-label={`Marcar la cotización #${c.id} para el PDF de productos`} title="Marcar para el PDF de productos (sin precios)" />
                             <Link to={`/detalle/${c.id}`} target="_blank" rel="noopener noreferrer" className="gc-cot-id" onClick={(e) => e.stopPropagation()} title="Abrir la cotización en una pestaña nueva">#{c.id}</Link>
                             <button type="button" className="gc-ojo" onClick={(e) => { e.stopPropagation(); setVistaCot(c.id); }} title="Ver la cotización (vista rápida)" aria-label={`Ver la cotización #${c.id}`}><Eye size={14} /></button>
                             {c.codigo && c.codigo !== String(c.id) && <span className="gc-cot-codigo">{c.codigo}</span>}
@@ -1116,6 +1221,15 @@ export default function GestionCompras() {
                                       </button>
                                     )}
                                   </>}
+                                  {/* (2026-12-03) PDF de los productos de esta cotización (sin precios) y ticket de postventa. */}
+                                  {c.productos.length > 0 && (
+                                    <button type="button" className="btn btn-secondary btn-sm btn-pdf-cotizacion" onClick={(e) => { e.stopPropagation(); generarPdf([c]); }} disabled={generandoPdf} title="PDF con los productos de esta cotización y sus cantidades, sin precios">
+                                      <FileDown size={13} /> PDF de productos
+                                    </button>
+                                  )}
+                                  <button type="button" className="btn btn-secondary btn-sm btn-ticket-postventa" onClick={(e) => { e.stopPropagation(); abrirTicket(c); }} disabled={abriendoTicket !== null} title="Levantar un ticket de postventa para esta cotización (reclamo del cliente, cambio de producto, faltantes…)">
+                                    <MessageSquareWarning size={13} /> {abriendoTicket === c.id ? "Abriendo…" : "Ticket de postventa"}
+                                  </button>
                                 </div>
                               </div>
                               <div className="gc-scroll">

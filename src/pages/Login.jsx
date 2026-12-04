@@ -12,6 +12,10 @@ import {
   olvidarIdaAGoogle,
   vieneDeGoogle,
 } from "../lib/ingresoEquipo";
+// (2026-12-03) Adornos navideños: se muestran solos del 1 de diciembre al 6 de enero.
+import {
+  GorroNavidad, GuirnaldaLuces, NieveNavidad, PaisajeNavidad, SaludoNavidad, TrineoNavidad,
+} from "../components/navidad/Navidad";
 
 /* ── Ingreso con Google (2026-11-12) ───────────────────────────────
    Google lleva a la MISMA cuenta que el correo y la contraseña (Supabase enlaza
@@ -261,25 +265,34 @@ export default function Login() {
 
   return (
     <div className="login-shell">
+      <GuirnaldaLuces className="nvd-guirnalda-login" />
 
       {/* ── LEFT: hero panel ──────────────────────────── */}
       <div className="login-hero">
         <div className="login-hero-noise" />
+        <PaisajeNavidad variante="login" />
+        <TrineoNavidad dentro />
+        <NieveNavidad tono="oscuro" dentro />
         <div className="login-hero-content">
 
           {/* Logo */}
           <div style={{ display: "flex", justifyContent: "center", marginBottom: "8px" }}>
-            <img
-              src="/logo-amsodent.png"
-              alt="Amsodent"
-              style={{ width: "auto", maxWidth: "240px", height: "auto" }}
-            />
+            <span className="nvd-logo-caja">
+              <img
+                src="/logo-amsodent.png"
+                alt="Amsodent"
+                style={{ width: "auto", maxWidth: "240px", height: "auto" }}
+              />
+              <GorroNavidad className="nvd-gorro-logo" />
+            </span>
           </div>
 
           {/* Graphic */}
           <div style={{ margin: "0 auto 16px", maxWidth: "300px" }}>
             <HeroGraphic />
           </div>
+
+          <SaludoNavidad />
 
           {/* Tagline */}
           <h1 style={{
@@ -336,11 +349,14 @@ export default function Login() {
 
           {/* Card header: logo centered + title */}
           <div className="lf-card-header">
-            <img
-              src="/logo-amsodent.png"
-              alt="Amsodent"
-              style={{ width: "160px", height: "auto", objectFit: "contain" }}
-            />
+            <span className="nvd-logo-caja">
+              <img
+                src="/logo-amsodent.png"
+                alt="Amsodent"
+                style={{ width: "160px", height: "auto", objectFit: "contain" }}
+              />
+              <GorroNavidad className="nvd-gorro-logo" />
+            </span>
             <div>
               <h2 className="login-form-title">Iniciar sesión</h2>
               <p className="login-form-sub">Ingresa tus credenciales para continuar</p>

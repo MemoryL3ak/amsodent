@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import useAuth from "../hooks/useAuth";
 import DateFilter from "../components/DateFilter";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
+import DropdownSelect from "../components/ui/DropdownSelect";
 import { FileText, Trophy, TrendingUp, CircleDollarSign, Truck } from "lucide-react";
 
 const ESTADOS_ORDEN = [
@@ -632,56 +633,47 @@ export default function Ventas({ embedded = false }) {
               </div>
               <div className="field">
                 <label className="field-label">Vendedor</label>
-                <select
-                  className="input"
+                <DropdownSelect
                   value={filtroVendedor}
-                  onChange={(e) => setFiltroVendedor(e.target.value)}
+                  onChange={setFiltroVendedor}
                   disabled={esVentas}
-                >
-                  <option value="">{esVentas ? "Mi resumen" : "Todos"}</option>
-                  {opcionesVendedores.map((op) => (
-                    <option key={op.value} value={op.value}>{op.label}</option>
-                  ))}
-                </select>
+                  style={{ width: "100%" }}
+                  options={[{ value: "", label: esVentas ? "Mi resumen" : "Todos" }, ...opcionesVendedores.map((op) => ({ value: op.value, label: op.label }))]}
+                />
               </div>
               <div className="field">
                 <label className="field-label">Tipo de Cliente</label>
-                <select
-                  className="input"
+                <DropdownSelect
                   value={filtroTipoCliente}
-                  onChange={(e) => setFiltroTipoCliente(e.target.value)}
-                >
-                  <option value="">Todos</option>
-                  <option value="Entidad Pública">Entidad Pública</option>
-                  <option value="Cliente Particular">Cliente Particular</option>
-                </select>
+                  onChange={setFiltroTipoCliente}
+                  style={{ width: "100%" }}
+                  options={[
+                    { value: "", label: "Todos" },
+                    { value: "Entidad Pública", label: "Entidad Pública" },
+                    { value: "Cliente Particular", label: "Cliente Particular" },
+                  ]}
+                />
               </div>
               <div className="field">
                 <label className="field-label">Tipo de Compra</label>
-                <select
-                  className="input"
+                <DropdownSelect
                   value={filtroTipoCompra}
-                  onChange={(e) => setFiltroTipoCompra(e.target.value)}
-                >
-                  <option value="">Todos</option>
-                  <option value="Compra ágil">Compra ágil</option>
-                  <option value="Compra directa">Compra directa</option>
-                  <option value="Licitación 0 a 8 meses">Licitación 0 a 8 meses</option>
-                  <option value="Licitación 9 a 24 meses">Licitación 9 a 24 meses</option>
-                  <option value="Cliente particular">Cliente particular</option>
-                </select>
+                  onChange={setFiltroTipoCompra}
+                  style={{ width: "100%" }}
+                  options={[
+                    { value: "", label: "Todos" },
+                    ...["Compra ágil", "Compra directa", "Licitación 0 a 8 meses", "Licitación 9 a 24 meses", "Cliente particular"].map((t) => ({ value: t, label: t })),
+                  ]}
+                />
               </div>
               <div className="field" style={{ gridColumn: "span 2", minWidth: 220 }}>
                 <label className="field-label">Vista adjudicado</label>
-                <select
-                  className="input"
+                <DropdownSelect
                   value={vistaAdjudicado}
-                  onChange={(e) => setVistaAdjudicado(e.target.value)}
-                >
-                  {VISTAS_ADJUDICADO.map((op) => (
-                    <option key={op.value} value={op.value}>{op.label}</option>
-                  ))}
-                </select>
+                  onChange={setVistaAdjudicado}
+                  style={{ width: "100%" }}
+                  options={VISTAS_ADJUDICADO.map((op) => ({ value: op.value, label: op.label }))}
+                />
               </div>
               <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={limpiarFiltros} />
             </div>

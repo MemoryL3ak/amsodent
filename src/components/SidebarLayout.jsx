@@ -9,7 +9,7 @@ import { marcarSalidaVoluntaria } from "../lib/bloqueoSesion";
 import PresenceTracker from "./PresenceTracker";
 import AvisoCredenciales from "./AvisoCredenciales";
 import Avatar from "./Avatar";
-import { permisosFallback } from "../constants/modulos";
+import { permisosFallback, MODULOS_PAGOS_PROVEEDORES } from "../constants/modulos";
 import {
   FilePlus,
   ClipboardList,
@@ -73,9 +73,15 @@ import RecordatoriosCierre from "./RecordatoriosCierre";
 import RecordatoriosSeguimiento from "./RecordatoriosSeguimiento";
 import GoogleAuthSync from "./GoogleAuthSync";
 import DamarIAWidget from "./DamarIAWidget";
+import Notas from "./notas/Notas";
 import useChatNoLeidos from "../hooks/useChatNoLeidos";
 import AvisoMensajeChat from "./AvisoMensajeChat";
 import AvisoOcCargada from "./AvisoOcCargada";
+// (2026-12-03) Adornos navideños: se muestran solos del 1 de diciembre al 6 de enero.
+import {
+  GorroNavidad, GuirnaldaLuces, NieveNavidad, PaisajeNavidad, RamaNavidad, TarjetaNavidad, TrineoNavidad,
+} from "./navidad/Navidad";
+import useNavidad, { atributosNavidad } from "../hooks/useNavidad";
 
 const ROLE_LABELS = {
   admin:                "Administrador",
@@ -109,6 +115,7 @@ export default function SidebarLayout() {
     }
   });
   const { requestNavigation } = useUnsavedChanges();
+  const navidad = atributosNavidad(useNavidad());
 
   function toggleSidebar() {
     setColapsada((v) => {
@@ -255,6 +262,8 @@ export default function SidebarLayout() {
   const abastecimientoNav = [
     puede("proveedores") && { to: "/proveedores", icon: Building2, label: "Proveedores" },
     puede("ordenes_compra") && { to: "/ordenes-compra", icon: FileText, label: "Órdenes de Compra" },
+    // (2026-12-03) Pagos a proveedores: solicitar un pago y seguirlo (lo gestionan Ruth y Damaris).
+    MODULOS_PAGOS_PROVEEDORES.some((m) => puede(m)) && { to: "/pagos-proveedores", icon: Banknote, label: "Pagos a proveedores" },
     // Inventario mueve stock y valorización a costo: solo administración.
     // (2026-10-14) Inventario por permiso (ventas lo ve sin KPIs ni acciones), no solo admin.
     puede("inventario") && { to: "/inventario", icon: Boxes, label: "Inventario" },
@@ -338,6 +347,13 @@ export default function SidebarLayout() {
     puede("monitoreo_asistencia") && { to: "/monitoreo-marcajes", icon: MapPin,   label: "Monitoreo de Asistencia" },
     esAdmin && { to: "/monitoreo-sistema", icon: Gauge, label: "Monitoreo del Sistema" },
   ].filter(Boolean);
+
+  // Nombre de cada pantalla según el menú: las notas adhesivas lo usan para
+  // rotular la pantalla a la que queda anclada una nota.
+  const pantallasMenu = [comercialNav, abastecimientoNav, logisticaNav, postVentaNav, portalClienteNav, metasNav, reportesNav, comunicacionNav, herramientasNav, adminNav]
+    .flat()
+    .flatMap((it) => [it, ...(it.children || [])])
+    .map((it) => ({ to: it.to, label: it.label }));
 
   // Ítem hoja del menú (o hijo anidado si `nested`).
   function NavLeaf({ item, nested }) {
@@ -472,7 +488,11 @@ export default function SidebarLayout() {
   }
 
   return (
-    <div className={`app-shell ${colapsada ? "is-collapsed" : ""}`}>
+    <div className={`app-shell ${colapsada ? "is-collapsed" : ""} ${navidad.clase}`} {...navidad.datos}>
+      {/* (2026-12-03) Nieve, guirnalda y trineo: decorativos, no reciben clics. */}
+      <NieveNavidad />
+      <GuirnaldaLuces />
+      <TrineoNavidad />
       <SessionTracker />
       <SesionBloqueada />
       <PresenceTracker />
@@ -484,6 +504,8 @@ export default function SidebarLayout() {
       {/* (2026-11-04) Otra persona cargó una OC en una cotización mía: ventana flotante. */}
       <AvisoOcCargada />
       {esAdmin && <DamarIAWidget />}
+      {/* (2026-11-27) Notas adhesivas personales: pestaña en el borde derecho (Alt + N). */}
+      {perfil && <Notas pantallas={pantallasMenu} />}
       <AvisoMensajeChat
         aviso={avisoChat}
         onAbrir={abrirChatGrupal}
@@ -504,13 +526,20 @@ export default function SidebarLayout() {
         {/* Brand */}
         <div className="brand">
           <div className="brand-logo-wrap">
-            <img
-              className="brand-logo"
-              src="/logo-amsodent.png"
-              alt="Amsodent"
-            />
+            <div className="brand-logo-caja">
+              <img
+                className="brand-logo"
+                src="/logo-amsodent.png"
+                alt="Amsodent"
+              />
+              <GorroNavidad className="nvd-gorro-logo" />
+            </div>
           </div>
+          <RamaNavidad />
         </div>
+
+        {/* (2026-12-03) Cuenta regresiva de Navidad y ajuste de los adornos. */}
+        <TarjetaNavidad nombre={perfil?.nombre} contraido={colapsada} />
 
         {/* Navigation — todos los grupos son colapsables con persistencia */}
         {/* Orden por flujo real del negocio: se VENDE (Comercial), se DESPACHA
@@ -610,7 +639,10 @@ export default function SidebarLayout() {
         {/* User section */}
         {perfil && (
           <div className="sidebar-user">
-            <Avatar src={perfil.avatarUrl} nombre={perfil.nombre} size={36} editable onUpload={subirMiFoto} title="Mi foto" />
+            <div className="nvd-avatar-caja">
+              <Avatar src={perfil.avatarUrl} nombre={perfil.nombre} size={36} editable onUpload={subirMiFoto} title="Mi foto" />
+              <GorroNavidad className="nvd-gorro-avatar" />
+            </div>
             <div className="user-info">
               <div className="user-name">{perfil.nombre}</div>
               <div className="user-role">{perfil.rolLabel}</div>
@@ -632,6 +664,8 @@ export default function SidebarLayout() {
             lo ve en cualquier pantalla, no solo si entra a Monitoreo. */}
         {esAdmin && <AvisoCredenciales />}
         <Outlet />
+        {/* (2026-12-03) Paisaje nevado al pie de cada pantalla. */}
+        <PaisajeNavidad />
       </main>
     </div>
   );

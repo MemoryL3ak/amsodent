@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Eye, Image as ImageIcon, Loader2, Mail, MailX, RefreshCw, Send, Users, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Eye, Image as ImageIcon, Loader2, Mail, MailX, RefreshCw, Send, Users, Workflow, X } from "lucide-react";
 import { api } from "../lib/api";
 import ConfirmModal from "./ConfirmModal";
 import DropdownSelect from "./ui/DropdownSelect";
@@ -32,7 +32,12 @@ import { CATEGORIAS_COMUNIDAD } from "../lib/comunidad";
      MailingPlantillas.jsx solo los dibuja). Simular y enviar siguen igual.
    · Aperturas: el seguimiento muestra quién abrió, cuándo, cuántas veces y
      el % por envío, y quien envió recibe un aviso en la campana (uno por
-     envío, que se va actualizando). La apertura es aproximada y así se dice. */
+     envío, que se va actualizando). La apertura es aproximada y así se dice.
+
+   (2026-12-03) Flujo de campaña: cada envío ya despachado tiene, bajo su
+   asunto, «Crear flujo de campaña» (o «Ver flujo» si ya lo tiene),
+   que lleva a la pestaña «Flujo de campaña» con ese envío: el seguimiento
+   Mailing → WhatsApp → Llamada (components/FlujoCampana.jsx). */
 
 const APERTURA_APROXIMADA = "La apertura es aproximada: no cuenta a quien tiene las imágenes bloqueadas, y Gmail o Apple Mail pueden cargarlas por su cuenta sin que la persona haya leído el correo.";
 
@@ -149,7 +154,8 @@ function DetalleEnvio({ id }) {
 }
 
 // `publico` (todos | categorias | filtro | marcadas) lo guarda la página: la lista puede abrir esta pestaña ya apuntada a «las filas marcadas».
-export default function MailingComunidad({ registros, filtrados, marcadas, hayFiltros, publico, setPublico, setToast }) {
+// `onFlujo({ envio_id, campana_id })` abre la pestaña «Flujo de campaña» con ese envío (sin ella, el botón no se muestra).
+export default function MailingComunidad({ registros, filtrados, marcadas, hayFiltros, publico, setPublico, setToast, onFlujo }) {
   const [categorias, setCategorias] = useState([]);
   const [asunto, setAsunto] = useState("");
   const [mensaje, setMensaje] = useState("Hola {nombre}:\n\n");
@@ -162,6 +168,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
   const [ocupado, setOcupado] = useState("");
   const [confirmar, setConfirmar] = useState(false);
   const [envios, setEnvios] = useState(null);
+  const [flujos, setFlujos] = useState({}); // envío → id de su flujo de campaña (los que ya tienen)
   // El aviso de aperturas de la campana trae ?envio=<id>: ese envío parte desplegado.
   const [parametros] = useSearchParams();
   const [abierto, setAbierto] = useState(() => Number(parametros.get("envio")) || null);
@@ -228,6 +235,17 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
     try { setBajas(await api.get("/comunidad/mailing/bajas")); } catch { setBajas({ listo: false, bajas: [] }); }
   }, []);
   useEffect(() => { cargarEnvios(); cargarBajas(); }, [cargarEnvios, cargarBajas]);
+
+  // Qué envíos ya tienen su flujo de campaña, para ofrecer «Ver» en vez de «Crear». Si no se puede leer, todos ofrecen «Crear».
+  const conFlujo = !!onFlujo;
+  useEffect(() => {
+    if (!conFlujo) return undefined;
+    let vivo = true;
+    api.get("/comunidad/campanas")
+      .then((r) => vivo && setFlujos(Object.fromEntries((r?.campanas || []).map((c) => [c.envio_id, c.id]))))
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [conFlujo]);
 
   // El catálogo de plantillas. Si no llega (servidor sin actualizar), queda solo el correo simple.
   useEffect(() => {
@@ -568,7 +586,23 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
                     <tr onClick={() => setAbierto(expandido ? null : e.id)} style={{ cursor: "pointer", background: expandido ? "#f8fafc" : undefined }} title={expandido ? "Ocultar los destinatarios" : "Ver los destinatarios"}>
                       <td style={{ textAlign: "center", color: "var(--text-muted)" }}>{expandido ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
                       <td>{fechaHora(e.creado_at)}<div style={{ fontSize: 11, color: "var(--text-muted)", overflowWrap: "anywhere" }}>{String(e.creado_por || "").split("@")[0]}</div></td>
-                      <td style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{e.asunto}{e.plantilla ? <div style={{ fontSize: 11, fontWeight: 400, color: "var(--text-muted)" }}>Plantilla: {e.plantilla}</div> : null}</td>
+                      <td style={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                        {e.asunto}{e.plantilla ? <div style={{ fontSize: 11, fontWeight: 400, color: "var(--text-muted)" }}>Plantilla: {e.plantilla}</div> : null}
+                        {/* (2026-12-03) Seguimiento Mailing → WhatsApp → Llamada de este envío. */}
+                        {onFlujo && e.estado !== "enviando" && (e.enviados > 0 || flujos[e.id]) ? (
+                          <div style={{ marginTop: 3 }}>
+                            <button
+                              type="button"
+                              className="btn-flujo-envio"
+                              onClick={(ev) => { ev.stopPropagation(); onFlujo({ envio_id: e.id, campana_id: flujos[e.id] || null }); }}
+                              title={flujos[e.id] ? "Abrir el seguimiento de este mailing (Mailing → WhatsApp → Llamada)" : "Armar el seguimiento de este mailing: quien no responde pasa a WhatsApp y luego a Llamada"}
+                              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 8px", borderRadius: 8, border: "1px solid var(--primary-mid, #b2e4e5)", background: flujos[e.id] ? "var(--primary-light)" : "var(--surface)", color: "var(--primary-dark, #1e9295)", fontFamily: "inherit", fontSize: 11.5, fontWeight: 700, cursor: "pointer", textAlign: "left", lineHeight: 1.35 }}
+                            >
+                              <Workflow size={12} style={{ flexShrink: 0 }} /> {flujos[e.id] ? "Ver flujo" : "Crear flujo de campaña"}
+                            </button>
+                          </div>
+                        ) : null}
+                      </td>
                       <td style={{ overflowWrap: "anywhere" }}>{e.publico || "—"}</td>
                       <td>
                         <div style={{ fontVariantNumeric: "tabular-nums" }}><b>{num(e.enviados)}</b> de {num(e.total)}</div>

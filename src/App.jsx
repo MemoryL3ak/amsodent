@@ -64,6 +64,8 @@ import Cobranza from "./pages/Cobranza";
 import Factoring from "./pages/Factoring";
 import Facturacion from "./pages/Facturacion";
 import Postventa from "./pages/Postventa";
+import PagosProveedores from "./pages/PagosProveedores";
+import { MODULOS_PAGOS_PROVEEDORES } from "./constants/modulos";
 import VentaDirecta from "./pages/VentaDirecta";
 import MonitoreoAlertas from "./pages/MonitoreoAlertas";
 import AlertasPendientes from "./pages/AlertasPendientes";
@@ -159,6 +161,8 @@ export default function App() {
           <Route path="ordenes-compra/nueva" element={<RequireModulo modulo="ordenes_compra"><CrearOrdenCompra /></RequireModulo>} />
           <Route path="ordenes-compra/:id" element={<RequireModulo modulo="ordenes_compra"><CrearOrdenCompra /></RequireModulo>} />
           <Route path="proveedores" element={<RequireModulo modulo="proveedores"><Proveedores /></RequireModulo>} />
+          {/* (2026-12-03) Abastecimiento → Pagos a proveedores: solicitar un pago y seguirlo. */}
+          <Route path="pagos-proveedores" element={<RequireModulo modulo={MODULOS_PAGOS_PROVEEDORES}><PagosProveedores /></RequireModulo>} />
           <Route path="listar" element={<ListarLicitaciones />} />
           <Route path="detalle/:id" element={<DetalleLicitacionRoute />} />
 
@@ -315,11 +319,12 @@ export default function App() {
               </RequireModulo>
             }
           />
-          {/* Post venta → Postventa (2026-11-26): reclamos de clientes y su gestión. */}
+          {/* Post venta → Postventa (2026-11-26): reclamos de clientes y su gestión.
+              (2026-12-03) También quien tiene Gestión de compras: levanta tickets desde ahí y los sigue acá. */}
           <Route
             path="postventa"
             element={
-              <RequireModulo modulo="postventa">
+              <RequireModulo modulo={["postventa", "gestion_compras"]}>
                 <Postventa />
               </RequireModulo>
             }

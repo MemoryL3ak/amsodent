@@ -41,6 +41,8 @@ import { BsaleModule } from './bsale/bsale.module';
 import { RepositorioModule } from './repositorio/repositorio.module';
 import { CajaModule } from './caja/caja.module';
 import { PostventaModule } from './postventa/postventa.module';
+import { NotasModule } from './notas/notas.module';
+import { PagosProveedoresModule } from './pagos-proveedores/pagos-proveedores.module';
 import { TiendaWebModule } from './tienda-web/tienda-web.module';
 
 @Module({
@@ -90,6 +92,8 @@ import { TiendaWebModule } from './tienda-web/tienda-web.module';
     RepositorioModule,
     CajaModule,
     PostventaModule,
+    NotasModule,
+    PagosProveedoresModule,
     TiendaWebModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -1,5 +1,5 @@
 /* ── Google Fonts must come first ───────────────────────────── */
-@import url("https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600;700&family=Caveat:wght@500;700&family=Permanent+Marker&family=Special+Elite&display=swap");
 @import "tailwindcss";
 
 /* ── Design tokens ───────────────────────────────────────────── */
@@ -2692,6 +2692,16 @@ img, video, canvas { height: auto; }
 .trazabilidad-table tbody tr:hover td:first-child::before {
   opacity: 1;
 }
+/* (2026-12-03) Recepción conforme de los despachos internos (columna «Guía
+   Despacho»). La celda es angosta en un notebook de 13": el texto parte
+   por palabras (heredaba el corte letra a letra de la tabla) y el ícono solo
+   aparece cuando cabe junto a «Recepción». */
+.recepcion-conforme { container-type: inline-size; }
+.recepcion-conforme button { overflow-wrap: normal; word-break: normal; hyphens: none; }
+.recepcion-conforme .rc-ico { display: none; }
+@container (min-width: 92px) {
+  .recepcion-conforme .rc-ico { display: inline-block; flex-shrink: 0; }
+}
 /* Bajo 900px la tabla deja de "caber a la fuerza" (table-fit partía cada celda
    en varias líneas y desalineaba los ciclos OC→Guía→Factura con rowSpan):
    recupera un ancho mínimo legible y se desplaza dentro de .table-scroll,
@@ -4101,6 +4111,12 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .gestion-compras .gc-detalle-titulo svg { color: var(--primary); }
 .gestion-compras .gc-detalle-titulo strong { color: var(--text); }
 .gestion-compras .gc-minis { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* (2026-12-03) Casillas para marcar filas (PDF de productos sin precios). */
+.gestion-compras .gc-marca { width: 15px; height: 15px; margin: 0; flex-shrink: 0; accent-color: var(--primary); cursor: pointer; }
+.gestion-compras .gc-marca-cab { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.gestion-compras .gc-con-marca { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+.gestion-compras .gc-con-marca > .gc-marca { margin-top: 2px; }
+.gestion-compras .gc-con-marca-texto { min-width: 0; flex: 1; }
 .gestion-compras .gc-mini {
   display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 9px; border-radius: 6px; font-size: 11.5px; white-space: nowrap;
   color: var(--gc-color, var(--text-soft)); background: var(--gc-fondo, var(--neutral-bg)); border: 1px solid var(--gc-borde, var(--border));

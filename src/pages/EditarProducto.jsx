@@ -14,6 +14,8 @@ import EquivalentesProducto from "../components/EquivalentesProducto";
 import { mensajeBsale, tipoAvisoBsale } from "../lib/bsaleProducto";
 import { avisarProductoActualizado } from "../lib/productosCanal";
 import CampoCodigoBarra, { limpiarCodigoBarra } from "../components/CampoCodigoBarra";
+import ContadorMinimoTexto from "../components/ContadorMinimoTexto";
+import { CAMPOS_TEXTO_MINIMO, mensajeTextosCortos, textosCortos } from "../utils/minimoTextoProducto";
 
 /* ============================================================
    BUSCADOR MEJORADO (igual que licitaciones)
@@ -192,6 +194,9 @@ export default function EditarProducto() {
 
   // ✅ guardamos el SKU original para evitar "borrados" accidentales
   const [skuOriginal, setSkuOriginal] = useState("");
+  // (2026-12-03) Textos del detalle como están guardados: el mínimo de 30
+  // caracteres se exige solo en los que se modifican (utils/minimoTextoProducto.js).
+  const [textosOriginales, setTextosOriginales] = useState({});
   /* (2026-11-17) Pedido de Ariel: «en el módulo de productos no se modifica el
      precio y costo; ahora se hace desde el nuevo módulo de actualización de
      precio». En un producto del catálogo el costo y las listas quedan de solo
@@ -434,6 +439,7 @@ export default function EditarProducto() {
         .trim();
 
       setSkuOriginal(skuDb);
+      setTextosOriginales(Object.fromEntries(CAMPOS_TEXTO_MINIMO.map((c) => [c.clave, data[c.clave] ?? ""])));
       setEstadoGuardado(estadoDb);
       setLista3Guardada(Number(data.lista3) || 0);
 
@@ -683,6 +689,14 @@ export default function EditarProducto() {
       return;
     }
 
+    // (2026-12-03) Mínimo de 30 caracteres en los textos del detalle que se
+    // modificaron en esta edición (pedido de Ariel). Los que no se tocaron no frenan.
+    const cortos = textosCortos(producto, textosOriginales);
+    if (cortos.length) {
+      setToast({ type: "error", message: mensajeTextosCortos(cortos) });
+      return;
+    }
+
     let skuFinal = skuOriginal;
 
     if (puedeEditarSKU) {
@@ -789,6 +803,7 @@ export default function EditarProducto() {
     setTimeout(cargarHistorialPrecios, 1500);
 
     setSkuOriginal(skuFinal ?? "");
+    setTextosOriginales(Object.fromEntries(CAMPOS_TEXTO_MINIMO.map((c) => [c.clave, producto[c.clave] ?? ""])));
     // Con el estado ya guardado se decide si los precios siguen editables en la ficha.
     setEstadoGuardado(String(estadoFinal || "").trim());
     setProducto((prev) => ({
@@ -1247,41 +1262,49 @@ try {
               <label className="label">Presentación</label>
               <input className="input" value={producto.presentacion}
                 onChange={(e) => setProducto((prev) => ({ ...prev, presentacion: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.presentacion} original={textosOriginales.presentacion} enEdicion />
             </div>
             <div>
               <label className="label">Descripción</label>
               <textarea rows={3} className="input" value={producto.descripcion}
                 onChange={(e) => setProducto((prev) => ({ ...prev, descripcion: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.descripcion} original={textosOriginales.descripcion} enEdicion />
             </div>
             <div>
               <label className="label">Composición</label>
               <textarea rows={3} className="input" value={producto.composicion}
                 onChange={(e) => setProducto((prev) => ({ ...prev, composicion: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.composicion} original={textosOriginales.composicion} enEdicion />
             </div>
             <div>
               <label className="label">Uso / Indicaciones</label>
               <textarea rows={3} className="input" value={producto.uso_indicaciones}
                 onChange={(e) => setProducto((prev) => ({ ...prev, uso_indicaciones: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.uso_indicaciones} original={textosOriginales.uso_indicaciones} enEdicion />
             </div>
             <div>
               <label className="label">Beneficios</label>
               <textarea rows={3} className="input" value={producto.beneficios}
                 onChange={(e) => setProducto((prev) => ({ ...prev, beneficios: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.beneficios} original={textosOriginales.beneficios} enEdicion />
             </div>
             <div>
               <label className="label">Modo de uso</label>
               <textarea rows={3} className="input" value={producto.modo_uso}
                 onChange={(e) => setProducto((prev) => ({ ...prev, modo_uso: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.modo_uso} original={textosOriginales.modo_uso} enEdicion />
             </div>
             <div>
               <label className="label">Almacenamiento</label>
               <textarea rows={2} className="input" value={producto.almacenamiento}
                 onChange={(e) => setProducto((prev) => ({ ...prev, almacenamiento: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.almacenamiento} original={textosOriginales.almacenamiento} enEdicion />
             </div>
             <div>
               <label className="label">Datos Clave</label>
               <textarea rows={3} className="input" value={producto.datos_clave}
                 onChange={(e) => setProducto((prev) => ({ ...prev, datos_clave: e.target.value }))} />
+              <ContadorMinimoTexto valor={producto.datos_clave} original={textosOriginales.datos_clave} enEdicion />
             </div>
           </div>
         </div>

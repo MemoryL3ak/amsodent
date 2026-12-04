@@ -303,6 +303,71 @@ function porVariante<T extends { variante_id?: number | null; cantidad: number }
   return out;
 }
 
+/* (2026-12-03) Líneas de la guía que una factura VIGENTE ya usó en Bsale.
+   Caso real, cotización 2657: la guía 719 (SOLV2004 × 10 y FP00307 × 10) se
+   facturó a mano en julio como factura 600, solo con SOLV2004 y referenciando
+   la orden de compra, no la guía. El sistema busca las facturas por su
+   referencia a la guía, no la vio, mandó las dos líneas enlazadas y Bsale
+   respondió «Invalid quantity». Aquí se descuenta lo ya facturado, línea por
+   línea (el detalle de la factura apunta al de la guía en `relatedDetailId`):
+   la línea usada por completo no va y la usada en parte va por lo que queda.
+   Lo que queda NO se puede enlazar (ver glosaTrasFacturaPrevia). */
+export type UsoLinea = { detalle_id: number; cantidad: number; factura_id: number; numero: string; fecha: string | null };
+export function descontarFacturado<T extends { detalle_id: number; cantidad: number; neto: number; neto_unitario?: number; neto_unitario_raw?: number }>(
+  lineas: T[],
+  usos: UsoLinea[],
+) {
+  const porLinea = new Map<number, UsoLinea[]>();
+  for (const u of usos || []) {
+    if (!(Number(u?.cantidad) > 0)) continue;
+    const lista = porLinea.get(Number(u.detalle_id)) || [];
+    lista.push(u);
+    porLinea.set(Number(u.detalle_id), lista);
+  }
+  const quedan: T[] = [];
+  const completas: Array<{ linea: T; usos: UsoLinea[] }> = [];
+  const parciales: Array<{ linea: T; usos: UsoLinea[]; cantidad_guia: number }> = [];
+  for (const l of lineas || []) {
+    const de = porLinea.get(Number(l.detalle_id));
+    if (!de) {
+      quedan.push(l);
+      continue;
+    }
+    const usado = de.reduce((a, u) => a + Number(u.cantidad), 0);
+    const resto = Math.round((Number(l.cantidad) - usado) * 1e6) / 1e6;
+    if (resto <= 0) {
+      completas.push({ linea: l, usos: de });
+      continue;
+    }
+    const cantidadGuia = Number(l.cantidad);
+    const precio = Number(l.neto_unitario_raw) || Number(l.neto_unitario) || 0;
+    const nueva = { ...l, cantidad: resto, neto: Math.round(resto * precio), cantidad_guia: cantidadGuia };
+    quedan.push(nueva);
+    parciales.push({ linea: nueva, usos: de, cantidad_guia: cantidadGuia });
+  }
+  return { quedan, completas, parciales };
+}
+
+/* (2026-12-03) Bsale da por consumida la guía ENTERA en cuanto una factura
+   enlaza alguna de sus líneas: con la 600 enlazando solo SOLV2004, la
+   factura con FP00307 (detailId 2443, que nadie había usado) también
+   respondió «Invalid quantity» (emisión #394, segundo intento). En el
+   historial de la cuenta (350 guías facturadas enlazando líneas) ninguna se
+   facturó en dos documentos. Lo que queda de una guía así va como glosa
+   (glosaDe, probada en la factura 922): sin producto, así que no vuelve a
+   tocar el stock que la guía ya sacó. Las copiadas tras una nota de crédito
+   siguen copiadas (su stock lo devolvió la nota). */
+export function glosaTrasFacturaPrevia<T extends { guia: string; enlazada?: boolean; glosa?: boolean }>(
+  lineas: T[],
+  facturasPorGuia: Map<string, string>,
+): T[] {
+  return (lineas || []).map((l) => {
+    const facturas = facturasPorGuia.get(String(l.guia));
+    if (!facturas || l.glosa || l.enlazada === false) return l;
+    return { ...l, glosa: true, enlazada: false, guia_ya_facturada: facturas };
+  });
+}
+
 /* Lo que se le manda a Bsale. Función pura: recibe el borrador ya validado y
    las tres decisiones del usuario (fecha, plazo, forma de pago). */
 export function armarSolicitud(
@@ -677,7 +742,39 @@ export class BsaleFacturacionService {
         if (!halladas.has(n)) halladas.set(n, { numero: String(f.number), fecha: epochAFecha(f.emissionDate) });
       }
     }
-    return { halladas, anuladas };
+    return { halladas, anuladas, anuladasPorNc };
+  }
+
+  /* (2026-12-03) Facturas del cliente que usaron líneas de la guía, lleven o
+     no la referencia a la guía (ver descontarFacturado). Se miran solo las del
+     mismo cliente desde la fecha de la guía: una factura hecha desde la guía
+     es siempre del cliente de la guía. Nunca lanza: sin dato se sigue como
+     antes y, si la línea estaba usada, Bsale la rechaza al emitir. */
+  private async usosDeLineas(clienteId: number, desdeEpoch: number, detallesGuia: Set<number>): Promise<UsoLinea[]> {
+    const out: UsoLinea[] = [];
+    if (!clienteId || !detallesGuia.size) return out;
+    try {
+      const hasta = Math.floor(Date.now() / 1000) + 86400;
+      const facturas = await this.todos(
+        '/documents.json',
+        `&codesii=${DTE_FACTURA}&clientid=${clienteId}&emissiondaterange=[${desdeEpoch},${hasta}]&expand=[details]`,
+      );
+      for (const f of facturas) {
+        if (Number(f?.state) === 1) continue; // anulada sin nota de crédito
+        let detalles: any[] = f?.details?.items || [];
+        // El expand trae hasta 25 líneas.
+        if (Number(f?.details?.count || 0) > detalles.length) detalles = await this.todos(`/documents/${f.id}/details.json`);
+        for (const d of detalles) {
+          const rel = Number(d?.relatedDetailId) || 0;
+          if (!rel || !detallesGuia.has(rel)) continue;
+          out.push({ detalle_id: rel, cantidad: Number(d?.quantity) || 0, factura_id: Number(f.id), numero: String(f.number), fecha: epochAFecha(f.emissionDate) });
+        }
+      }
+    } catch (e: any) {
+      this.logger.warn(`No se pudieron leer las facturas del cliente ${clienteId} en Bsale: ${String(e?.message || e).slice(0, 120)}`);
+      return [];
+    }
+    return out;
   }
 
   /* (2026-10-23) Qué líneas de la guía ya usó en Bsale una factura (anulada) y
@@ -1331,8 +1428,11 @@ export class BsaleFacturacionService {
 
     // ¿Alguna ya está facturada en Bsale?
     let recuperar: { emision_id: number; numero: string; doc: any } | null = null;
+    let descontado = false; // alguna línea de la guía ya estaba facturada: el total no es el de la guía
     if (guias.length && Number.isFinite(primeraEmision)) {
-      const { halladas: ya, anuladas } = await this.facturasQueReferencian(guias.map((g) => g.numero), primeraEmision);
+      const { halladas: ya, anuladas, anuladasPorNc } = await this.facturasQueReferencian(guias.map((g) => g.numero), primeraEmision);
+      // (2026-12-03) Facturas que usaron líneas de la guía aunque no la referencien.
+      const usos = cliente && clientes.size === 1 ? await this.usosDeLineas(Number(cliente.id), primeraEmision, new Set(lineas.map((l) => l.detalle_id))) : [];
       // Historial: facturas de esta guía que ya se anularon con nota de crédito (no bloquean).
       for (const g of guias) {
         const previas = anuladas.get(soloDigitos(g.numero)) || [];
@@ -1351,6 +1451,13 @@ export class BsaleFacturacionService {
          (2026-10-24) Stock: ver decidirDespacho. La NC repuso ese stock, así
          que despacharla lo deja cuadrado; sin despacho queda reservado. */
       const facturasAnuladas = [...new Map(guias.flatMap((g) => anuladas.get(soloDigitos(g.numero)) || []).map((f) => [f.id, f])).values()];
+      // Una anulada que usó las líneas sin referenciar la guía tampoco las libera.
+      for (const u of usos) {
+        const nc = anuladasPorNc.get(u.factura_id);
+        if (nc && !facturasAnuladas.some((f) => f.id === u.factura_id)) {
+          facturasAnuladas.push({ id: u.factura_id, numero: u.numero, fecha: u.fecha, notas: nc.notas, devoluciones: nc.devoluciones });
+        }
+      }
       if (facturasAnuladas.length && lineas.length) {
         const consumidas = await this.lineasConsumidas(new Set(lineas.map((l) => l.detalle_id)), facturasAnuladas);
         for (const l of lineas) {
@@ -1401,6 +1508,46 @@ export class BsaleFacturacionService {
         }
       }
 
+      /* (2026-12-03) Líneas que una factura vigente ya usó sin referenciar la
+         guía (guía 719 → factura 600): ver descontarFacturado. Las facturas
+         que SÍ referencian la guía siguen por el camino de siempre (bloquean
+         o se recuperan más abajo). */
+      const numerosYa = new Set([...ya.values()].map((x) => x.numero));
+      const usosVigentes = usos.filter((u) => !anuladasPorNc.has(u.factura_id) && !numerosYa.has(u.numero));
+      if (usosVigentes.length) {
+        const n = (x: number) => Number(x).toLocaleString('es-CL');
+        const { quedan, completas, parciales } = descontarFacturado(lineas, usosVigentes);
+        const deFacturas = (us: UsoLinea[]) => [...new Set(us.map((u) => `factura ${u.numero}${u.fecha ? ` del ${u.fecha}` : ''}`))].join(', ');
+        const facturasPorGuia = new Map<string, string>(); // guía → «600, …»: lo que queda va como glosa
+        for (const g of guias) {
+          const comp = completas.filter((c) => c.linea.guia === g.numero);
+          const parc = parciales.filter((p) => p.linea.guia === g.numero);
+          if (!comp.length && !parc.length) continue;
+          const resto = quedan.filter((l) => l.guia === g.numero);
+          const facturasGuia = deFacturas([...comp, ...parc].flatMap((x) => x.usos));
+          if (!resto.length) {
+            problemas.push({
+              codigo: 'ya_facturada_bsale',
+              mensaje: `La guía ${g.numero} ya está facturada en Bsale: todas sus líneas las usó la ${facturasGuia}, que no lleva la referencia a la guía. No queda nada por facturar de ella; asocia esa factura a la guía en el sistema en vez de emitir otra.`,
+            });
+            continue;
+          }
+          const partes = [
+            ...comp.map((c) => `${c.linea.sku || c.linea.producto} × ${n(c.linea.cantidad)} (${deFacturas(c.usos)})`),
+            ...parc.map((p) => `${p.linea.sku || p.linea.producto}: ${n(p.cantidad_guia - p.linea.cantidad)} de ${n(p.cantidad_guia)} (${deFacturas(p.usos)})`),
+          ];
+          const netoResto = resto.reduce((a, l) => a + (Number(l.neto) || 0), 0);
+          facturasPorGuia.set(g.numero, [...new Set([...comp, ...parc].flatMap((x) => x.usos).map((u) => u.numero))].join(', '));
+          const enGlosa = resto.some((l) => l.enlazada !== false && !l.glosa);
+          avisos.push({
+            codigo: 'lineas_ya_facturadas',
+            mensaje: `La guía ${g.numero} ya tiene una parte facturada en Bsale, en una factura que no lleva la referencia a la guía: ${partes.join('; ')}. Eso no se incluye. Esta factura sale solo por lo que queda de la guía: ${resto.map((l) => `${l.sku || l.producto} × ${n(l.cantidad)}`).join(', ')} ($${n(netoResto)} neto).${enGlosa ? ' Bsale da la guía por facturada desde que esa factura usó una de sus líneas, y no deja enlazar las demás («Invalid quantity»): van como glosa (texto con SKU y nombre, sin producto de Bsale). No mueven stock, porque la guía ya lo sacó, y la factura igual referencia la guía y la orden de compra.' : ''}`,
+          });
+        }
+        lineas.splice(0, lineas.length, ...glosaTrasFacturaPrevia(quedan, facturasPorGuia));
+        descontado = true;
+      }
+
       /* Si la respuesta de una emisión se perdió, la factura existe en Bsale
          pero no en el sistema. Se reconoce como propia por su `salesId` y, en
          vez de bloquear, se ofrece terminar de registrarla. */
@@ -1424,7 +1571,7 @@ export class BsaleFacturacionService {
     }
 
     const totales = totalesDe(lineas);
-    if (guias.length === 1 && guias[0].total > 0 && Math.abs(guias[0].total - totales.total) > 1) {
+    if (!descontado && guias.length === 1 && guias[0].total > 0 && Math.abs(guias[0].total - totales.total) > 1) {
       avisos.push({ codigo: 'total_distinto', mensaje: `El total calculado ($${totales.total.toLocaleString('es-CL')}) difiere del de la guía ($${guias[0].total.toLocaleString('es-CL')}).` });
     }
     if (lineas.length && !(totales.neto > 0)) problemas.push({ codigo: 'sin_monto', mensaje: 'La guía no tiene montos: no se puede facturar.' });
@@ -1791,11 +1938,13 @@ export class BsaleFacturacionService {
       const motivo = String(e?.message || e).slice(0, 400);
       /* "Invalid quantity": a una línea enlazada de la guía no le queda cantidad
          por facturar en Bsale. Las guías que no son de venta ya van como glosa
-         (TRASLADOS_NO_VENTA) y las líneas usadas por facturas anuladas, como
-         copia: si aún pasa, la usó una factura que el sistema no reconoce. */
+         (TRASLADOS_NO_VENTA), las líneas usadas por facturas anuladas, como
+         copia, y las usadas por facturas vigentes del cliente se descuentan
+         (descontarFacturado): si aún pasa, la usó un documento que el sistema
+         no reconoce (una boleta, una factura a otro cliente). */
       if (/invalid quantity/i.test(motivo)) {
         throw new BadRequestException(
-          `Bsale rechazó la factura (${motivo}): a alguna línea enlazada de la guía no le queda cantidad por facturar en Bsale. Pasa cuando otra factura ya la usó (anularla no la libera) o cuando la guía no es de venta. El sistema solo reconoce las facturas que referencian la guía: revisa en Bsale qué factura usó esas líneas y el tipo de traslado de la guía.`,
+          `Bsale rechazó la factura (${motivo}): a alguna línea enlazada de la guía no le queda cantidad por facturar en Bsale. Pasa cuando otro documento ya la usó (anularlo no la libera) o cuando la guía no es de venta. El sistema descuenta lo que ya facturaron las facturas de este cliente: revisa en Bsale qué otro documento usó esas líneas y el tipo de traslado de la guía.`,
         );
       }
       throw new BadRequestException(`Bsale rechazó la factura: ${motivo}`);

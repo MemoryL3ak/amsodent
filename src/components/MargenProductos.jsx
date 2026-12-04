@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import Select from "react-select";
-import { Percent, Search, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Percent, Search, Sparkles, Tags } from "lucide-react";
 import DropdownSelect from "./ui/DropdownSelect";
 import BotonLimpiarFiltros from "./BotonLimpiarFiltros";
+import ModalEditarPreciosMargen from "./ModalEditarPreciosMargen";
 import {
   campanaAlcanza,
   estadoCampanaMargen,
@@ -27,7 +28,26 @@ import {
      «Simular» muestra cómo quedaría el margen; «Crear campaña» abre la
      campaña ya armada (por marca/categoría si solo se filtró por eso, si no
      por los SKUs filtrados) para ponerle nombre y fechas y guardarla. El
-     margen se mide igual que en la cotización: (precio − costo) / precio. */
+     margen se mide igual que en la cotización: (precio − costo) / precio.
+
+   (2026-12-03) Dos pedidos de Ariel:
+   · «la columna "Margen" permita ordenar de mayor a menor»: los encabezados
+     «Margen» y «Margen hoy» (y «Producto») ordenan con un clic; el primero
+     deja el mayor margen arriba y el segundo lo invierte.
+   · «permitir seleccionar varias filas y se despliegue un botón de editar
+     precios»: casilla por fila (y la de la cabecera para la página); con algo
+     marcado aparece «Editar precios», que abre la ventana para cambiar la
+     lista 1 y la lista 2 (ModalEditarPreciosMargen). Solo para quien tiene
+     «Actualización de precios». Lo marcado se conserva al filtrar o paginar. */
+
+const MAX_MARCADOS = 200;
+const ORDENES = [
+  { value: "margen_asc", label: "Menor margen hoy primero" },
+  { value: "margen_desc", label: "Mayor margen hoy primero" },
+  { value: "lista_desc", label: "Mayor margen de lista primero" },
+  { value: "lista_asc", label: "Menor margen de lista primero" },
+  { value: "nombre", label: "Por nombre" },
+];
 
 const POR_PAGINA = 25;
 const pesos = (n) => (Number(n) > 0 ? `$${Math.round(Number(n)).toLocaleString("es-CL")}` : "—");
@@ -43,7 +63,26 @@ const estilosSelect = {
   multiValue: (b) => ({ ...b, borderRadius: 6 }),
 };
 
-export default function MargenProductos({ productos = [], campanas = [], esAdmin = false, onCrearCampana }) {
+/* Encabezado que ordena: el primer clic deja el mayor arriba, el segundo lo invierte. */
+function ThOrden({ children, orden, desc, asc, onOrden, alinear = "right", titulo }) {
+  const activo = orden === desc || orden === asc;
+  const Icono = orden === desc ? ArrowDown : orden === asc ? ArrowUp : ArrowUpDown;
+  return (
+    <th style={{ textAlign: alinear }} aria-sort={orden === desc ? "descending" : orden === asc ? "ascending" : "none"}>
+      <button
+        type="button"
+        className="th-orden"
+        onClick={() => onOrden(orden === desc ? asc : desc)}
+        title={titulo || (orden === desc ? "Ordenado de mayor a menor: clic para invertir" : "Ordenar de mayor a menor")}
+        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "none", border: "none", padding: 0, margin: 0, cursor: "pointer", font: "inherit", fontWeight: "inherit", letterSpacing: "inherit", textTransform: "inherit", color: activo ? "var(--primary-dark, #1e9295)" : "inherit" }}
+      >
+        {children} <Icono size={12} style={{ opacity: activo ? 1 : 0.55, flexShrink: 0 }} />
+      </button>
+    </th>
+  );
+}
+
+export default function MargenProductos({ productos = [], campanas = [], esAdmin = false, puedeEditarPrecios = false, onCrearCampana, onPreciosGuardados }) {
   const [q, setQ] = useState("");
   const [marcas, setMarcas] = useState([]);
   const [categorias, setCategorias] = useState([]);
@@ -96,10 +135,14 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
       if (margenMax !== "" && !(f.margenFinal != null && f.margenFinal <= Number(margenMax))) return false;
       return true;
     });
-    const valor = (f) => (f.margenFinal == null ? Infinity : f.margenFinal);
-    if (orden === "margen_asc") out.sort((a, b) => valor(a) - valor(b));
-    else if (orden === "margen_desc") out.sort((a, b) => (b.margenFinal ?? -Infinity) - (a.margenFinal ?? -Infinity));
-    else out.sort((a, b) => String(a.p.nombre || "").localeCompare(String(b.p.nombre || ""), "es"));
+    // Los que no tienen margen (sin costo o sin precio) van siempre al final.
+    const sube = (campo) => (a, b) => (a[campo] ?? Infinity) - (b[campo] ?? Infinity);
+    const baja = (campo) => (a, b) => (b[campo] ?? -Infinity) - (a[campo] ?? -Infinity);
+    if (orden === "margen_asc") out.sort(sube("margenFinal"));
+    else if (orden === "margen_desc") out.sort(baja("margenFinal"));
+    else if (orden === "lista_asc") out.sort(sube("margenLista"));
+    else if (orden === "lista_desc") out.sort(baja("margenLista"));
+    else out.sort((a, b) => String(a.p.nombre || "").localeCompare(String(b.p.nombre || ""), "es") * (orden === "nombre_desc" ? -1 : 1));
     return out;
   }, [filas, marcas, categorias, texto, enCampana, margenFiltro, margenMin, margenMax, orden]);
 
@@ -133,6 +176,22 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
   const visibles = filtradas.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
   const hayFiltros = q !== "" || marcas.length > 0 || categorias.length > 0 || enCampana !== "todos" || margenFiltro !== "todos" || margenMin !== "" || margenMax !== "";
   const limpiar = () => { setQ(""); setMarcas([]); setCategorias([]); setEnCampana("todos"); setMargenFiltro("todos"); setMargenMin(""); setMargenMax(""); };
+
+  // ── Filas marcadas para editar precios (2026-12-03) ──
+  const [marcados, setMarcados] = useState([]); // ids de producto, en el orden en que se marcaron
+  const [editandoPrecios, setEditandoPrecios] = useState(false);
+  const [avisoPrecios, setAvisoPrecios] = useState(null);
+  const marcadosSet = useMemo(() => new Set(marcados), [marcados]);
+  // Solo cuentan los que siguen en el catálogo cargado.
+  const productosMarcados = useMemo(() => {
+    const porId = new Map(productos.map((p) => [p.id, p]));
+    return marcados.map((id) => porId.get(id)).filter(Boolean);
+  }, [productos, marcados]);
+  const alternarMarca = (id) => setMarcados((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= MAX_MARCADOS ? prev : [...prev, id]));
+  const idsPagina = visibles.map((f) => f.p.id);
+  const paginaMarcada = idsPagina.length > 0 && idsPagina.every((id) => marcadosSet.has(id));
+  const alternarPagina = () => setMarcados((prev) => (paginaMarcada ? prev.filter((id) => !idsPagina.includes(id)) : [...prev, ...idsPagina.filter((id) => !prev.includes(id))].slice(0, MAX_MARCADOS)));
+  const columnas = puedeEditarPrecios ? 8 : 7;
 
   // ── Descuento masivo ──
   const d = descuento === "" ? NaN : Number(String(descuento).replace(",", "."));
@@ -296,25 +355,73 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
         </div>
       )}
 
+      {editandoPrecios && productosMarcados.length > 0 && (
+        <ModalEditarPreciosMargen
+          productos={productosMarcados}
+          onCerrar={() => setEditandoPrecios(false)}
+          onGuardado={(r) => {
+            setEditandoPrecios(false);
+            setMarcados([]);
+            setAvisoPrecios({
+              tono: r.fallo || r.errores.length ? "aviso" : "ok",
+              texto: `${r.guardados} producto${r.guardados === 1 ? "" : "s"} con precio nuevo${r.errores.length ? `; ${r.errores.length} con error (${r.errores.slice(0, 3).map((e) => `${e.sku || e.id}: ${e.mensaje}`).join(" · ")})` : ""}${r.fallo ? `. Luego falló: ${r.fallo}` : ""}. Se actualizaron en Bsale y quedaron en camino al Google Sheet.`,
+            });
+            onPreciosGuardados?.();
+          }}
+        />
+      )}
+
+      {puedeEditarPrecios && (marcados.length > 0 || avisoPrecios) && (
+        <div className="barra-marcados-margen" role="status" style={{ display: "flex", gap: "8px 12px", alignItems: "center", flexWrap: "wrap", border: `1px solid ${marcados.length ? "var(--primary)" : avisoPrecios?.tono === "ok" ? "#bbf7d0" : "#fde68a"}`, background: marcados.length ? "var(--surface)" : avisoPrecios?.tono === "ok" ? "#f0fdf4" : "#fffbeb", borderRadius: 10, padding: "8px 12px", fontSize: 12.5 }}>
+          {marcados.length > 0 ? (
+            <>
+              <span style={{ flex: "1 1 220px", minWidth: 0 }}>
+                <b>{productosMarcados.length} producto{productosMarcados.length === 1 ? "" : "s"} seleccionado{productosMarcados.length === 1 ? "" : "s"}</b>
+                <span style={{ color: "var(--text-muted)" }}> · la selección se mantiene al filtrar o cambiar de página{marcados.length >= MAX_MARCADOS ? ` · tope de ${MAX_MARCADOS} por vez` : ""}</span>
+              </span>
+              <button type="button" className="btn btn-primary btn-sm btn-editar-precios-marcados" onClick={() => { setAvisoPrecios(null); setEditandoPrecios(true); }} style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Cambiar el precio de lista 1 y de lista 2 de los productos seleccionados">
+                <Tags size={13} /> Editar precios
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMarcados([])}>Desmarcar</button>
+            </>
+          ) : (
+            <>
+              <span style={{ flex: "1 1 260px", minWidth: 0, color: avisoPrecios.tono === "ok" ? "#14532d" : "#78350f", overflowWrap: "anywhere" }}>{avisoPrecios.texto}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAvisoPrecios(null)}>Cerrar</button>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="surface">
         <div className="table-scroll">
           <table className="data-table tabla-compacta tabla-texto tabla-margen-productos" style={{ width: "100%", minWidth: 860 }}>
             <thead>
               <tr>
+                {puedeEditarPrecios && (
+                  <th style={{ width: 30 }}>
+                    <input type="checkbox" className="marca-margen-pagina" checked={paginaMarcada} onChange={alternarPagina} disabled={!idsPagina.length} title={paginaMarcada ? "Desmarcar los de esta página" : "Marcar los de esta página para editar sus precios"} aria-label="Marcar los productos de esta página" style={{ width: 15, height: 15, margin: 0, accentColor: "var(--primary)", cursor: "pointer", verticalAlign: "middle" }} />
+                  </th>
+                )}
                 <th>SKU</th>
-                <th>Producto</th>
+                <ThOrden orden={orden} desc="nombre" asc="nombre_desc" onOrden={setOrden} alinear="left" titulo={orden === "nombre" ? "Ordenado de la A a la Z: clic para invertir" : "Ordenar por nombre"}>Producto</ThOrden>
                 <th style={{ textAlign: "right" }}>Costo</th>
                 <th style={{ textAlign: "right" }}>Lista {lista}</th>
-                <th style={{ textAlign: "right" }}>Margen</th>
+                <ThOrden orden={orden} desc="lista_desc" asc="lista_asc" onOrden={setOrden}>Margen</ThOrden>
                 <th>Campaña vigente</th>
-                <th style={{ textAlign: "right" }}>Margen hoy</th>
+                <ThOrden orden={orden} desc="margen_desc" asc="margen_asc" onOrden={setOrden}>Margen hoy</ThOrden>
               </tr>
             </thead>
             <tbody>
               {visibles.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: "center", padding: 28, color: "var(--text-muted)" }}>{productos.length ? "Ningún producto calza con los filtros." : "Cargando el catálogo…"}</td></tr>
+                <tr><td colSpan={columnas} style={{ textAlign: "center", padding: 28, color: "var(--text-muted)" }}>{productos.length ? "Ningún producto calza con los filtros." : "Cargando el catálogo…"}</td></tr>
               ) : visibles.map((f) => (
-                <tr key={f.p.id}>
+                <tr key={f.p.id} style={{ background: marcadosSet.has(f.p.id) ? "var(--bg)" : undefined }}>
+                  {puedeEditarPrecios && (
+                    <td>
+                      <input type="checkbox" className="marca-margen-fila" checked={marcadosSet.has(f.p.id)} onChange={() => alternarMarca(f.p.id)} disabled={!marcadosSet.has(f.p.id) && marcados.length >= MAX_MARCADOS} aria-label={`Seleccionar ${f.p.sku || f.p.nombre}`} style={{ width: 15, height: 15, margin: 0, accentColor: "var(--primary)", cursor: "pointer", verticalAlign: "middle" }} />
+                    </td>
+                  )}
                   <td style={{ whiteSpace: "nowrap", fontFamily: "ui-monospace, monospace", fontSize: 12 }}>{f.p.sku || <span style={{ color: "var(--text-muted)" }}>sin SKU</span>}</td>
                   <td>
                     <div style={{ fontWeight: 600 }}>{f.p.nombre}</div>
@@ -339,7 +446,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
             {filtradas.length ? `Mostrando ${(pag - 1) * POR_PAGINA + 1}–${Math.min(pag * POR_PAGINA, filtradas.length)} de ${filtradas.length.toLocaleString("es-CL")} productos` : ""}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <DropdownSelect value={orden} onChange={setOrden} minWidth={190} style={{ width: 190 }} options={[{ value: "margen_asc", label: "Menor margen primero" }, { value: "margen_desc", label: "Mayor margen primero" }, { value: "nombre", label: "Por nombre" }]} />
+            <DropdownSelect value={orden === "nombre_desc" ? "nombre" : orden} onChange={setOrden} minWidth={230} style={{ width: 230 }} options={ORDENES} />
             {paginas > 1 && (
               <>
                 <button type="button" className="btn btn-secondary btn-sm" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}>← Anterior</button>

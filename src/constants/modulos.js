@@ -79,6 +79,9 @@ export const MODULOS = [
   // perfil (antes solo admin). El backend exige el mismo permiso.
   { key: "proveedores", label: "Proveedores (catálogo de a quién le compramos)", grupo: "Abastecimiento" },
   { key: "ordenes_compra", label: "Órdenes de Compra a proveedores", grupo: "Abastecimiento" },
+  // (2026-12-03) Pagos a proveedores. También entra quien tiene «gestion_compras»
+  // u «ordenes_compra» (ver MODULOS_PAGOS_PROVEEDORES).
+  { key: "pagos_proveedores", label: "Pagos a proveedores (solicitar pagos y seguirlos)", grupo: "Abastecimiento" },
   { key: "monitoreo_stock", label: "Monitoreo Stock Clientes", grupo: "Portal del Cliente" },
   { key: "portal_accesos", label: "Acceso Portal Clientes", grupo: "Portal del Cliente" },
   // "Recursos Humanos" NO es asignable por perfil: es solo admin (sueldos,
@@ -100,12 +103,16 @@ const BASE = ["cotizaciones", "crear_cotizacion", "clientes", "mis_clientes", "b
 const ROLE_DEFAULTS = {
   // (2026-11-26) "postventa" para ventas, jefaturas y contabilidad.
   jefe_ventas: [...BASE, "trazabilidad", "metas", "panel_indicadores", "resumen_comercial", "cotizaciones_vendedor", "monitoreo_alertas", "inventario", "postventa"],
-  jefe_ventas_especial: [...BASE, "trazabilidad", "seguimiento_pagos", "cobranza", "factoring", "facturacion", "venta_directa", "metas", "panel_indicadores", "resumen_comercial", "cotizaciones_vendedor", "monitoreo_alertas", "inventario", "postventa"],
+  jefe_ventas_especial: [...BASE, "trazabilidad", "seguimiento_pagos", "cobranza", "factoring", "facturacion", "venta_directa", "metas", "panel_indicadores", "resumen_comercial", "cotizaciones_vendedor", "monitoreo_alertas", "inventario", "postventa", "pagos_proveedores"],
   // (2026-10-23) Venta directa para todos los vendedores.
   ventas: [...BASE, "metas", "inventario", "venta_directa", "postventa"],
   ventas_especial: [...BASE, "metas", "sorteo", "monitoreo_stock", "inventario", "venta_directa", "postventa"],
-  contabilidad: ["mi_correo", "chat", "seguimiento_pagos", "cobranza", "facturacion", "venta_directa", "metas", "postventa"],
+  contabilidad: ["mi_correo", "chat", "seguimiento_pagos", "cobranza", "facturacion", "venta_directa", "metas", "postventa", "pagos_proveedores"],
 };
+
+/* (2026-12-03) Quién entra a «Pagos a proveedores»: el permiso propio o
+   cualquiera de los de compras. Espejo del guard de pagos-proveedores.controller.ts. */
+export const MODULOS_PAGOS_PROVEEDORES = ["pagos_proveedores", "gestion_compras", "ordenes_compra"];
 
 export function esAdminRol(rol) {
   const r = String(rol || "").trim().toLowerCase();

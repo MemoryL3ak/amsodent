@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, MessageSquareWarning, Plus, X } from "lucide-react";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
-import { CATEGORIAS_POSTVENTA, esAbierta, estadoPostventa, fechaCorta, fechaHora, numero, textoDocumentoAfectado } from "./postventaComun";
+import { CATEGORIAS_POSTVENTA, NOMBRE_AFECTADO, esAbierta, estadoPostventa, fechaCorta, fechaHora, numero, textoDocumentoAfectado } from "./postventaComun";
 
 /* ── Postventa en el portal del cliente (2026-11-26) ─────────────────────────
    Pedido de Ariel: «Agregar módulo de solicitud de postventa en portal de
@@ -79,7 +79,7 @@ function NuevaSolicitudPortal({ apiRequest, categorias, onCerrar, onEnviada }) {
 
   const opcionesAfectado = useMemo(() => [
     { value: "", label: opciones ? "Ninguno en particular" : "Cargando tus documentos…" },
-    ...(opciones?.documentos || []).map((d) => ({ value: `doc:${d.id}`, label: `${d.tipo === "guia_despacho" ? "Guía de despacho" : "Factura"} N° ${d.numero || "s/n"}`, detalle: [d.fecha ? fechaCorta(d.fecha) : null, d.cotizacion ? `cotización ${d.cotizacion}` : null].filter(Boolean).join(" · ") || undefined })),
+    ...(opciones?.documentos || []).map((d) => ({ value: `doc:${d.id}`, label: `${NOMBRE_AFECTADO[d.tipo] || "Factura"} N° ${d.numero || "s/n"}`, detalle: [d.fecha ? fechaCorta(d.fecha) : null, d.cotizacion ? `cotización ${d.cotizacion}` : null].filter(Boolean).join(" · ") || undefined })),
     ...(opciones?.pedidos || []).map((p) => ({ value: `ped:${p.id}`, label: `Pedido N° ${p.id}`, detalle: p.fecha ? fechaCorta(p.fecha) : undefined })),
   ], [opciones]);
 
@@ -125,7 +125,7 @@ function NuevaSolicitudPortal({ apiRequest, categorias, onCerrar, onEnviada }) {
               <DropdownSelect value={categoria} onChange={setCategoria} disabled={enviando} minWidth={260} className="" placeholder="Elige el motivo" style={{ ...est.campo }} options={categorias.map((c) => ({ value: c.clave, label: c.nombre }))} />
             </div>
             <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-              <span style={est.etiqueta}>Factura, guía o pedido afectado</span>
+              <span style={est.etiqueta}>Factura, guía, orden de compra o pedido afectado</span>
               <DropdownSelect value={afectado} onChange={(v) => { setAfectado(v); setProductos([]); }} disabled={enviando || !opciones} minWidth={280} className="" style={{ ...est.campo }} options={opcionesAfectado} />
             </div>
           </div>

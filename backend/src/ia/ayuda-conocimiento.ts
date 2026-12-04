@@ -179,6 +179,10 @@ observaciones son opcionales. El tiempo de entrega sale en el PDF debajo de
 CLIENTE PARTICULAR (nov 2026): la Nueva Cotización ya no pide «Nombre
 Cotización»: la cotización queda con el nombre del cliente. Tampoco lleva
 «Tiempo de Entrega».
+UNA SOLA ALTERNATIVA (desde el 3-12-2026): cada cotización admite una sola cotización
+alternativa (hija). Si ya la tiene, al guardar no se ofrece crear otra y el
+servidor rechaza el segundo intento diciendo cuál existe. La alternativa lleva
+el ID de la madre terminado en «-1».
 
 ### Detalle de Cotización (/detalle/:id)
 La ficha completa: ítems, márgenes, estado, y el árbol de DOCUMENTOS del ciclo:
@@ -201,6 +205,9 @@ cerrada (adjudicada, perdida…) que nunca los tuvo se sigue pudiendo guardar.
 pregunta si se quieren AGREGAR DOCUMENTOS DEL REPOSITORIO (patente, estatutos,
 cartas de garantía…): los marcados van en el mismo ZIP, en la carpeta
 «Documentos».
+Pestaña «Postventa» (desde el 3-12-2026): historia de postventa de la cotización:
+cada solicitud con categoría, estado, responsable, documentos afectados y su
+línea de tiempo; permite levantar una solicitud nueva ya asociada.
 
 ### Mercado Público (/licitaciones-disponibles)
 Explorador de la API de Mercado Público (búsqueda por texto, región, estado,
@@ -217,6 +224,27 @@ trabajo al ROBOT de Mercado Público y muestra el avance.
 OC de COMPRA a proveedores (no confundir con la OC que emite el cliente).
 Numeración correlativa #0001, mismo buscador de productos que la cotización,
 costo unitario de compra, export a PDF con formato de marca.
+
+### Pagos a proveedores (/pagos-proveedores) — dic 2026
+Menú Abastecimiento (desde el 3-12-2026). Sirve para PEDIR el pago de un proveedor y
+seguirlo. Entra quien tiene el permiso «pagos_proveedores», «gestion_compras»
+u «ordenes_compra», y los administradores; por rol lo tienen jefe_ventas_especial
+y contabilidad.
+· «Nueva solicitud»: proveedor (del catálogo u otro a mano), concepto, monto
+  total, documento de respaldo (factura, boleta, orden de compra u otro, con
+  número), fecha de vencimiento, orden de compra asociada, prioridad (normal o
+  urgente) y archivo opcional (PDF, imagen o Excel, máx. 10 MB).
+· Tablero de tres columnas: «Solicitudes / Pendientes», «En gestión» y
+  «Resueltas» (pagada o rechazada). Al abrir una solicitud se ve su línea de
+  tiempo: creación, comentarios con adjuntos, toma, pago, rechazo, reapertura.
+· Quién gestiona: Ruth y Damaris (y los administradores) ven todas, las toman,
+  registran el pago (fecha, medio, N° de comprobante, comprobante adjunto) o
+  las rechazan con motivo; una resuelta se puede reabrir. Los demás solo ven
+  las solicitudes que pidieron.
+· Avisos: la solicitud nueva llega a Ruth y Damaris en la campana y con ventana
+  emergente; quien la pidió recibe aviso cuando se toma, paga, rechaza,
+  reabre o comenta. No se envía correo.
+Requiere la migración 20261203_pagos_proveedores.sql.
 
 ### Proveedores (/proveedores) — admin o permiso "proveedores"
 Catálogo de proveedores: razón social, RUT, contacto, correo, teléfono, rubro,
@@ -265,6 +293,15 @@ y avisa si cambiará el de Bsale; si Bsale no acepta el cambio, la guía no se
 emite. Con cliente nuevo en Bsale lo marcado se escribe en su campo Giro, que
 se puede corregir a mano. La factura libre y la venta directa usan la misma
 casilla.
+QUIÉN CREÓ UN CLIENTE (desde el 27-11-2026): el encabezado de la ficha del
+cliente muestra «Creado» (fecha) y «Creado por» (la persona; al pasar el mouse
+se ve su correo y la hora). El dato se guarda solo al crear el cliente (desde
+Clientes, desde la Bitácora o cuando se crea al guardar una cotización) y no se
+puede editar. En los clientes anteriores el dato se recuperó cuando se pudo: si
+el cliente nació al guardar una cotización (misma hora, mismo RUT), lo creó
+quien hizo esa cotización. Unos 345 clientes antiguos, cargados en masa o
+creados a mano, dicen «Sin registro»: no quedó guardado quién los creó. No
+confundir con «Ejecutivo» (el vendedor asignado), que sí se puede cambiar.
 ASIGNACIÓN DE CARTERA (/asignacion-cartera, solo admin; también con el botón
 "Asignar cartera" de Clientes): para repartir clientes entre vendedores EN
 MASA. Se filtra por nombre/RUT, tipo, región, vendedor asignado y "le cotiza"
@@ -343,6 +380,16 @@ agregarlo al ítem; si se corrige en Productos → Editar (otra pestaña), al
 guardar los datos nuevos llegan solos al aviso y a las líneas de la cotización
 en curso (salvo costo/precio editados a mano en la línea). Carga masiva
 por planilla con historial y rollback (deshace esa carga y las posteriores).
+ANTES DE IMPORTAR (desde el 02-12-2026) la ventana de Carga Masiva muestra qué
+columnas del archivo se van a cargar, cuáles no vienen (no se tocan) y, en
+ámbar, las que NO se cargan porque no se reconoce su título. Reconoce los
+títulos de la plantilla y también «Producto» (nombre), «Lista 1», «Lista 2»,
+«Pesos» y «SKU Marca». NO deja importar si la columna Estado trae algo que no
+es un estado (Activo, Inactivo, Transitorio, Temporal, Pendiente Aprobación):
+es la señal de que las columnas están en otro orden que sus títulos. Si hay
+precios menores o iguales al costo pide confirmarlos con una casilla. Un
+producto nuevo sin nombre no se crea y se informa por su SKU, sin afectar al
+resto. Para corregir solo precios basta un archivo con sku, lista1 y lista2.
 Filtros de completitud: SKU asignado, con/sin peso, con/sin medidas. En la
 grilla el botón "Ficha" va en NARANJO con la ficha técnica completa
 (presentación, descripción, composición, uso e indicaciones, beneficios, modo
@@ -385,6 +432,12 @@ Bsale. La carga masiva y deshacer una carga también envían los precios que
 cambian. El resultado se ve en el aviso al guardar.
 El pie de la ficha técnica lleva el correo lisbeth.riquelme@amsodentmedical.cl
 y los dos teléfonos de contacto: +56 9 2641 1469 y +56 9 7286 8713.
+MÍNIMO 30 CARACTERES (desde el 3-12-2026): al crear un producto, los textos de la
+ficha (presentación, descripción, composición, uso e indicaciones, beneficios,
+modo de uso, almacenamiento y datos clave) deben tener al menos 30 caracteres;
+un contador bajo cada campo dice cuánto falta. Al editar se exige solo en los
+textos que se modifican. No aplica a SKU, ID, nombre ni a datos cortos (marca,
+formato, código de barras, medidas).
 
 ### Inventario (/inventario) — lo ven todos (oct 2026)
 Todos ven el stock; las tarjetas KPI (valorización, unidades…) SOLO los admin
@@ -529,6 +582,12 @@ Cierre forzado (ciclo_cerrado): la cotización deja de tomar stock y no entra en
 «Por comprar»; queda con estado «Cierre forzado» (filtro Todas / Cierre
 forzado) con lo que quedó sin despachar y el monto con que se cerró. Orden por
 defecto: adjudicación más antigua primero (el mismo en que se reparte el stock).
+SELECCIÓN, PDF Y TICKET (desde el 3-12-2026): las filas de productos tienen casilla.
+«PDF de productos» genera un documento con el detalle de los productos
+marcados y su cantidad, SIN precios ni costos. En la pestaña «Cotizaciones»,
+cada cotización tiene «Ticket de postventa»: abre la nueva solicitud de
+postventa con cliente, cotización y productos ya cargados;
+quien tiene «gestion_compras» puede levantarlo aunque no tenga «postventa».
 
 ### Recepción de stock (/recepcion-stock) — nov 2026
 Admin y quien tenga «Recepción de stock» (recepcion_stock) en su perfil. Es la
@@ -557,6 +616,19 @@ mayor que el costo que el producto tiene en el catálogo, la simulación lo avis
 confirmar en Productos → Actualización de precios → «Costos por confirmar»
 (definitiva o momentánea) y llega un aviso a la campana de los administradores
 y de quienes tienen actualizar_precios + ver_costos.
+EDITAR FILAS (desde el 3-12-2026): en «Nueva recepción» el botón ⇄ de cada fila
+cambia el producto sin perder cantidad, lote, vencimiento ni costo. En una
+recepción YA registrada, el lápiz de cada fila corrige lote, vencimiento y
+costo (la cantidad no); queda «corregida por…» con el antes y el después. No
+se puede cambiar el lote si ya se despacharon unidades de él. No cambia Bsale
+ni el costo del producto en el catálogo. Requiere la migración
+20261203_recepcion_ediciones.sql.
+PESTAÑA «CASAS DENTALES» (desde el 3-12-2026): resumen de a qué casas dentales
+(proveedores) se les compra más según las recepciones: período, total
+comprado, unidades, cantidad de casas, casa principal, ranking «Dónde se
+compra más», compras por mes y «Productos más comprados».
+La pestaña «Otras casas dentales» (compras a otras casas que los clientes
+registran en su portal) pasó a llamarse «Portal Clientes».
 
 ### Actualización de precios (/productos/actualizacion-precios) — nov 2026
 Desde el 17-11-2026 es una SECCIÓN DE PRODUCTOS (pestaña «Actualización de
@@ -622,6 +694,8 @@ cambio de precio o con Nivelar. Si una pestaña del Sheet cambió sus encabezado
 (ej.: la columna H ya no dice «Costo») no se escribe y la pantalla lo avisa.
 Requiere la migración 20261112_precios_sheet, la variable
 GOOGLE_SERVICE_ACCOUNT_JSON y la API de Google Sheets habilitada.
+En la ventana del alza «Definitiva», bajo cada precio neto (Lista 1 y Lista 2)
+se muestra el bruto con IVA (desde el 3-12-2026).
 
 ### Movimiento diario de productos (/movimiento-productos) — nov 2026
 Admin y quien tenga «Gestión de compras». Qué productos SALIERON cada día y
@@ -685,6 +759,15 @@ a la campaña para sumar a su cupo.
 La ve quien tiene el módulo de campañas; crear, cambiar, pausar y eliminar es
 solo admin. Requiere la migración 20261105_campanas_unificadas para el canal y
 el cupo (sin ella solo existen campañas de la plataforma sin cupo).
+PRODUCTOS Y MARGEN (desde el 3-12-2026): los encabezados «Producto», «Margen» y
+«Margen hoy» ordenan con un clic (el primero, de mayor a menor). Cada fila
+tiene casilla (hasta 200 productos); con filas marcadas aparece «Editar
+precios»: ventana con Lista 1 y Lista 2 en neto, el bruto y el margen
+resultante debajo, y «Ajustar todos %». Simular → Guardar precios (cambia la
+plataforma, Bsale y la planilla de precios). Requiere el permiso
+«actualizar_precios» o ser admin.
+OFERTAS DEL PORTAL SOLO CON STOCK (desde el 3-12-2026): la pestaña «Ofertas» del
+portal muestra solo productos con stock.
 
 ## MÓDULOS — GRUPO POST-VENTA
 
@@ -700,6 +783,27 @@ y cruza las referencias de la guía contra el N° de la OC de la cotización. El
 ícono de camión junto a cada OC busca en Bsale TODAS las guías que la
 referencian (incluidas las no registradas en el sistema) y muestra el monto
 despachado y CUÁNTO FALTA POR DESPACHAR = monto OC − despachado según Bsale.
+RECEPCIÓN CONFORME (desde el 03-12-2026): en las guías con transporte "Despacho
+interno" (reparto propio de Amsodent, correlativo AMSO) la columna "Guía
+Despacho" trae, bajo el N° de la guía, el botón "Recepción conforme" (en la
+vista de cliente particular va en "Tracking Envío"). Sirve para subir el documento con
+que el cliente firma que recibió el despacho: PDF o foto (hasta 15 MB), con la
+fecha de recepción y, opcional, quién recibió. Una vez cargada se ve en verde:
+un clic la abre y el basurero la elimina (para reemplazarla se elimina y se
+sube de nuevo). Las guías enviadas por courier (Starken, Blue Express, otro) NO
+muestran el botón: si una guía de reparto propio no lo tiene, es porque quedó
+registrada con otro transporte. La recepción conforme también aparece en los documentos de la
+cotización y en la hoja Documentos del reporte de Trazabilidad. Quien tiene
+Trazabilidad solo de lectura (vendedores) la ve pero no la sube ni la borra.
+SI BSALE NO RESPONDE AL EMITIR (desde el 02-12-2026): el intento queda "sin
+confirmar" (no se sabe si el documento salió) y aparece "El intento anterior
+quedó sin confirmar". No hay que pedir que lo destraben: se espera unos 3
+minutos y se vuelve a emitir; el sistema revisa solo en Bsale. Si el documento
+no se emitió, emite normalmente. Si sí se había emitido, no emite otro y dice
+con qué número quedó, para subirlo a la cotización en Trazabilidad. Vale para
+guías, facturas y boletas; en notas de crédito y débito hay que revisar en
+Bsale a mano.
+
 EMITIR FACTURA EN BSALE (administración, contabilidad y jefe_ventas_especial).
 Hay dos entradas a lo mismo: el módulo FACTURACIÓN (/facturacion, menú
 Post-venta) y, en Trazabilidad, el botón "Emitir factura" de cada guía sin
@@ -766,8 +870,11 @@ envía a Bsale, no sale en el PDF ni en el correo al cliente. Después se lee o
 se edita con el ícono de globo junto al N° del documento: en Trazabilidad (guía
 y factura de cada ciclo, y pestaña Facturas), en Emitidas de Facturación y en
 Venta directa. El globo se ve amarillo si el documento ya tiene comentario y al
-pasar el mouse muestra el texto; «Borrar comentario» lo quita. Quien tiene
-Trazabilidad solo de lectura (rol ventas) puede leerlo, no editarlo. El reporte
+pasar el mouse muestra el texto; «Borrar comentario» lo quita. Desde el
+02-12-2026 lo puede escribir, editar y borrar CUALQUIERA que vea Trazabilidad,
+también quien la tiene solo de lectura (rol ventas): ese solo lectura sigue
+valiendo para subir o eliminar documentos, cambiar el estado de entrega y
+cerrar ciclos, no para los comentarios. El reporte
 de Trazabilidad lo trae en la hoja Documentos, columna «Comentario Interno», y
 cada cambio queda en el historial de acciones de la cotización. No confundir
 con la «Observación» de la guía (esa sí va a Bsale como atributo del documento)
@@ -1144,7 +1251,14 @@ prorrateado cuando la cotización lo llevaba).
 
 ### Panel de Ejecutivos (/cotizaciones-vendedor)
 Rendimiento por vendedor: cotizaciones, adjudicaciones, ventas y resumen
-comercial.
+comercial. «INGRESADAS» SON COTIZACIONES ÚNICAS (desde el 28-11-2026): si un
+mismo proceso de compra se ingresa más de una vez —alternativa con el mismo ID
+y un sufijo («3561-585-COT26-1», «…-3», «… 1») o cotización hija— cuenta solo
+la primera que se ingresó, para quien la ingresó (aunque sea de un mes anterior
+o de otro vendedor). Las demás van a la columna «Duplicadas» de quien las hizo
+y no suman a «Ingresadas», «Pend.», «Perd.» ni al avance de la meta. Si la
+primera está Descartada o Desierta, cuenta la siguiente. «Adj.» no cambia: se
+cuenta por la primera orden de compra, sea la original o la alternativa.
 
 ## MÓDULOS — GRUPO METAS
 
@@ -1276,6 +1390,40 @@ correo sale igual, con el pie «responde BAJA».
 También: QR del portal /comunidad, reenvío del correo de bienvenida (solo a
 quien llenó el formulario) y eliminar (quien solo está en un sorteo o evento
 se administra desde ese módulo).
+FLUJO DE CAMPAÑA (desde el 3-12-2026; pestaña «Flujo de campaña» o «Crear flujo de
+campaña» en un mailing enviado): seguimiento persona por persona en tres
+pasos: Mailing → WhatsApp → Llamada. Parte de un mailing ya enviado. Quien no
+responde el correo en los días definidos pasa a WhatsApp; quien no interactúa
+por WhatsApp pasa a Llamada. En cada paso se marca «Respondió» (cierra a esa
+persona), «WhatsApp enviado» (el botón abre WhatsApp con el mensaje escrito)
+o el resultado de la llamada. La plataforma nunca llama sola.
+El embudo muestra cuántos hay en cada paso. La baja del correo cierra el
+contacto; sin teléfono se cierra «sin teléfono» al vencer el plazo del correo.
+Requiere la migración 20261203_campanas_flujo.sql.
+WHATSAPP AUTOMÁTICO DEL FLUJO (desde el 3-12-2026): con un número de campañas
+APARTE conectado por Green API (no es el del Chat Grupal), la plataforma envía
+sola el WhatsApp del paso 2. En la campaña, el recuadro «WhatsApp automático»
+muestra si el número está conectado, cuántos salieron hoy, la cola y el
+horario. «Activar envío automático» simula primero (a quiénes, el mensaje de
+ejemplo, en cuántos días sale la cola) y luego activa: cada persona que llega
+al paso WhatsApp entra sola a la cola. Con filas marcadas, «Enviar por
+WhatsApp» (también con simulación). Ritmo para que WhatsApp no bloquee el
+número: de a uno, pausa al azar de 75 a 120 s, lunes a viernes de 10 a 18 h
+(hora de Chile), tope de 60 al día y máximo 3 días seguidos (ajustable con
+variables, con topes de 200 al día y 8 horas). Antes de escribir comprueba
+que el número tenga WhatsApp: si no, pasa a Llamada. Estados por fila: «En
+cola», «Enviando», «Enviado solo», «No salió» (con el motivo). Respuesta: la
+persona queda «Respondió» con su texto a la vista y quien creó la campaña
+recibe un aviso en la campana; si contesta BAJA no se le escribe más.
+«Pausar» detiene la campaña (la cola vuelve a quedar a mano); «Quitar de
+cola» saca a una persona. Si el número se desconecta o lo bloquean, llega un
+aviso. Configuración (la hace un administrador): instancia de Green API en
+plan Business (el gratis solo deja escribir a 3 chats), variables
+WHATSAPP_CAMPANAS_INSTANCE, WHATSAPP_CAMPANAS_TOKEN y
+WHATSAPP_CAMPANAS_WEBHOOK_SECRET en el servidor, y el webhook de la instancia
+apuntado a /api/comunidad/campanas-whatsapp/entrante/<secreto>. Requiere la
+migración 20261203_campanas_flujo_whatsapp.sql. Sin número conectado, el
+WhatsApp se escribe a mano como antes.
 
 ### Marcar Asistencia (/marcaje)
 Reloj de marcaje de entrada/salida con geolocalización puntual: pide el GPS al
@@ -1669,6 +1817,23 @@ girasol 🌻). Hoy ayuda en:
   emitidos y los comentarios marcados «Visible para el cliente»; la sección se
   apaga por cliente en Acceso Portal Clientes → «Módulos». Requiere la
   migración 20261126_postventa.sql.
+  DESDE EL 3-12-2026: novena categoría «Cambio de producto»; los documentos
+  afectados incluyen las órdenes de compra de la cotización; filtro por rango
+  de fechas de ingreso; al asignar responsable le salta una ventana emergente
+  (además de la campana) y quien levantó el ticket recibe una ventana emergente
+  con cada avance (toma, acción, comentario, resolución, rechazo, reapertura);
+  el Detalle de la cotización tiene la pestaña «Postventa» con la historia de
+  esa cotización; Gestión de compras levanta tickets («Ticket de postventa»); el
+  perfil «Sala Ventas» ve y edita productos y levanta tickets de postventa
+  (migración 20261203_perfil_sala_ventas.sql). Requiere además
+  20261203_postventa_mejoras.sql.
+- TRAZABILIDAD, BUSCAR POR N° DE GUÍA (desde el 28-11-2026): junto a «N° Orden
+  de Compra» y «N° Factura» hay un campo «N° Guía de Despacho». Los tres
+  muestran las cotizaciones que tienen un documento con ese número o parte de
+  él; si se llena más de uno deben cumplirse todos. Mientras se busca por
+  número no se aplican los botones de «Filtrar por documentos»; período,
+  estado de ciclo, cliente y vendedor sí. La cotización encontrada se muestra
+  completa (todas sus guías y facturas). «Limpiar filtros» también lo borra.
 - CAMBIOS DEL 26-11-2026 (lote de 16 puntos):
   · TRAZABILIDAD, QUÉ FALTA FACTURAR: en «Filtrar por documentos», «OC» + «Guía»
     marcados y «Factura» sin marcar muestra SOLO las guías sin factura (lo
@@ -1713,6 +1878,89 @@ girasol 🌻). Hoy ayuda en:
     (productos_ver, grupo Comercial de los perfiles): ve el listado, precios de
     lista y fichas técnicas, sin crear, editar, cargar ni eliminar. Se marca
     SIN «Productos». Lo tiene el perfil «Sala Ventas».
+- MIS NOTAS / POST-IT (desde el 27-11-2026, para todo el equipo): en el borde
+  derecho de cualquier pantalla asoma la pestaña amarilla «Notas»; un clic o
+  Alt + N abre el tablero de notas adhesivas (no bloquea la pantalla; se cierra
+  con la pestaña, la X, Esc o Alt + N). Son PERSONALES: cada quien ve solo las
+  suyas, ni el administrador ve las de otro; se guardan solas en el servidor
+  (tope 200 notas de 2.000 caracteres). No es un módulo del menú ni tiene
+  permiso.
+  · Crear: los tacos de «Saca una nota» (un color cada uno: amarillo, rosa,
+    menta, celeste, lila, naranja, turquesa, blanco, grafito).
+  · Editar: clic en el texto. Barra de estilos: color, papel (liso, líneas,
+    cuadros, puntos), letra (normal, manuscrita, marcador, máquina) y pegado
+    (cinta, chinche, clip, nada). «Listo», Esc, Ctrl + Enter o clic fuera.
+  · Casillas: botón «Casilla» o escribir «[ ] » al inicio de la línea; se
+    marcan con un clic sin editar y el pie muestra el avance.
+  · Estrella = destacar (queda arriba). Se reordena arrastrando desde la
+    franja superior de la nota (sin filtros activos).
+  · «Anclar aquí» asocia la nota a la pantalla actual: al volver a esa
+    pantalla la pestaña late con la cantidad; filtro «Esta pantalla».
+  · «Despegar» deja la nota pegada sobre la pantalla en todas las vistas; se
+    arrastra y vuelve con «Devolver al tablero» / «Traer al tablero».
+  · Recordatorios (desde el 3-12-2026): al editar, la fila «Avisar» pone fecha y
+    hora (atajos: en 10 min, en 1 hora, hoy 18:00, mañana 9:00, lunes 9:00).
+    Al llegar la hora salta un aviso arriba a la derecha con «Listo»,
+    «Posponer» y «Ver la nota», y la pestaña late en rojo. Chip
+    «Recordatorios» para filtrar. El aviso lo levanta la pantalla: solo con la
+    plataforma abierta (los vencidos salen al volver a entrar); no llega por
+    correo ni a la campana.
+  · Más estilos (desde el 3-12-2026): colores lima, coral y arena; tinta (la del
+    papel, negra, azul, roja, verde, morada); tamaño «Ancha»; sello en la
+    esquina (importante, urgente, idea, llamar, dinero, listo, pregunta,
+    cliente, fecha). Requiere la migración 20261203_notas_mejoras.sql.
+  · Eliminar ofrece «Deshacer». La paleta cambia el fondo del tablero (corcho,
+    pizarra, cuadriculado, claro) y las flechas lo amplían.
+  · «Sin guardar» = no llegó al servidor (sin red o sesión bloqueada): no se
+    pierde, «Reintentar» en el pie del tablero. Si el tablero dice que falta
+    la migración 20261127_notas_adhesivas.sql, hay que aplicarla en Supabase.
+- ADORNOS NAVIDEÑOS (desde el 03-12-2026, para todo el equipo): del 1 de
+  diciembre al 6 de enero la plataforma y la pantalla de ingreso se adornan
+  solas y el 7 de enero se retiran solas. Es solo decoración: no cambia datos,
+  no recibe clics y no sale en impresiones ni en los PDF. Por defecto vienen en
+  intensidad «Normal», sobria y pensada para trabajar sin estorbo: nieve suave
+  (puntos chicos), guirnalda de pino con luces y moños en el borde de arriba
+  (la pantalla baja solo 8 px), otra bajo el logo del menú, gorro en el logo y
+  en la foto del usuario y acebo junto al título de cada pantalla. Nada cruza
+  ni tapa el contenido.
+  · Arriba del menú lateral hay una tarjeta verde con la cuenta regresiva
+    («Faltan para Navidad: 21 días 11 h 58 min»; pasada la Navidad, para el
+    Año Nuevo). El botón de perillas de esa tarjeta abre un panel chico con:
+    «Intensidad» (Normal / Máxima), «Nieve» (Sin nieve / Suave / Nevazón),
+    «Luces» (Apagadas / Titilar / Carrera / Latido / Fijas), el interruptor
+    «Gorros y detalles» y los botones «Sacudir» (una ráfaga de nieve de unos
+    segundos; también al hacer clic en el arbolito) y «Apagar». Con el menú
+    contraído, la tarjeta es una ficha con el arbolito y el clic abre ese
+    mismo panel.
+  · «Máxima» es la versión recargada, para quien la quiera: guirnalda grande
+    con colgantes que se mecen (la pantalla baja 38 px), la tarjeta pasa a ser
+    una escena nocturna con la cuenta en vivo hasta los segundos, aparece un
+    paisaje nevado al pie de cada pantalla (cabaña, pinos y la mascota: un
+    diente con gorro y bufanda) y un trineo cruza la pantalla a poco de entrar
+    y cada unos 4 minutos (en esa intensidad el panel suma el botón
+    «Trineo»). La «Nevazón» agrega cristales grandes que pasan por encima del
+    contenido.
+  · Si molestan para trabajar: intensidad «Normal», «Sin nieve», luces
+    «Apagadas» (la pantalla vuelve a su altura normal) o «Apagar». Apagados
+    queda una franja «Adornos navideños apagados · Encender» en el mismo
+    lugar.
+  · Si se ven quietos y sin nieve: el equipo tiene las animaciones apagadas
+    (Windows: Configuración > Accesibilidad > Efectos visuales > Efectos de
+    animación). En ese caso el panel muestra «Animar igual»; al activarlo se
+    animan igual.
+  · El ajuste es de cada persona y de cada navegador (no se guarda en el
+    servidor): en otro computador parte con los valores iniciales (intensidad
+    Normal, nieve suave, luces titilando).
+  · Portal del cliente (/portal-cliente, desde el 04-12-2026): también se
+    adorna en esas fechas, pero siempre en intensidad «Normal», porque es lo
+    que ve el cliente: nieve suave, guirnalda de pino bajo la barra de arriba
+    (se va al bajar la página; no tapa nada), gorro en el logo y en el círculo
+    con las iniciales del cliente, nieve posada en el pie y, en la barra, una
+    ficha «¡Felices fiestas! Faltan N días para Navidad» que abre el panel de
+    adornos sin «Intensidad» (Nieve, Luces, Gorros y detalles, Sacudir,
+    Apagar). En la pantalla de ingreso del portal: guirnalda arriba, el mismo
+    saludo bajo el logo y cerros con pinos al pie. Si el cliente los apaga,
+    queda un copo en la barra para volver a encenderlos.
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;

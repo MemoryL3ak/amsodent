@@ -83,6 +83,7 @@ import { useEstadosBsale } from "../lib/estadosBsale";
 import { pedirPendientesFacturar } from "../lib/pendientesFacturar";
 import { avisoEliminarFacturaConNotas, esNotaSinSuFactura, notasDeFactura, textoNotas } from "../lib/notasSinFactura";
 import { BotonComentarioDocumento, ObservacionesDocumentos } from "../components/ComentarioDocumento";
+import RecepcionConformeGuia from "../components/RecepcionConforme";
 
 // Mapping empresa courier → builder de URL de tracking. Si la empresa no
 // tiene URL o no hay número, devuelve "" (no renderizamos el link).
@@ -289,6 +290,7 @@ const DOC_TIPO_LABEL = {
   cierre_forzado: "Cierre forzado",
   multa: "Multa",
   portal_cliente: "Documento del portal",
+  recepcion_conforme: "Recepción conforme",
 };
 
 // Columnas del reporte que se formatean como pesos.
@@ -557,6 +559,8 @@ export default function Trazabilidad() {
   const [filtroEntidad, setFiltroEntidad] = useStickyState("trazabilidad.filtroEntidad", "");
   const [filtroVendedor, setFiltroVendedor] = useStickyState("trazabilidad.filtroVendedor", "");
   const [filtroOC, setFiltroOC] = useStickyState("trazabilidad.filtroOC", "");
+  // (2026-11-28) Búsqueda por N° de guía de despacho, pedida por Ariel.
+  const [filtroGuia, setFiltroGuia] = useStickyState("trazabilidad.filtroGuia", "");
   const [filtroFactura, setFiltroFactura] = useStickyState("trazabilidad.filtroFactura", "");
   const [filtroFechaDesde, setFiltroFechaDesde] = useStickyState("trazabilidad.fechaDesde", "");
   const [filtroFechaHasta, setFiltroFechaHasta] = useStickyState("trazabilidad.fechaHasta", "");
@@ -697,12 +701,16 @@ export default function Trazabilidad() {
     rolNorm === "jefe_ventas_especial" ||
     rolNorm === "contabilidad";
   // (2026-11-26) Filtros que además recortan las filas de cada cotización. Buscar
-  // por N° de OC o de factura manda sobre los botones de documentos, igual que antes.
-  const verSoloPorFacturar = !esSoloClienteParticular && flagGuia && !flagFactura && !flagSinDocs && !filtroOC.trim() && !filtroFactura.trim();
+  // por N° de OC, de guía o de factura manda sobre los botones de documentos, igual que antes.
+  const verSoloPorFacturar = !esSoloClienteParticular && flagGuia && !flagFactura && !flagSinDocs && !filtroOC.trim() && !filtroGuia.trim() && !filtroFactura.trim();
   const verSoloParciales = filtroEstadoCiclo === "parcial";
 
   // ventas: acceso solo de visualización (no puede cambiar estado de entrega,
   // cerrar ciclo, ni subir/eliminar documentos).
+  // (2026-12-02) Los comentarios internos de los documentos (ícono junto a la
+  // OC, la guía y la factura, y la columna «Observación») quedan FUERA de ese
+  // solo lectura: los edita cualquiera que vea Trazabilidad. Pedido de Ariel
+  // para Francisco (rol ventas). Cada cambio queda con autor, fecha e historial.
   const soloLectura = esVentas;
 
   // Reload counter para forzar recargas desde subir/eliminar factura
@@ -872,18 +880,26 @@ export default function Trazabilidad() {
       // Con selección → cotizaciones cuyo conjunto de tipos coincida exactamente.
       const docs = documentosMap[l.id] || [];
 
-      // Filtro por N° de OC y/o N° de factura (texto). Si se busca por alguno,
-      // ese criterio manda: se ignora el filtro exacto de documentos. Si se
-      // buscan ambos, deben cumplirse los dos.
+      // Filtro por N° de OC, de guía de despacho y/o de factura (texto). Si se
+      // busca por alguno, ese criterio manda: se ignora el filtro exacto de
+      // documentos. Si se busca por más de uno, deben cumplirse todos.
       const qOC = filtroOC.trim().toLowerCase();
+      const qGuia = filtroGuia.trim().toLowerCase();
       const qFactura = filtroFactura.trim().toLowerCase();
-      if (qOC || qFactura) {
+      if (qOC || qGuia || qFactura) {
         const okOC =
           !qOC ||
           docs.some(
             (d) =>
               d.tipo === "orden_compra" &&
               String(d.numero || "").toLowerCase().includes(qOC),
+          );
+        const okGuia =
+          !qGuia ||
+          docs.some(
+            (d) =>
+              d.tipo === "guia_despacho" &&
+              String(d.numero || "").toLowerCase().includes(qGuia),
           );
         const okFactura =
           !qFactura ||
@@ -892,7 +908,7 @@ export default function Trazabilidad() {
               (d.tipo === "factura" || d.tipo === "factura_boleta") &&
               String(d.numero || "").toLowerCase().includes(qFactura),
           );
-        return okOC && okFactura;
+        return okOC && okGuia && okFactura;
       }
 
       // Cliente particular no tiene OC ni guía: el único flag aplicable es
@@ -929,7 +945,7 @@ export default function Trazabilidad() {
 
       return true;
     });
-  }, [data, filtroId, filtroEntidad, filtroVendedor, filtroOC, filtroFactura, filtroFechaDesde, filtroFechaHasta, filtroTipoCotizacion, filtroTipoCompra, filtroEstadoCiclo, flagOc, flagGuia, flagFactura, flagSinDocs, usuariosMap, documentosMap]);
+  }, [data, filtroId, filtroEntidad, filtroVendedor, filtroOC, filtroGuia, filtroFactura, filtroFechaDesde, filtroFechaHasta, filtroTipoCotizacion, filtroTipoCompra, filtroEstadoCiclo, flagOc, flagGuia, flagFactura, flagSinDocs, usuariosMap, documentosMap]);
 
   /* ── Ordenamiento ──────────────────────────────────────────── */
   function toggleSort(col) {
@@ -1868,6 +1884,7 @@ export default function Trazabilidad() {
     if (filtroEntidad) f.push(["Cliente contiene", filtroEntidad]);
     if (filtroVendedor) f.push(["Vendedor", filtroVendedor]);
     if (filtroOC) f.push(["N° de OC contiene", filtroOC]);
+    if (filtroGuia) f.push(["N° de guía de despacho contiene", filtroGuia]);
     if (filtroFactura) f.push(["N° de factura contiene", filtroFactura]);
     const flags = [flagOc && "OC", flagGuia && "Guía", flagFactura && "Factura"].filter(Boolean);
     if (flagSinDocs) f.push(["Documentos", "solo cotizaciones sin documentos"]);
@@ -2427,12 +2444,13 @@ export default function Trazabilidad() {
 
 
   /* (2026-09-24) Volver a ver todo sin ir borrando filtro por filtro. */
-  const hayFiltros = filtroId !== "" || filtroEntidad !== "" || filtroVendedor !== "" || filtroOC !== "" || filtroFactura !== "" || filtroFechaDesde !== "" || filtroFechaHasta !== "" || filtroTipoCotizacion !== "" || filtroTipoCompra.length > 0 || filtroEstadoCiclo !== "" || flagOc || flagGuia || flagFactura || flagSinDocs;
+  const hayFiltros = filtroId !== "" || filtroEntidad !== "" || filtroVendedor !== "" || filtroOC !== "" || filtroGuia !== "" || filtroFactura !== "" || filtroFechaDesde !== "" || filtroFechaHasta !== "" || filtroTipoCotizacion !== "" || filtroTipoCompra.length > 0 || filtroEstadoCiclo !== "" || flagOc || flagGuia || flagFactura || flagSinDocs;
   function limpiarFiltros() {
     setFiltroId("");
     setFiltroEntidad("");
     setFiltroVendedor("");
     setFiltroOC("");
+    setFiltroGuia("");
     setFiltroFactura("");
     setFiltroFechaDesde("");
     setFiltroFechaHasta("");
@@ -2554,7 +2572,6 @@ export default function Trazabilidad() {
           lics={data}
           documentosMap={documentosMap}
           puedeEmitir={puedeEmitirBsale && !soloLectura}
-          soloLectura={soloLectura}
           estadosBsale={estadosBsale}
           onRefrescar={(licId) => refrescarDocumentosLic(licId)}
           onAviso={(tipo, mensaje) => setToast({ type: tipo, message: mensaje })}
@@ -2645,11 +2662,14 @@ export default function Trazabilidad() {
           gap: 16,
         }}
       >
-        {/* Fila 1: búsquedas de texto */}
+        {/* Fila 1: búsquedas de texto. (2026-11-28) Con la de N° de guía son
+            seis: van las seis en una línea si cada una alcanza 160 px (área de
+            1050 px o más) y, si no, de a tres, para no dejar una sola huérfana
+            abajo. En pantallas angostas vuelven a apilarse (mínimo 200 px). */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(clamp(calc((100% - 90px) / 6), calc((1050px - 100%) * 999), max(calc((100% - 36px) / 3), min(100%, 200px))), 1fr))",
             gap: 18,
           }}
         >
@@ -2698,13 +2718,24 @@ export default function Trazabilidad() {
             />
           </div>
           <div>
+            <label className="filter-label">N° Guía de Despacho</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Buscar N° Guía..."
+              value={filtroGuia}
+              onChange={(e) => setFiltroGuia(e.target.value)}
+              style={{ width: "100%" }}
+            />
+          </div>
+          <div>
             <label className="filter-label">
               {mostrarFacturaBoleta ? "N° Factura / Boleta" : "N° Factura"}
             </label>
             <input
               type="text"
               className="input"
-              placeholder={mostrarFacturaBoleta ? "Buscar N° Factura/Boleta..." : "Buscar N° Factura..."}
+              placeholder={mostrarFacturaBoleta ? "Factura o boleta..." : "Buscar N° Factura..."}
               value={filtroFactura}
               onChange={(e) => setFiltroFactura(e.target.value)}
               style={{ width: "100%" }}
@@ -2746,17 +2777,13 @@ export default function Trazabilidad() {
 
           <div>
             <label className="filter-label">Tipo de Cotización</label>
-            <select
-              className="input"
+            <DropdownSelect
               value={filtroTipoCotizacion}
-              onChange={(e) => setFiltroTipoCotizacion(e.target.value)}
-              style={{ width: "100%", height: 36 }}
-            >
-              <option value="">Todas</option>
-              {opcionesTipoCotizacion.map((t) => (
-                <option key={t} value={t}>{t}</option>
-              ))}
-            </select>
+              onChange={setFiltroTipoCotizacion}
+              minWidth={200}
+              style={{ width: "100%" }}
+              options={[{ value: "", label: "Todas" }, ...opcionesTipoCotizacion.map((t) => ({ value: t, label: t }))]}
+            />
           </div>
 
           <div style={{ position: "relative" }} ref={tipoCompraRef}>
@@ -3134,7 +3161,6 @@ export default function Trazabilidad() {
                                       comentarioAt={oc.comentario_at}
                                       comentarioPor={oc.comentario_por}
                                       nombreDocumento={`la orden de compra${oc.numero ? ` N° ${oc.numero}` : ""}`}
-                                      soloLectura={soloLectura}
                                       onGuardado={(r) => alGuardarComentario(lic.id, r)}
                                     />
                                     {oc.numero && (
@@ -3208,7 +3234,6 @@ export default function Trazabilidad() {
                                     comentarioAt={guia.comentario_at}
                                     comentarioPor={guia.comentario_por}
                                     nombreDocumento={`la guía${guia.numero ? ` N° ${guia.numero}` : ""}`}
-                                    soloLectura={soloLectura}
                                     onGuardado={(r) => alGuardarComentario(lic.id, r)}
                                   />
                                 </div>
@@ -3222,6 +3247,15 @@ export default function Trazabilidad() {
                                     : ""}
                                 </div>
                                 <EstadoBsaleBadge estado={estadosBsale?.[guia.id]} style={{ marginTop: 2 }} />
+                                {/* (2026-12-03) Despacho interno: el documento «Recepción Conforme» que firma el cliente.
+                                    Va en esta columna, junto a su guía (corrección de Ariel: no en «Tracking Envío»). */}
+                                <RecepcionConformeGuia
+                                  guia={guia}
+                                  docs={getDocsForLic(lic.id)}
+                                  soloLectura={soloLectura}
+                                  onCambio={() => refrescarDocumentosLic(lic.id)}
+                                  onAviso={setToast}
+                                />
                               </div>
                             ) : (
                               <span style={{ color: "var(--text-muted)" }}>—</span>
@@ -3280,7 +3314,6 @@ export default function Trazabilidad() {
                                   comentarioAt={factura.comentario_at}
                                   comentarioPor={factura.comentario_por}
                                   nombreDocumento={`la ${factura.descripcion === "Boleta electrónica" ? "boleta" : "factura"}${factura.numero ? ` N° ${factura.numero}` : ""}`}
-                                  soloLectura={soloLectura}
                                   onGuardado={(r) => alGuardarComentario(lic.id, r)}
                                 />
                               </div>
@@ -3417,6 +3450,14 @@ export default function Trazabilidad() {
                           return (
                             <td rowSpan={cycles.length} style={{ verticalAlign: "middle", borderLeft: "1px solid #e5e7eb" }}>
                               <TrackingEnvioContenido empresa={info?.empresa_despacho} nSeguimiento={info?.n_seguimiento} />
+                              {/* Cliente particular: no hay columna de guía; la recepción conforme queda junto al despacho. */}
+                              <RecepcionConformeGuia
+                                guia={info}
+                                docs={getDocsForLic(lic.id)}
+                                soloLectura={soloLectura}
+                                onCambio={() => refrescarDocumentosLic(lic.id)}
+                                onAviso={setToast}
+                              />
                             </td>
                           );
                         })()}
@@ -3432,7 +3473,6 @@ export default function Trazabilidad() {
                           >
                             <ObservacionesDocumentos
                               docs={getDocsForLic(lic.id)}
-                              soloLectura={soloLectura}
                               onGuardado={(r) => alGuardarComentario(lic.id, r)}
                             />
                           </td>
@@ -3509,15 +3549,16 @@ export default function Trazabilidad() {
                             )}
                             {uploadingFor === lic.id ? (
                               <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%", textAlign: "left" }}>
-                                <select
-                                  className="input"
+                                <DropdownSelect
                                   value={docTipoUp}
-                                  onChange={(e) => setDocTipoUp(e.target.value)}
+                                  onChange={setDocTipoUp}
                                   disabled={subiendoFactura}
-                                >
-                                  <option value="factura">Factura</option>
-                                  <option value="guia_despacho">Guía de Despacho</option>
-                                </select>
+                                  style={{ width: "100%" }}
+                                  options={[
+                                    { value: "factura", label: "Factura" },
+                                    { value: "guia_despacho", label: "Guía de Despacho" },
+                                  ]}
+                                />
                                 <input
                                   type="text"
                                   className="input"

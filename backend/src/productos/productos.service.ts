@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, Logger, Optional } 
 import { SupabaseService } from '../supabase/supabase.service';
 import { BsaleProductosService } from '../bsale/bsale-productos.service';
 import { CambioPrecio, cambiosDePrecio, PreciosCambiosService } from './precios-cambios.service';
+import { motivoFilaNoCargable } from './carga-productos';
 
 @Injectable()
 export class ProductosService {
@@ -469,6 +470,13 @@ export class ProductosService {
           if (v === undefined || v === null) continue;
           if (typeof v === 'string' && v.trim() === '') continue;
           limpio[k] = v;
+        }
+        // (2026-12-02) Estado que no existe (columnas corridas) o producto
+        // nuevo sin nombre: la fila se salta con su motivo, sin tumbar el lote.
+        const motivo = motivoFilaNoCargable(limpio, !!id);
+        if (motivo) {
+          errores.push(motivo);
+          continue;
         }
         // Unifica la marca con la canónica existente (o con la primera forma
         // vista en este import, para que las marcas nuevas no se dupliquen).
