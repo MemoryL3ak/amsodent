@@ -397,11 +397,15 @@ export class PostventaService {
   }
 
   /* Cotizaciones de un RUT (las más recientes primero), en todas sus formas de escribirlo. */
-  private async cotizacionesDeRut(rutIn: string, limite = 80): Promise<any[]> {
+  private async cotizacionesDeRut(rutIn: string, limite = 80, soloAdjudicadas = false): Promise<any[]> {
     const rut = normalizarRut(rutIn);
     const variantes = variantesRutFicha(rut);
     if (!variantes.length) return [];
-    const { data, error } = await this.db.from('licitaciones').select(COLS_LIC).in('rut_entidad', variantes).order('id', { ascending: false }).limit(limite);
+    let q = this.db.from('licitaciones').select(COLS_LIC).in('rut_entidad', variantes);
+    // (2026-12-08) El filtro va en la consulta: si se filtrara después, un
+    // cliente con muchas cotizaciones perdería las adjudicadas más antiguas.
+    if (soloAdjudicadas) q = q.ilike('estado', 'adjudicad%');
+    const { data, error } = await q.order('id', { ascending: false }).limit(limite);
     if (error) throw new BadRequestException(error.message);
     return ((data || []) as any[]).filter((l) => normalizarRut(l.rut_entidad) === rut);
   }
@@ -409,7 +413,7 @@ export class PostventaService {
   async cotizacionesDeCliente(rutIn: string) {
     const rut = normalizarRut(rutIn);
     if (rut.length < 2) throw new BadRequestException('Indica el RUT del cliente.');
-    const [lics, cartera] = await Promise.all([this.cotizacionesDeRut(rut, 200), vendedorDeCartera(this.db as any, rut).catch(() => null)]);
+    const [lics, cartera] = await Promise.all([this.cotizacionesDeRut(rut, 200, true), vendedorDeCartera(this.db as any, rut).catch(() => null)]);
     // (2026-12-08) Pedido de Ariel: «en el listado de cotizaciones solo
     // desplegar las Adjudicadas».
     const adjudicadas = lics.filter((l) => /^adjudicad/i.test(String(l.estado || '').trim())).slice(0, 80);
