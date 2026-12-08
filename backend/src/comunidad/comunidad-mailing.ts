@@ -89,6 +89,54 @@ export function elegirDestinatarios(filas: FilaComunidad[], refs: string[] | nul
   return { destinatarios, excluidos, filas: elegidas.length, por_categoria };
 }
 
+/* ── Correos escritos a mano (2026-12-08) ─────────────────────────────────────
+   Pedido de Ariel: poder agregar correos de destinatarios propios al mailing
+   (gente que no está en la comunidad). Se escriben separados por coma, punto
+   y coma o en líneas; cada uno puede ir como «Nombre <correo>» para que el
+   saludo lleve ese nombre. */
+export const MAX_CORREOS_EXTRA = 200;
+export const CATEGORIA_EXTRA = 'correo_agregado';
+
+export function leerCorreosExtra(texto: any): { destinatarios: { correo: string; nombre: string }[]; invalidos: string[]; repetidos: number } {
+  const crudo = String(texto ?? '');
+  const trozos = crudo.split(/[,;\n\r]+/).map((t) => t.trim()).filter(Boolean);
+  const destinatarios: { correo: string; nombre: string }[] = [];
+  const invalidos: string[] = [];
+  const vistos = new Set<string>();
+  let repetidos = 0;
+  for (const t of trozos) {
+    const m = t.match(/^(.*?)<\s*([^<>\s]+)\s*>\s*$/);
+    const correo = String(m ? m[2] : t).trim().toLowerCase();
+    const nombre = m ? m[1].replace(/["']/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    if (!RE_CORREO.test(correo)) { invalidos.push(t.slice(0, 80)); continue; }
+    if (vistos.has(correo)) { repetidos++; continue; }
+    vistos.add(correo);
+    destinatarios.push({ correo, nombre });
+  }
+  return { destinatarios, invalidos, repetidos };
+}
+
+/**
+ * Suma a la selección los correos escritos a mano: una vez por dirección (si
+ * ya está en la lista cuenta como repetido) y sin los que se dieron de baja.
+ */
+export function sumarCorreosExtra(sel: SeleccionMailing, extras: { correo: string; nombre: string }[], bajas: Iterable<string>): { seleccion: SeleccionMailing; agregados: number } {
+  const deBaja = new Set([...bajas].map((c) => String(c || '').trim().toLowerCase()));
+  const vistos = new Set(sel.destinatarios.map((d) => d.correo));
+  const excluidos = { ...sel.excluidos };
+  const destinatarios = [...sel.destinatarios];
+  let agregados = 0;
+  for (const e of extras) {
+    if (deBaja.has(e.correo)) { excluidos.de_baja++; continue; }
+    if (vistos.has(e.correo)) { excluidos.repetidos++; continue; }
+    vistos.add(e.correo);
+    destinatarios.push({ correo: e.correo, nombre: e.nombre, categoria: CATEGORIA_EXTRA, ref: `correo:${e.correo}` });
+    agregados++;
+  }
+  const por_categoria = agregados ? [...sel.por_categoria, { clave: CATEGORIA_EXTRA, nombre: 'Correos agregados', n: agregados }] : sel.por_categoria;
+  return { seleccion: { ...sel, destinatarios, excluidos, por_categoria }, agregados };
+}
+
 /** Reemplaza {nombre}; sin nombre no deja «Hola :» ni «Hola ,». */
 export function personalizar(texto: string, nombre: string): string {
   const n = String(nombre || '').trim();

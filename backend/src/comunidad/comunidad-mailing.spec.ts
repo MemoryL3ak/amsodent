@@ -1,4 +1,7 @@
-import { elegirDestinatarios, enlaceBaja, estadoDeEnvio, htmlMailing, leerEnlaceBaja, nombreParaSaludo, personalizar, validarContenido } from './comunidad-mailing';
+import {
+  CATEGORIA_EXTRA, elegirDestinatarios, enlaceBaja, estadoDeEnvio, htmlMailing, leerCorreosExtra, leerEnlaceBaja, nombreParaSaludo, personalizar,
+  sumarCorreosExtra, validarContenido,
+} from './comunidad-mailing';
 
 describe('Mailing a la Comunidad', () => {
   const fila = (ref: string, correo: string, extra: Record<string, any> = {}): any => ({ ref, correo, nombre: 'Ana María', fuente: 'comunidad', perfil: 'dentista', categoria: 'doctor_particular', ...extra });
@@ -88,5 +91,35 @@ describe('Mailing a la Comunidad', () => {
     expect(estadoDeEnvio(4, d, false).estado).toBe('interrumpido');
     expect(estadoDeEnvio(3, d.slice(0, 3), false).estado).toBe('terminado');
     expect(estadoDeEnvio(1, [{ fallo: 'x' }], false).estado).toBe('fallido');
+  });
+
+  describe('correos agregados a mano (2026-12-08)', () => {
+    it('lee correos separados por coma, punto y coma o líneas, con nombre opcional', () => {
+      const r = leerCorreosExtra('ana@x.cl, Pedro Soto <PEDRO@y.cl>;\n  "Luisa" <luisa@z.cl>\r\nmalo@\nana@x.cl');
+      expect(r.destinatarios).toEqual([
+        { correo: 'ana@x.cl', nombre: '' },
+        { correo: 'pedro@y.cl', nombre: 'Pedro Soto' },
+        { correo: 'luisa@z.cl', nombre: 'Luisa' },
+      ]);
+      expect(r.invalidos).toEqual(['malo@']);
+      expect(r.repetidos).toBe(1);
+      expect(leerCorreosExtra(undefined).destinatarios).toEqual([]);
+    });
+
+    it('los suma a la selección sin repetir y respeta las bajas', () => {
+      const sel = elegirDestinatarios([{ ref: 'a', correo: 'ana@x.cl', nombre: 'Ana', categoria: 'clinica_activa', fuente: 'comunidad' } as any], null, []);
+      const { seleccion, agregados } = sumarCorreosExtra(sel, [
+        { correo: 'ana@x.cl', nombre: '' },
+        { correo: 'baja@x.cl', nombre: '' },
+        { correo: 'nuevo@x.cl', nombre: 'Nuevo' },
+      ], ['BAJA@x.cl']);
+      expect(agregados).toBe(1);
+      expect(seleccion.destinatarios.map((d) => d.correo)).toEqual(['ana@x.cl', 'nuevo@x.cl']);
+      expect(seleccion.destinatarios[1]).toMatchObject({ nombre: 'Nuevo', categoria: CATEGORIA_EXTRA });
+      expect(seleccion.excluidos).toMatchObject({ repetidos: 1, de_baja: 1 });
+      expect(seleccion.por_categoria.find((c) => c.clave === CATEGORIA_EXTRA)?.n).toBe(1);
+      // La selección original no cambia.
+      expect(sel.destinatarios).toHaveLength(1);
+    });
   });
 });

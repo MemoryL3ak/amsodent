@@ -4,7 +4,8 @@ import { MailingsService } from '../mailings/mailings.service';
 import { LOGO_AMSODENT_URL, APP_PUBLICA_URL } from '../correos/logo';
 import { ComunidadService } from './comunidad.service';
 import {
-  CID_IMAGEN, MAX_DESTINATARIOS, elegirDestinatarios, enlaceBaja, estadoDeEnvio, htmlMailing, leerEnlaceBaja, validarContenido,
+  CATEGORIA_EXTRA, CID_IMAGEN, MAX_CORREOS_EXTRA, MAX_DESTINATARIOS, elegirDestinatarios, enlaceBaja, estadoDeEnvio, htmlMailing, leerCorreosExtra, leerEnlaceBaja,
+  sumarCorreosExtra, validarContenido,
 } from './comunidad-mailing';
 import { CAMPOS_PRODUCTO, MAX_PRODUCTOS, catalogoPlantillas, htmlPlantilla, nombreDePlantilla, plantillaUsaNombre, validarPlantilla } from './mailing-plantillas';
 
@@ -106,8 +107,18 @@ export class ComunidadMailingService {
     if (plantilla) problemas.push(...plantilla.problemas);
     const errImagen = this.validarImagen(imagen);
     if (errImagen) problemas.push(errImagen);
-    const [filas, bajas] = await Promise.all([this.comunidad.listar(), this.leerBajas()]);
-    const seleccion = elegirDestinatarios(filas, this.refsDe(body), bajas.bajas.map((b) => b.correo));
+    // (2026-12-08) Correos escritos a mano: se suman a la lista elegida, o van
+    // solos («Solo los correos que escribo»: no se toma ninguna fila).
+    const extras = leerCorreosExtra(body?.correos_extra);
+    const soloExtras = body?.solo_extras === true || body?.solo_extras === 'true';
+    if (extras.invalidos.length) problemas.push(`Revisa estos correos agregados, no son válidos: ${extras.invalidos.slice(0, 8).join(', ')}${extras.invalidos.length > 8 ? '…' : ''}.`);
+    if (extras.destinatarios.length > MAX_CORREOS_EXTRA) problemas.push(`Se pueden agregar hasta ${MAX_CORREOS_EXTRA} correos a mano; para más, súmalos a la comunidad.`);
+    if (soloExtras && !extras.destinatarios.length && !extras.invalidos.length) problemas.push('Escribe al menos un correo en «Correos agregados».');
+    const [filas, bajas] = await Promise.all([soloExtras ? Promise.resolve([]) : this.comunidad.listar(), this.leerBajas()]);
+    const deLista = soloExtras
+      ? { destinatarios: [], excluidos: { sin_correo: 0, correo_invalido: 0, repetidos: 0, de_baja: 0, no_encontradas: 0 }, filas: 0, por_categoria: [] }
+      : elegirDestinatarios(filas as any[], this.refsDe(body), bajas.bajas.map((b) => b.correo));
+    const { seleccion, agregados } = sumarCorreosExtra(deLista, extras.destinatarios.slice(0, MAX_CORREOS_EXTRA), bajas.bajas.map((b) => b.correo));
     if (seleccion.destinatarios.length > MAX_DESTINATARIOS) problemas.push(`Son más de ${MAX_DESTINATARIOS.toLocaleString('es-CL')} destinatarios: divide el envío por categoría.`);
     const avisos: string[] = [];
     if (!bajas.listo) avisos.push(FALTA_MIGRACION);
@@ -125,7 +136,7 @@ export class ComunidadMailingService {
         ? htmlPlantilla(plantilla.clave, plantilla.datos, personalizado ? d : { ...d, nombre: '' }, { ...marco, conImagen: contenido.con_imagen, imagenUrl: contenido.imagen_url })
         : htmlMailing(contenido, personalizado ? d : { ...d, nombre: '' }, marco);
     };
-    return { contenido, problemas, avisos, seleccion, bajas, htmlDe, plantilla: plantilla?.clave || null, aperturas, personalizado };
+    return { contenido, problemas, avisos, seleccion, bajas, htmlDe, plantilla: plantilla?.clave || null, aperturas, personalizado, agregados, soloExtras };
   }
 
   /* ── Plantillas de campaña (2026-11-26) ── */
@@ -168,6 +179,7 @@ export class ComunidadMailingService {
       destinatarios: p.seleccion.destinatarios.length,
       excluidos: p.seleccion.excluidos,
       por_categoria: p.seleccion.por_categoria,
+      agregados: p.agregados,
       muestra: p.seleccion.destinatarios.slice(0, 12).map((d) => ({ correo: d.correo, nombre: d.nombre })),
       asunto: p.contenido.asunto,
       // La vista previa es el correo del primer destinatario; la imagen la pone la pantalla (cid).
@@ -238,6 +250,10 @@ export class ComunidadMailingService {
         publico: String(body?.publico || '').slice(0, 200) || null,
         boton: p.contenido.boton_texto || null,
         personalizado: p.personalizado,
+        // (2026-12-08) Correos escritos a mano (fuera de la comunidad).
+        agregados: p.agregados,
+        correos_agregados: p.seleccion.destinatarios.filter((d) => d.categoria === CATEGORIA_EXTRA).map((d) => d.correo),
+        solo_agregados: p.soloExtras,
       },
     });
     this.logger.log(`Comunidad: mailing «${p.contenido.asunto}» iniciado por ${usuarioEmail} a ${r.total} destinatario(s) (envío ${r.envioId})`);

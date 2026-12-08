@@ -49,6 +49,21 @@ const titulo = { fontSize: 13.5, fontWeight: 700, color: "var(--text)", margin: 
 const suave = { fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 };
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 5 };
 const num = (n) => Number(n || 0).toLocaleString("es-CL");
+
+/* (2026-12-08) Correos escritos a mano: coma, punto y coma o línea; «Nombre <correo>» opcional.
+   Igual que leerCorreosExtra del servidor (comunidad-mailing.ts), que es el que manda. */
+function leerCorreos(texto) {
+  const validos = [];
+  const invalidos = [];
+  const vistos = new Set();
+  for (const t of String(texto || "").split(/[,;\n\r]+/).map((x) => x.trim()).filter(Boolean)) {
+    const m = t.match(/^(.*?)<\s*([^<>\s]+)\s*>\s*$/);
+    const correo = String(m ? m[2] : t).trim().toLowerCase();
+    if (!RE_CORREO.test(correo)) invalidos.push(t.slice(0, 60));
+    else if (!vistos.has(correo)) { vistos.add(correo); validos.push(correo); }
+  }
+  return { validos, invalidos };
+}
 const pct = (a, b) => (b > 0 ? `${Math.round((a / b) * 100)} %` : "—");
 const fechaHora = (iso) => {
   const d = new Date(iso);
@@ -173,6 +188,9 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
   // nombre de la persona ({nombre}; si el mensaje no lo usa, se agrega el saludo).
   // Sin ella, el mismo correo para todos ({nombre} se quita).
   const [personalizado, setPersonalizado] = useState(true);
+  // (2026-12-08) Correos escritos a mano (gente fuera de la comunidad): se suman
+  // al público elegido o van solos con «Solo los correos que escribo».
+  const [correosExtra, setCorreosExtra] = useState("");
   const [envios, setEnvios] = useState(null);
   const [flujos, setFlujos] = useState({}); // envío → id de su flujo de campaña (los que ya tienen)
   // El aviso de aperturas de la campana trae ?envio=<id>: ese envío parte desplegado.
@@ -190,7 +208,10 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
   // Si el público elegido deja de existir (se quitaron las marcas o el filtro), vuelve a «toda la comunidad».
   const publicoVigente = (publico === "marcadas" && !marcadas.size) || (publico === "filtro" && !hayFiltros) ? "todos" : publico;
 
+  const soloCorreos = publicoVigente === "correos";
+  const extras = useMemo(() => leerCorreos(correosExtra), [correosExtra]);
   const elegidas = useMemo(() => {
+    if (publicoVigente === "correos") return [];
     if (publicoVigente === "categorias") return registros.filter((r) => categorias.includes(r.categoria));
     if (publicoVigente === "filtro") return filtrados;
     if (publicoVigente === "marcadas") return registros.filter((r) => marcadas.has(r.ref));
@@ -198,21 +219,24 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
   }, [publicoVigente, registros, filtrados, marcadas, categorias]);
   const conCorreo = useMemo(() => new Set(elegidas.map((r) => String(r.correo || "").trim().toLowerCase()).filter((c) => RE_CORREO.test(c))).size, [elegidas]);
   const porCategoria = useMemo(() => Object.fromEntries(CATEGORIAS_COMUNIDAD.map((c) => [c.value, registros.filter((r) => r.categoria === c.value).length])), [registros]);
-  const descripcionPublico = publicoVigente === "todos"
+  const descripcionBase = publicoVigente === "todos"
     ? "Toda la comunidad"
     : publicoVigente === "categorias"
       ? `Categorías: ${CATEGORIAS_COMUNIDAD.filter((c) => categorias.includes(c.value)).map((c) => c.label).join(", ") || "ninguna"}`
-      : publicoVigente === "filtro" ? "El filtro de la lista" : "Filas marcadas en la lista";
+      : publicoVigente === "filtro" ? "El filtro de la lista" : publicoVigente === "correos" ? "Solo correos agregados" : "Filas marcadas en la lista";
+  const descripcionPublico = !soloCorreos && extras.validos.length
+    ? `${descripcionBase} + ${extras.validos.length} correo${extras.validos.length === 1 ? "" : "s"} agregado${extras.validos.length === 1 ? "" : "s"}`
+    : descripcionBase;
 
   const plantillaActual = (catalogo?.plantillas || []).find((p) => p.clave === plantilla) || null;
   const datosPlantilla = plantillaActual ? datosPlantillas[plantillaActual.clave] || plantillaActual.inicial : null;
   const datosPlantillaJson = plantillaActual ? JSON.stringify(datosPlantilla) : "";
 
   const refs = useMemo(() => (publicoVigente === "todos" ? null : elegidas.map((r) => r.ref)), [publicoVigente, elegidas]);
-  const clave = JSON.stringify([publicoVigente, refs, personalizado, asunto.trim(), plantillaActual ? [plantillaActual.clave, datosPlantillaJson] : [mensaje.trim(), botonTexto.trim(), botonUrl.trim()], imagen ? `${imagen.name}:${imagen.size}` : "", imagenUrl.trim()]);
+  const clave = JSON.stringify([publicoVigente, refs, correosExtra.trim(), personalizado, asunto.trim(), plantillaActual ? [plantillaActual.clave, datosPlantillaJson] : [mensaje.trim(), botonTexto.trim(), botonUrl.trim()], imagen ? `${imagen.name}:${imagen.size}` : "", imagenUrl.trim()]);
   const simVigente = !!sim && sim.clave === clave;
   const datosSim = simVigente ? sim.datos : null;
-  const puedeSimular = asunto.trim().length >= 3 && (plantillaActual || mensaje.trim() || imagen) && elegidas.length > 0;
+  const puedeSimular = asunto.trim().length >= 3 && (plantillaActual || mensaje.trim() || imagen) && (elegidas.length > 0 || extras.validos.length > 0);
 
   const cuerpo = (extra = {}) => {
     const fd = new FormData();
@@ -228,8 +252,10 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
     fd.append("imagen_url", imagenUrl);
     fd.append("personalizado", personalizado ? "true" : "false");
     fd.append("publico", descripcionPublico);
-    if (refs) fd.append("refs", JSON.stringify(refs));
+    if (soloCorreos) fd.append("solo_extras", "true");
+    else if (refs) fd.append("refs", JSON.stringify(refs));
     else fd.append("todos", "true");
+    fd.append("correos_extra", correosExtra);
     for (const [k, v] of Object.entries(extra)) fd.append(k, String(v));
     if (imagen) fd.append("imagen", imagen, imagen.name);
     return fd;
@@ -376,6 +402,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
     { value: "categorias", label: "Por categoría", n: null },
     ...(hayFiltros ? [{ value: "filtro", label: "El filtro de la lista", n: filtrados.length }] : []),
     ...(marcadas.size ? [{ value: "marcadas", label: "Las filas marcadas", n: marcadas.size }] : []),
+    { value: "correos", label: "Solo los correos que escribo", n: null },
   ];
   const excl = datosSim?.excluidos || null;
   const vistaPrevia = datosSim?.html ? datosSim.html.split(`cid:${datosSim.cid_imagen}`).join(imagenVista || "") : "";
@@ -429,9 +456,32 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
               </div>
             )}
             <div className="mailing-resumen-publico" style={{ marginTop: 10, fontSize: 13 }}>
-              <b>{num(elegidas.length)}</b> fila{elegidas.length === 1 ? "" : "s"} elegida{elegidas.length === 1 ? "" : "s"} · <b>{num(conCorreo)}</b> correo{conCorreo === 1 ? "" : "s"} distinto{conCorreo === 1 ? "" : "s"}
+              {soloCorreos ? (
+                <>Solo a los correos escritos abajo · <b>{num(extras.validos.length)}</b> correo{extras.validos.length === 1 ? "" : "s"}</>
+              ) : (
+                <>
+                  <b>{num(elegidas.length)}</b> fila{elegidas.length === 1 ? "" : "s"} elegida{elegidas.length === 1 ? "" : "s"} · <b>{num(conCorreo)}</b> correo{conCorreo === 1 ? "" : "s"} distinto{conCorreo === 1 ? "" : "s"}
+                  {extras.validos.length > 0 && <> · <b>+{num(extras.validos.length)}</b> agregado{extras.validos.length === 1 ? "" : "s"}</>}
+                </>
+              )}
               {elegidas.length === 0 && publicoVigente === "categorias" ? <span style={{ color: "#b45309" }}> · elige al menos una categoría</span> : null}
             </div>
+            <label className="mailing-correos-extra" style={{ display: "block", marginTop: 10 }}>
+              <span style={etiqueta}>Correos agregados {soloCorreos ? "" : "(opcional)"}</span>
+              <textarea
+                className="input"
+                rows={2}
+                value={correosExtra}
+                onChange={(e) => setCorreosExtra(e.target.value.slice(0, 20000))}
+                disabled={!!ocupado}
+                placeholder="ana@clinica.cl, Pedro Soto <pedro@correo.cl>"
+                style={{ width: "100%", resize: "vertical", minHeight: 44, fontSize: 13 }}
+              />
+              <span style={{ ...suave, display: "block", marginTop: 4 }}>
+                Destinatarios que no están en la comunidad, separados por coma o uno por línea. Con «Nombre &lt;correo&gt;» el saludo lleva ese nombre. Quien se dio de baja no lo recibe.
+                {extras.invalidos.length > 0 && <span style={{ color: "#b45309", display: "block" }}>No son correos válidos: {extras.invalidos.slice(0, 5).join(", ")}{extras.invalidos.length > 5 ? "…" : ""}</span>}
+              </span>
+            </label>
           </div>
 
           <div style={{ ...caja, display: "flex", flexDirection: "column", gap: 12 }} className="mailing-contenido">
@@ -555,7 +605,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
               {datosSim.problemas?.length > 0 && <Aviso tipo="error">{datosSim.problemas.join(" ")}</Aviso>}
               {(datosSim.avisos || []).map((a) => <Aviso key={a}>{a}</Aviso>)}
               <div className="resultado-simulacion-mailing" style={{ border: "1px solid #bbf7d0", background: "#f0fdf4", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#14532d", lineHeight: 1.55 }}>
-                <b>Simulación: llegaría a {num(datosSim.destinatarios)} persona{datosSim.destinatarios === 1 ? "" : "s"}</b> de {num(datosSim.filas)} fila{datosSim.filas === 1 ? "" : "s"} elegida{datosSim.filas === 1 ? "" : "s"}.
+                <b>Simulación: llegaría a {num(datosSim.destinatarios)} persona{datosSim.destinatarios === 1 ? "" : "s"}</b> {soloCorreos ? "de los correos agregados" : <>de {num(datosSim.filas)} fila{datosSim.filas === 1 ? "" : "s"} elegida{datosSim.filas === 1 ? "" : "s"}{datosSim.agregados ? ` y ${num(datosSim.agregados)} correo${datosSim.agregados === 1 ? "" : "s"} agregado${datosSim.agregados === 1 ? "" : "s"}` : ""}</>}.
                 {excl && (excl.sin_correo + excl.correo_invalido + excl.repetidos + excl.de_baja + excl.no_encontradas > 0) && (
                   <> Quedan fuera: {[
                     excl.sin_correo && `${num(excl.sin_correo)} sin correo`,

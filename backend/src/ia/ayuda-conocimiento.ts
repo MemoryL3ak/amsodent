@@ -2000,6 +2000,11 @@ girasol 🌻). Hoy ayuda en:
     confirmación. Casilla «Correos personalizados» en el mailing: marcada,
     saludo con el nombre de cada persona (si el mensaje no usa {nombre} se
     agrega «Hola {nombre}:»); desmarcada, el mismo correo para todos.
+    CORREOS AGREGADOS: en «1. Para quién» se pueden escribir correos de gente
+    que no está en la comunidad (coma o uno por línea; «Nombre <correo>» para
+    el saludo). Se suman al público elegido sin repetir, o van solos con «Solo
+    los correos que escribo». Las bajas se respetan; un correo mal escrito
+    bloquea la simulación hasta corregirlo.
   · RECEPCIÓN DE STOCK: el lápiz de la columna «Documento» corrige tipo, número
     y fecha del documento (queda «Corregido» con historial; Bsale no cambia).
   · POSTVENTA: «Tomar» deja como responsable a quien toma. Barra de novedades
