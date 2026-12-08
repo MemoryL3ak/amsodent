@@ -5,6 +5,7 @@ import {
   X, Upload, Eye, Users, Flame, GraduationCap, FileText, Siren, RefreshCw,
 } from "lucide-react";
 import { api } from "../lib/api";
+import CampoFecha from "./ui/CampoFecha";
 
 /* ============================================================================
    Prevención de Riesgos — Decreto Supremo 44/2023
@@ -387,10 +388,10 @@ export default function PrevencionSST({ notificar }) {
               <input className="sst-input" value={docEdit.version || ""} onChange={(e) => setDocEdit((d) => ({ ...d, version: e.target.value }))} placeholder="1.0" />
             </Campo>
             <Campo label="Fecha aprobación">
-              <input type="date" className="sst-input" value={docEdit.fecha_aprobacion || ""} onChange={(e) => setDocEdit((d) => ({ ...d, fecha_aprobacion: e.target.value }))} />
+              <CampoFecha type="date" className="sst-input" value={docEdit.fecha_aprobacion || ""} onChange={(e) => setDocEdit((d) => ({ ...d, fecha_aprobacion: e.target.value }))} />
             </Campo>
             <Campo label="Próxima revisión">
-              <input type="date" className="sst-input" value={docEdit.proxima_revision || ""} onChange={(e) => setDocEdit((d) => ({ ...d, proxima_revision: e.target.value }))} />
+              <CampoFecha type="date" className="sst-input" value={docEdit.proxima_revision || ""} onChange={(e) => setDocEdit((d) => ({ ...d, proxima_revision: e.target.value }))} />
             </Campo>
           </div>
           <Campo label="Aprobado por (representante legal)">
@@ -422,7 +423,7 @@ export default function PrevencionSST({ notificar }) {
               </select>
             </Campo>
             <Campo label="Fecha">
-              <input type="date" className="sst-input" value={actEdit.fecha || ""} onChange={(e) => setActEdit((a) => ({ ...a, fecha: e.target.value }))} />
+              <CampoFecha type="date" className="sst-input" value={actEdit.fecha || ""} onChange={(e) => setActEdit((a) => ({ ...a, fecha: e.target.value }))} />
             </Campo>
           </div>
           <Campo label="Título">
@@ -516,7 +517,7 @@ export default function PrevencionSST({ notificar }) {
               </select>
             </Campo>
             <Campo label="Fecha y hora">
-              <input type="datetime-local" className="sst-input" value={incEdit.fecha_hora || ""} onChange={(e) => setIncEdit((i) => ({ ...i, fecha_hora: e.target.value }))} />
+              <CampoFecha type="datetime-local" className="sst-input" value={incEdit.fecha_hora || ""} onChange={(e) => setIncEdit((i) => ({ ...i, fecha_hora: e.target.value }))} />
             </Campo>
           </div>
           <Campo label="Lugar">
@@ -581,7 +582,7 @@ export default function PrevencionSST({ notificar }) {
           </div>
           {incEdit.denunciado_oa && incEdit.tipo !== "incidente_peligroso" && (
             <Campo label="Fecha de la denuncia">
-              <input type="date" className="sst-input" value={incEdit.fecha_denuncia || ""} onChange={(e) => setIncEdit((i) => ({ ...i, fecha_denuncia: e.target.value }))} />
+              <CampoFecha type="date" className="sst-input" value={incEdit.fecha_denuncia || ""} onChange={(e) => setIncEdit((i) => ({ ...i, fecha_denuncia: e.target.value }))} />
             </Campo>
           )}
           <AdjuntarArchivo

@@ -62,6 +62,12 @@ export class PostventaController {
     return this.postventa.tomar(id, await this.postventa.usuario(req));
   }
 
+  // (2026-12-08) Al abrir la solicitud, sus avisos de la campana quedan leídos.
+  @Post(':id/vista')
+  async vista(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.postventa.marcarVista(id, await this.postventa.usuario(req));
+  }
+
   @Post(':id/comentario')
   async comentar(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
     return this.postventa.comentar(id, await this.postventa.usuario(req), body || {});

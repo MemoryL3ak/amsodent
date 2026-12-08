@@ -10,7 +10,7 @@ import VentanaLlamada from "./VentanaLlamada";
 import DetalleContacto from "./DetalleContacto";
 import { Aviso, ChipEstado, ChipPaso } from "./Piezas";
 import { PanelWhatsapp, VentanaWhatsapp } from "./PanelWhatsapp";
-import { ESTADOS_CONTACTO, ESTADO_WSP, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceCuanto, num, pasoDe, siguientePaso, sinTildes, usuarioCorto } from "./comun";
+import { ESTADOS_CONTACTO, ESTADO_WSP, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceCuanto, nombreRuta, num, pasoDe, pasosDe, siguientePaso, sinTildes, usuarioCorto } from "./comun";
 
 /* ── Una campaña: embudo y bandeja de contactos (2026-12-03) ─────────────────
    Arriba, el embudo de los tres pasos (Mailing → WhatsApp → Llamada), que
@@ -262,7 +262,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       <ConfirmModal
         open={!!wspAbierto}
         title="¿Le escribiste por WhatsApp?"
-        message={wspAbierto ? `Se abrió el chat de ${wspAbierto.nombre || wspAbierto.email} con el mensaje escrito. Si lo enviaste, márcalo: desde ahora corren los ${campana.dias_whatsapp} día(s) de espera antes de pasar a Llamada.` : ""}
+        message={wspAbierto ? `Se abrió el chat de ${wspAbierto.nombre || wspAbierto.email} con el mensaje escrito. Si lo enviaste, márcalo: desde ahora corren los ${campana.dias_whatsapp} día(s) de espera antes de ${siguientePaso("whatsapp", pasosDe(campana)) ? `pasar a ${pasoDe(siguientePaso("whatsapp", pasosDe(campana))).nombre}` : "cerrarlo sin respuesta"}.` : ""}
         confirmText="Sí, WhatsApp enviado"
         cancelText="Todavía no"
         confirmTone="success"
@@ -283,6 +283,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       {llamada && (
         <VentanaLlamada
           contacto={llamada}
+          siguiente={siguientePaso("llamada", pasosDe(campana))}
           onCerrar={() => setLlamada(null)}
           onGuardar={async (d) => { const ok = await accion([llamada.id], "llamada", d); if (ok) setLlamada(null); return ok; }}
         />
@@ -306,7 +307,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
               <span className={`badge ${cerrada ? "badge-neutral" : "badge-success"}`}>{cerrada ? "Cerrada" : "Activa"}</span>
             </div>
             <div style={{ fontSize: 12.5, color: "var(--text-soft)", overflowWrap: "anywhere" }}>
-              Mailing «{campana.envio?.asunto || `envío ${campana.envio_id}`}»{campana.envio?.creado_at ? ` · enviado el ${fechaHora(campana.envio.creado_at)}` : ""} · {num(contactos.length)} contacto{contactos.length === 1 ? "" : "s"}
+              Ruta: <b style={{ color: "var(--text)" }}>{nombreRuta(pasosDe(campana))}</b> · Mailing «{campana.envio?.asunto || `envío ${campana.envio_id}`}»{campana.envio?.creado_at ? ` · enviado el ${fechaHora(campana.envio.creado_at)}` : ""} · {num(contactos.length)} contacto{contactos.length === 1 ? "" : "s"}
             </div>
           </div>
         </div>
@@ -360,7 +361,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
         </div>
         <div className="filter-field">
           <label className="filter-label">Paso</label>
-          <DropdownSelect value={fPaso} onChange={setFPaso} minWidth={180} options={[{ value: "", label: "Los tres pasos" }, { value: "mailing", label: "Mailing" }, { value: "whatsapp", label: "WhatsApp" }, { value: "llamada", label: "Llamada" }]} />
+          <DropdownSelect value={fPaso} onChange={setFPaso} minWidth={180} options={[{ value: "", label: "Todos los pasos" }, ...pasosDe(campana).map((p) => ({ value: p, label: pasoDe(p).nombre }))]} />
         </div>
         <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={() => { setBuscar(""); setFPaso(""); setFEstado("en_curso"); }} />
       </div>
@@ -416,7 +417,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
               const expandido = abierto === c.id;
               const espera = esperaDe(c, campana, ahora);
               const ultima = (c.historial || [])[(c.historial || []).length - 1] || null;
-              const sig = siguientePaso(c.paso);
+              const sig = siguientePaso(c.paso, pasosDe(campana));
               const enCurso = c.estado === "en_curso";
               return (
                 <Fragment key={c.id}>

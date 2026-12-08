@@ -7,7 +7,7 @@ import { NOMBRE_RESULTADO, pasoDe } from "./comun";
    en un <style> local para no tocar styles.css). */
 
 const ESTILOS = `
-.fc-embudo { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); gap: 6px; align-items: stretch; margin-bottom: 12px; }
+.fc-embudo { display: grid; grid-template-columns: var(--fc-cols, minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr)); gap: 6px; align-items: stretch; margin-bottom: 12px; }
 .fc-paso { --fc-color: var(--primary-dark); --fc-bg: var(--primary-light); text-align: left; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 10px 12px; cursor: pointer; font-family: inherit; color: var(--text); min-width: 0; display: flex; flex-direction: column; gap: 3px; transition: border-color .15s, background .15s, box-shadow .15s; }
 .fc-paso:hover { border-color: var(--fc-color); }
 .fc-paso.activo { border-color: var(--fc-color); background: var(--fc-bg); box-shadow: inset 0 0 0 1px var(--fc-color); }

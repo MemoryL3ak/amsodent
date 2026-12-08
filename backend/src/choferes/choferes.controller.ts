@@ -119,6 +119,38 @@ export class ChoferesController {
     return this.choferes.listarDespachosPendientes();
   }
 
+  // (2026-12-08) Quitar guías del listado «Por despachar» (sin borrarlas) y devolverlas.
+  @UseGuards(AdminGuard)
+  @Post('despachos/descartar')
+  async descartarDespachos(@Req() req: any, @Body() body: any) {
+    return this.choferes.descartarDespachos(body, req?.user?.email || null);
+  }
+
+  @UseGuards(AdminGuard)
+  @Get('despachos/descartados')
+  async despachosDescartados() {
+    return this.choferes.listarDescartados();
+  }
+
+  @UseGuards(AdminGuard)
+  @Post('despachos/restaurar')
+  async restaurarDespachos(@Body() body: any) {
+    return this.choferes.restaurarDespachos(body);
+  }
+
+  // (2026-12-08) Ruta del día de un chofer (despachos y retiros en orden).
+  @UseGuards(AdminGuard)
+  @Get('rutas')
+  async rutaDelDia(@Query('chofer_id') choferId: string, @Query('fecha') fecha: string) {
+    return this.choferes.rutaDelDia(String(choferId || ''), String(fecha || ''));
+  }
+
+  @UseGuards(AdminGuard)
+  @Put('rutas')
+  async guardarRuta(@Req() req: any, @Body() body: any) {
+    return this.choferes.guardarRuta(body, req?.user?.email || null);
+  }
+
   @UseGuards(AdminGuard)
   @Get('viajes')
   async listarViajes(@Query('chofer_id') choferId?: string, @Query('estado') estado?: string) {

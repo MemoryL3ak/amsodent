@@ -21,6 +21,7 @@ import {
   Download,
   RefreshCw,
 } from "lucide-react";
+import CampoFecha from "../components/ui/CampoFecha";
 
 const TEAL = "#25b7bd";
 const TEAL_OSC = "#178a8f";
@@ -413,11 +414,11 @@ export default function MonitoreoMarcajes() {
       >
         <div>
           <label style={lblF}>Desde</label>
-          <input type="date" className="mm-input" value={filtroDesde} onChange={(e) => setFiltroDesde(e.target.value)} />
+          <CampoFecha type="date" className="mm-input" value={filtroDesde} onChange={(e) => setFiltroDesde(e.target.value)} />
         </div>
         <div>
           <label style={lblF}>Hasta</label>
-          <input type="date" className="mm-input" value={filtroHasta} onChange={(e) => setFiltroHasta(e.target.value)} />
+          <CampoFecha type="date" className="mm-input" value={filtroHasta} onChange={(e) => setFiltroHasta(e.target.value)} />
         </div>
         <div>
           <label style={lblF}>Email</label>

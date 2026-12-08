@@ -7,6 +7,8 @@ import { PedidosFlujoService } from '../stock-clientes/pedidos-flujo.service';
 import {
   ACCIONES,
   CATEGORIAS,
+  CATEGORIAS_INTERNAS,
+  categoriasPortal,
   DETALLE_MAX,
   ESTADOS,
   Estado,
@@ -219,8 +221,12 @@ export class PostventaService {
       throw new BadRequestException(error.message);
     }
     const filas = (data || []) as any[];
-    const acciones = await this.accionesDe(filas.map((s) => Number(s.id)));
-    return { listo: true, mensaje: null, solicitudes: filas.map((s) => this.fila(s, acciones.get(Number(s.id)) || [])) };
+    const [acciones, novedades] = await Promise.all([this.accionesDe(filas.map((s) => Number(s.id))), this.novedadesDe(u.email)]);
+    return {
+      listo: true,
+      mensaje: null,
+      solicitudes: filas.map((s) => ({ ...this.fila(s, acciones.get(Number(s.id)) || []), novedad: novedades.get(Number(s.id)) || null })),
+    };
   }
 
   /* Acciones registradas (NC, factura, guía) de varias solicitudes, para la tabla. */
@@ -403,8 +409,11 @@ export class PostventaService {
   async cotizacionesDeCliente(rutIn: string) {
     const rut = normalizarRut(rutIn);
     if (rut.length < 2) throw new BadRequestException('Indica el RUT del cliente.');
-    const [lics, cartera] = await Promise.all([this.cotizacionesDeRut(rut), vendedorDeCartera(this.db as any, rut).catch(() => null)]);
-    return { rut, vendedor_cartera: cartera, cotizaciones: lics.map((l) => this.resumenCotizacion(l)) };
+    const [lics, cartera] = await Promise.all([this.cotizacionesDeRut(rut, 200), vendedorDeCartera(this.db as any, rut).catch(() => null)]);
+    // (2026-12-08) Pedido de Ariel: «en el listado de cotizaciones solo
+    // desplegar las Adjudicadas».
+    const adjudicadas = lics.filter((l) => /^adjudicad/i.test(String(l.estado || '').trim())).slice(0, 80);
+    return { rut, vendedor_cartera: cartera, cotizaciones: adjudicadas.map((l) => this.resumenCotizacion(l)) };
   }
 
   /* Una cotización con sus documentos y productos, para elegir lo afectado. */
@@ -601,6 +610,73 @@ export class PostventaService {
     }
   }
 
+  /* (2026-12-08) El responsable también se entera de los comentarios de otros
+     (si no es quien comenta ni ya recibió el aviso como creador). */
+  private async avisarResponsable(sol: any, u: UsuarioCtx, evento: EventoAvance) {
+    try {
+      const responsable = correoValido(sol.vendedor_email);
+      const actor = String(u.email || '').trim().toLowerCase();
+      if (!responsable || responsable === actor || responsable === destinoAvance(sol, u.email)) return;
+      const mensaje = mensajeAvisoAvance({ id: Number(sol.id), evento, por: u.nombre, cliente_nombre: sol.cliente_nombre });
+      await this.campana([responsable], sol, mensaje, 'postventa_avance', {
+        evento,
+        estado: sol.estado,
+        estado_nombre: nombreEstado(sol.estado),
+        por: u.nombre || u.email || null,
+        accion: null,
+        documento_numero: null,
+        responsable,
+      });
+    } catch (e: any) {
+      this.logger.warn(`Postventa ${sol?.id}: aviso al responsable (${evento}) falló: ${e?.message || e}`);
+    }
+  }
+
+  /* (2026-12-08) Pedido de Ariel: «detallar en el mismo módulo de postventa
+     cuando haya comentarios nuevos o nuevos tickets asignados». Se leen los
+     avisos SIN LEER de la campana de este usuario (notificaciones postventa_*)
+     y se marcan como leídos al abrir la solicitud. */
+  private async novedadesDe(email: string | null): Promise<Map<number, { nueva: boolean; comentario: boolean; avance: boolean }>> {
+    const mapa = new Map<number, { nueva: boolean; comentario: boolean; avance: boolean }>();
+    const yo = correoValido(email);
+    if (!yo) return mapa;
+    const { data, error } = await this.db
+      .from('notificaciones')
+      .select('tipo, metadata')
+      .eq('user_email', yo)
+      .in('tipo', ['postventa_solicitud', 'postventa_asignada', 'postventa_avance'])
+      .is('leida_at', null)
+      .order('id', { ascending: false })
+      .limit(500);
+    if (error) return mapa;
+    for (const n of (data || []) as any[]) {
+      const id = Number(n?.metadata?.solicitud_id) || 0;
+      if (!id) continue;
+      const m = mapa.get(id) || { nueva: false, comentario: false, avance: false };
+      if (n.tipo === 'postventa_avance') {
+        if (n?.metadata?.evento === 'comentario') m.comentario = true;
+        else m.avance = true;
+      } else m.nueva = true;
+      mapa.set(id, m);
+    }
+    return mapa;
+  }
+
+  async marcarVista(id: number, u: UsuarioCtx) {
+    await this.cargar(id, u);
+    const yo = correoValido(u.email);
+    if (!yo) return { ok: true };
+    const { error } = await this.db
+      .from('notificaciones')
+      .update({ leida_at: new Date().toISOString() })
+      .eq('user_email', yo)
+      .in('tipo', ['postventa_solicitud', 'postventa_asignada', 'postventa_avance'])
+      .eq('metadata->>solicitud_id', String(Number(id)))
+      .is('leida_at', null);
+    if (error) this.logger.warn(`Postventa ${id}: no se marcaron como leídos los avisos: ${error.message}`);
+    return { ok: true };
+  }
+
   /* ── Bitácora y avisos al cliente ─────────────────────────────────────── */
   private async anotar(sol: any, u: UsuarioCtx, g: { tipo: TipoGestion; detalle?: string | null; estado_nuevo?: Estado | null; documento_numero?: string | null; documento_id?: number | null; visible_cliente: boolean }) {
     const { data, error } = await this.db
@@ -675,9 +751,10 @@ export class PostventaService {
     return this.detalle(id, u);
   }
 
-  // Quien toma una solicitud sin responsable queda como su responsable.
+  // (2026-12-08) Pedido de Ariel: «cuando alguien le dé a "Tomar", ese usuario
+  // debe quedar como responsable» (antes solo si no había responsable).
   private alTomar(sol: any, u: UsuarioCtx) {
-    return { tomada_at: new Date().toISOString(), tomada_por: u.email || null, vendedor_email: correoValido(sol.vendedor_email) || correoValido(u.email) };
+    return { tomada_at: new Date().toISOString(), tomada_por: u.email || null, vendedor_email: correoValido(u.email) || correoValido(sol.vendedor_email) };
   }
 
   async comentar(id: number, u: UsuarioCtx, body: any) {
@@ -690,6 +767,7 @@ export class PostventaService {
     await this.tocar(Number(sol.id));
     if (visible) await this.avisarCliente(sol, u, { tipo: 'comentario' });
     await this.avisarCreador(sol, u, 'comentario');
+    await this.avisarResponsable(sol, u, 'comentario');
     return this.detalle(id, u);
   }
 
@@ -862,7 +940,7 @@ export class PostventaService {
     } catch {
       /* sin pedidos del portal */
     }
-    return { categorias: CATEGORIAS.map((c) => ({ clave: c.clave, nombre: c.nombre })), documentos: documentos.slice(0, 400), pedidos };
+    return { categorias: categoriasPortal(), documentos: documentos.slice(0, 400), pedidos };
   }
 
   /* Productos de una cotización del cliente, para marcar los afectados. */
@@ -878,6 +956,7 @@ export class PostventaService {
     if (rut.length < 2) throw new ForbiddenException('Sesión del portal inválida.');
     const v = validarNueva(body);
     if ('error' in v) throw new BadRequestException(v.error);
+    if (CATEGORIAS_INTERNAS.includes(v.datos.categoria)) throw new BadRequestException('Elige la categoría de la solicitud.');
 
     // Tope por usuario: evita que un formulario abierto (o un abuso) llene la bandeja.
     const desde = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

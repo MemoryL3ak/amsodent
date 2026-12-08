@@ -2227,7 +2227,8 @@ function EstadoMpCotizaciones({ setToast }) {
   async function aplicar() {
     const cambios = discrepancias
       .filter((f) => elegidas.has(f.id))
-      .map((f) => ({ id: f.id, estado: f.sugerencia }));
+      // (2026-12-08) Las perdidas van con su motivo de pérdida automático.
+      .map((f) => ({ id: f.id, estado: f.sugerencia, motivo: f.detalle_perdida || f.motivo || null, motivo_perdida: f.motivo_perdida || null, motivo_perdida_otro: f.motivo_perdida_otro || null }));
     if (!cambios.length) return;
     if (!window.confirm(`¿Actualizar el estado de ${cambios.length} cotización(es) según Mercado Público?`)) return;
     setAplicando(true);

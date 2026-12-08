@@ -1,4 +1,4 @@
-import { Cambio, ContactoFlujo, EntradaHistorial, ReglasCampana, mensajeWhatsapp, nombrePaso, telefonoWhatsapp } from './campanas-flujo';
+import { Cambio, ContactoFlujo, EntradaHistorial, Paso, PASOS_OMISION, ReglasCampana, mensajeWhatsapp, nombrePaso, siguienteDe, telefonoWhatsapp } from './campanas-flujo';
 
 /* ── Flujo de campaña: envío AUTOMÁTICO del WhatsApp (2026-12-03) ────────────
    Ariel eligió que el paso WhatsApp lo envíe la plataforma con un número
@@ -237,12 +237,19 @@ export function cambioEnviado(c: ContactoFlujo, d: { numero: string; idMensaje: 
   };
 }
 
-/** El número no tiene WhatsApp: no se le puede escribir, así que pasa a Llamada. */
-export function cambioSinWhatsapp(c: ContactoFlujo, numero: string, ahora: Date): Cambio {
+/** El número no tiene WhatsApp: no se le puede escribir, así que pasa al paso
+    siguiente de la ruta (2026-12-08; la de siempre: Llamada). Si WhatsApp era
+    el último paso, queda cerrado «sin teléfono». */
+export function cambioSinWhatsapp(c: ContactoFlujo, numero: string, ahora: Date, pasos: Paso[] = PASOS_OMISION): Cambio {
   const iso = ahora.toISOString();
+  const sig = siguienteDe('whatsapp', pasos);
+  const error = { whatsapp_estado: 'error' as const, whatsapp_error: `El +${numero} no tiene WhatsApp.`, whatsapp_cola_at: null };
+  if (!sig) {
+    return { cambios: { ...error, estado: 'cerrado', resultado: 'sin_telefono' }, entrada: entradaSistema(iso, 'whatsapp_sin_cuenta', `El +${numero} no tiene WhatsApp y era el último paso: queda cerrado.`) };
+  }
   return {
-    cambios: { paso: 'llamada', paso_desde: iso, whatsapp_estado: 'error', whatsapp_error: `El +${numero} no tiene WhatsApp.`, whatsapp_cola_at: null },
-    entrada: entradaSistema(iso, 'whatsapp_sin_cuenta', `El +${numero} no tiene WhatsApp: pasa a Llamada.`),
+    cambios: { ...error, paso: sig, paso_desde: iso },
+    entrada: entradaSistema(iso, 'whatsapp_sin_cuenta', `El +${numero} no tiene WhatsApp: pasa a ${nombrePaso(sig)}.`),
   };
 }
 
@@ -307,11 +314,11 @@ export function cambioAtascado(c: ContactoFlujo, ahora: Date): Cambio {
  * «failed» (no se entregó → queda con error para escribirle a mano) y «read»
  * (lo leyó: se anota una vez, le sirve a quien llama). El resto, null.
  */
-export function cambioEntrega(c: ContactoFlujo, estado: string, descripcion: string | null, ahora: Date): Cambio | null {
+export function cambioEntrega(c: ContactoFlujo, estado: string, descripcion: string | null, ahora: Date, pasos: Paso[] = PASOS_OMISION): Cambio | null {
   const iso = ahora.toISOString();
   const numero = c.whatsapp_destino || telefonoWhatsapp(c.telefono) || '';
   if (estado === 'noAccount') {
-    if (c.estado === 'en_curso' && c.paso === 'whatsapp') return cambioSinWhatsapp(c, numero, ahora);
+    if (c.estado === 'en_curso' && c.paso === 'whatsapp') return cambioSinWhatsapp(c, numero, ahora, pasos);
     return { cambios: { whatsapp_estado: 'error', whatsapp_error: `El +${numero} no tiene WhatsApp.` }, entrada: entradaSistema(iso, 'whatsapp_sin_cuenta', `El +${numero} no tiene WhatsApp.`) };
   }
   if (estado === 'failed') {

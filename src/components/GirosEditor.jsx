@@ -6,12 +6,15 @@ import { GIRO_MAX, GIROS_MAX, normalizarGiros } from "../lib/giros";
    giro, el primero es el principal (la estrella de otro lo pasa adelante), la
    × lo quita y abajo se escribe uno nuevo (Enter o «Agregar»). `value` y
    `onChange` usan la lista guardada en clientes.giros. */
-export default function GirosEditor({ value, onChange, disabled = false, placeholder = "Ej: Clínica dental" }) {
+export default function GirosEditor({ value, onChange, disabled = false, placeholder = "Ej: Clínica dental", minimo = 0 }) {
   const [texto, setTexto] = useState("");
   const giros = normalizarGiros(value);
   const lleno = giros.length >= GIROS_MAX;
+  // (2026-12-08) Con `minimo`, un giro más corto no se agrega.
+  const corto = minimo > 0 && texto.trim() !== "" && texto.replace(/\s+/g, " ").trim().length < minimo;
 
   function agregar() {
+    if (corto) return;
     const siguiente = normalizarGiros([...giros, texto]);
     setTexto("");
     if (siguiente.length !== giros.length) onChange?.(siguiente);
@@ -71,11 +74,18 @@ export default function GirosEditor({ value, onChange, disabled = false, placeho
             placeholder={lleno ? `Máximo ${GIROS_MAX} giros` : giros.length ? "Agregar otro giro…" : placeholder}
             onChange={(e) => setTexto(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); agregar(); } }}
+            // Al salir del campo, el giro escrito se agrega solo (si cumple el mínimo).
+            onBlur={() => { if (texto.trim() && !corto && !lleno) agregar(); }}
             aria-label="Nuevo giro"
           />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={agregar} disabled={lleno || !texto.trim()} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={agregar} disabled={lleno || !texto.trim() || corto} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             <Plus size={13} /> Agregar
           </button>
+        </div>
+      )}
+      {corto && (
+        <div className="field-hint" style={{ color: "#b45309" }}>
+          El giro debe tener al menos {minimo} caracteres.
         </div>
       )}
       <div className="field-hint">

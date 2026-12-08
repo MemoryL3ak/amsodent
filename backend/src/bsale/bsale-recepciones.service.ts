@@ -53,6 +53,7 @@ import { MIGRACION_EDICION_RECEPCION, edicionesDe, prepararCorreccion, puedeDeja
 ============================================================================ */
 
 const MIGRACION = 'Falta aplicar la migración 20261106_recepciones_stock.sql en Supabase.';
+const MIGRACION_DOCUMENTO_RECEPCION = 'Falta aplicar la migración 20261208_recepcion_documento_ediciones.sql en Supabase (corrección del documento de la recepción).';
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_LINEAS = 200;
 
@@ -489,6 +490,8 @@ export class BsaleRecepcionesService {
       error: r.error || null,
       usuario_email: r.usuario_email || '',
       created_at: r.created_at,
+      // (2026-12-08) Rastro de las correcciones del documento (columna Documento).
+      documento_ediciones: Array.isArray(r.documento_ediciones) ? r.documento_ediciones.slice(-20) : [],
       lineas: lineas.map((l) => ({
         // (2026-12-03) El id de la línea permite corregirla; `ediciones` es el rastro de sus correcciones.
         id: Number(l.id) > 0 ? Number(l.id) : null,
@@ -559,6 +562,47 @@ export class BsaleRecepcionesService {
       if (eTot) avisos.push(`La línea se corrigió, pero no se pudo actualizar el costo total de la recepción: ${eTot.message.slice(0, 120)}`);
     }
     this.logger.log(`Recepción ${recepcionId}, línea ${lineaId} corregida por ${email}: ${JSON.stringify(correccion.antes)} → ${JSON.stringify(correccion.despues)}`);
+    return { ok: true, recepcion: await this.porId(recepcionId), avisos };
+  }
+
+  /* ── Corregir el documento de una recepción (2026-12-08) ──────────────────
+     Pedido de Ariel: «permitir editar la columna Documento en la sección
+     Recepción de stock». Se corrige el tipo, el número y la fecha del
+     documento en la plataforma (Bsale no se toca: su recepción ya quedó con el
+     texto que se mandó). Cada corrección queda en documento_ediciones. */
+  async corregirDocumento(recepcionId: number, body: any, email: string) {
+    const { data: cab, error: eCab } = await this.db.from('recepciones_stock').select('*').eq('id', recepcionId).maybeSingle();
+    if (eCab) throw new BadRequestException(this.sinTabla(eCab) ? MIGRACION : eCab.message);
+    if (!cab) throw new NotFoundException('Esa recepción no existe.');
+    if (cab.estado === 'en_proceso') throw new BadRequestException('Esa recepción todavía se está registrando: espera a que termine.');
+    if (!('documento_ediciones' in (cab as any))) throw new BadRequestException(MIGRACION_DOCUMENTO_RECEPCION);
+
+    const tipo = TIPOS_DOCUMENTO.find((t) => t.clave === String(body?.tipo_documento || cab.tipo_documento || '')) || null;
+    if (!tipo) throw new BadRequestException('Elige el tipo de documento: guía, factura, despacho interno o sin documento.');
+    const numeroDoc = tipo.conNumero ? texto(body?.documento_numero, 40) : '';
+    if (tipo.conNumero && !numeroDoc) throw new BadRequestException(`Escribe el número de la ${tipo.nombre.toLowerCase()}.`);
+    const fechaCruda = String(body?.documento_fecha ?? '').trim();
+    if (fechaCruda && !RE_FECHA.test(fechaCruda)) throw new BadRequestException('La fecha del documento no es válida.');
+    const fecha = fechaCruda || null;
+
+    const antes = { tipo_documento: cab.tipo_documento, documento_numero: cab.documento_numero || null, documento_fecha: cab.documento_fecha ? String(cab.documento_fecha).slice(0, 10) : null };
+    const despues = { tipo_documento: tipo.clave, documento_numero: numeroDoc || null, documento_fecha: fecha };
+    if (antes.tipo_documento === despues.tipo_documento && antes.documento_numero === despues.documento_numero && antes.documento_fecha === despues.documento_fecha) {
+      return { ok: true, recepcion: await this.porId(recepcionId), avisos: ['No había cambios que guardar.'] };
+    }
+    const ediciones = [...(Array.isArray(cab.documento_ediciones) ? cab.documento_ediciones : []), { at: new Date().toISOString(), por: email || null, antes, despues }].slice(-40);
+    const { error: eUp } = await this.db.from('recepciones_stock').update({ ...despues, documento_ediciones: ediciones }).eq('id', recepcionId);
+    if (eUp) throw new BadRequestException(/documento_ediciones/i.test(String(eUp.message)) ? MIGRACION_DOCUMENTO_RECEPCION : eUp.message);
+
+    const avisos: string[] = [];
+    // Solo un aviso: otro registro con el mismo documento (puede ser una recepción en dos partes).
+    if (despues.documento_numero) {
+      const { data: otras } = await this.db.from('recepciones_stock').select('id').eq('tipo_documento', despues.tipo_documento).eq('documento_numero', despues.documento_numero).neq('id', recepcionId).neq('estado', 'en_proceso').limit(3);
+      const ids = ((otras || []) as any[]).map((o) => `#${o.id}`);
+      if (ids.length) avisos.push(`La ${tipo.nombre.toLowerCase()} N° ${despues.documento_numero} también está en la recepción ${ids.join(', ')}.`);
+    }
+    if (Number(cab.bsale_reception_id) > 0) avisos.push('En Bsale la recepción conserva el documento con que se registró: la corrección queda en la plataforma.');
+    this.logger.log(`Recepción ${recepcionId}: documento corregido por ${email}: ${JSON.stringify(antes)} → ${JSON.stringify(despues)}`);
     return { ok: true, recepcion: await this.porId(recepcionId), avisos };
   }
 

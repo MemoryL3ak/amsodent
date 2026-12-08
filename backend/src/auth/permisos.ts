@@ -71,6 +71,10 @@ export const MODULOS: string[] = [
   'actualizar_precios',
   // (2026-10-16) Gestión de compras: adjudicadas vs. stock; asignable por perfil.
   'gestion_compras',
+  // (2026-12-08) Pedido de Ariel: «expandir Gestión de compras al rol vendedor,
+  // solo la sección Cotizaciones y solo sus cotizaciones». Lo traen por rol
+  // ventas y ventas_especial (y se puede dar por perfil).
+  'gestion_compras_propias',
   // (2026-11-03) Proveedores y Órdenes de Compra a proveedores por perfil
   // (pedido de Ariel: «habilitar módulo de abastecimiento a Francisco»).
   // Antes eran solo admin por el menú y el backend no los restringía.
@@ -123,6 +127,10 @@ function normRol(rol?: string): string {
   return String(rol || '').trim().toLowerCase();
 }
 
+/* (2026-12-08) Roles de vendedor: entran a Gestión de compras con solo sus
+   cotizaciones aunque tengan un perfil de permisos asignado. */
+export const ROLES_VENDEDOR = ['ventas', 'ventas_especial'];
+
 export function esRolAdmin(rol?: string): boolean {
   const r = normRol(rol);
   return r === 'admin' || r === 'administrador';
@@ -138,8 +146,9 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
   jefe_ventas_especial: [...BASE, 'trazabilidad', 'seguimiento_pagos', 'cobranza', 'factoring', 'facturacion', 'venta_directa', 'metas', 'panel_indicadores', 'resumen_comercial', 'cotizaciones_vendedor', 'monitoreo_alertas', 'inventario', 'postventa', 'pagos_proveedores'],
   // (2026-10-23) Venta directa para todos los vendedores (pedido de Ariel): el
   // módulo y la emisión (puedeEmitir usa estos permisos efectivos).
-  ventas: [...BASE, 'metas', 'inventario', 'venta_directa', 'postventa'],
-  ventas_especial: [...BASE, 'metas', 'sorteo', 'monitoreo_stock', 'inventario', 'venta_directa', 'postventa'],
+  // (2026-12-08) 'gestion_compras_propias': Gestión de compras con solo sus cotizaciones.
+  ventas: [...BASE, 'metas', 'inventario', 'venta_directa', 'postventa', 'gestion_compras_propias'],
+  ventas_especial: [...BASE, 'metas', 'sorteo', 'monitoreo_stock', 'inventario', 'venta_directa', 'postventa', 'gestion_compras_propias'],
   contabilidad: ['mi_correo', 'chat', 'seguimiento_pagos', 'cobranza', 'facturacion', 'venta_directa', 'metas', 'postventa', 'pagos_proveedores'],
 };
 

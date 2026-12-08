@@ -297,6 +297,40 @@ export class GestionComprasService {
     }, desde);
   }
 
+  /* (2026-12-08) Pedido de Ariel: el vendedor ve la sección Cotizaciones con
+     SOLO sus cotizaciones (vendedor_correo, o creado_por si no hay). El stock
+     se sigue repartiendo entre todas las adjudicadas (la cobertura es la real);
+     la lista de compras, los proveedores y los quiebres no van. */
+  async resumenPropias(desdeIn: string | undefined, correo: string) {
+    const r: any = await this.resumen(desdeIn);
+    const yo = String(correo || '').trim().toLowerCase();
+    const mias = yo ? (r.cotizaciones || []).filter((c: any) => String(c.vendedor_correo || '').trim().toLowerCase() === yo) : [];
+    const enGestion = mias.filter((c: any) => c.estado !== 'despachada' && c.estado !== 'sin_items' && c.estado !== 'cerrada');
+    const porDespachar = enGestion.reduce((a: number, c: any) => a + c.unidades.por_despachar, 0);
+    const asignado = enGestion.reduce((a: number, c: any) => a + c.unidades.asignadas, 0);
+    return {
+      ...r,
+      modo: 'propias',
+      kpis: {
+        ...r.kpis,
+        cotizaciones: enGestion.length,
+        listas: enGestion.filter((c: any) => c.estado === 'lista').length,
+        despachadas: mias.filter((c: any) => c.estado === 'despachada').length,
+        cerradas: mias.filter((c: any) => c.estado === 'cerrada').length,
+        cobertura: porDespachar > 0 ? Math.round((asignado / porDespachar) * 1000) / 10 : 100,
+        unidades_por_despachar: porDespachar,
+        unidades_faltan: porDespachar - asignado,
+        skus_por_comprar: 0,
+        valor_por_comprar: 0,
+        sin_costo: 0,
+      },
+      cotizaciones: mias,
+      compras: [],
+      proveedores: [],
+      quiebres: [],
+    };
+  }
+
   /* (2026-11-06) Suma al resumen los proveedores elegidos por producto y los
      quiebres de stock activos, con lo que cada uno tiene HOY por despachar.
      Un quiebre cuyas cotizaciones ya no tienen ese producto pendiente se

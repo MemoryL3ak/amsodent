@@ -49,7 +49,43 @@ export type EstadoContacto = 'en_curso' | 'respondio' | 'cerrado';
 export type EstadoCampana = 'activa' | 'cerrada';
 
 export const nombrePaso = (p: any) => PASOS.find((x) => x.clave === p)?.nombre || String(p || '');
-const siguienteDe = (p: Paso): Paso | null => (p === 'mailing' ? 'whatsapp' : p === 'whatsapp' ? 'llamada' : null);
+
+/* ── Ruta de la campaña (2026-12-08) ─────────────────────────────────────────
+   Pedido de Ariel: «las rutas de campañas pueden tener distintos flujos, no
+   solo Mailing → WhatsApp → Llamadas». Cada campaña guarda en `pasos` qué
+   pasos usa y en qué orden (migración 20261208_campanas_flujo_pasos.sql):
+     · Mailing, si está, va primero: es el correo que ya salió.
+     · WhatsApp y Llamada, en el orden que se quiera (o solo uno).
+   Sin Mailing, los contactos parten en el primer paso desde que se crea la
+   campaña (el mailing sirve solo como lista de destinatarios). El último paso
+   cierra: en WhatsApp, sin interacción en el plazo queda «sin respuesta». */
+export const PASOS_OMISION: Paso[] = ['mailing', 'whatsapp', 'llamada'];
+const esPasoValido = (p: any): p is Paso => p === 'mailing' || p === 'whatsapp' || p === 'llamada';
+/** WhatsApp y Llamada necesitan un teléfono utilizable; el Mailing no. */
+export const pideTelefono = (p: any) => p === 'whatsapp' || p === 'llamada';
+
+/** La ruta pedida, revisada; null si no sirve (vacía, repetida, con un paso que no existe o con Mailing que no va primero). */
+export function leerPasos(v: any): Paso[] | null {
+  const lista = Array.isArray(v) ? v.map((x) => String(x ?? '').trim().toLowerCase()) : typeof v === 'string' ? v.split(/[\s,>→]+/).filter(Boolean).map((x) => x.toLowerCase()) : null;
+  if (!lista || !lista.length || lista.length > PASOS.length) return null;
+  if (!lista.every(esPasoValido) || new Set(lista).size !== lista.length) return null;
+  if (lista.includes('mailing') && lista[0] !== 'mailing') return null;
+  return lista as Paso[];
+}
+
+/** La ruta de una campaña (sin la columna o con un valor raro, la de siempre). */
+export function pasosDe(campana: { pasos?: any } | null | undefined): Paso[] {
+  return leerPasos(campana?.pasos) || [...PASOS_OMISION];
+}
+
+/** «Mailing → WhatsApp → Llamada». */
+export const nombreRuta = (pasos: Paso[]) => pasos.map(nombrePaso).join(' → ');
+
+/** El paso que sigue en la ruta; null si es el último (o si el paso no está en la ruta). */
+export function siguienteDe(p: Paso, pasos: Paso[] = PASOS_OMISION): Paso | null {
+  const i = pasos.indexOf(p);
+  return i >= 0 && i < pasos.length - 1 ? pasos[i + 1] : null;
+}
 
 /** Resultados que se pueden registrar al llamar. «interesado» cuenta como que respondió. */
 export const RESULTADOS_LLAMADA = [
@@ -68,6 +104,8 @@ export const RESULTADOS: Record<string, string> = {
   correo_fallido: 'Correo no entregado',
   // (2026-12-03) Contestó «BAJA» al WhatsApp automático.
   baja_whatsapp: 'Pidió no recibir más WhatsApp',
+  // (2026-12-08) Terminó la ruta sin respuesta (el último paso no era Llamada).
+  sin_respuesta: 'Sin respuesta',
 };
 export const nombreResultado = (r: any) => RESULTADOS[String(r || '')] || '';
 
@@ -92,6 +130,8 @@ export interface ReglasCampana {
   dias_whatsapp: number;
   estado: EstadoCampana;
   mensaje_whatsapp?: string | null;
+  /** (2026-12-08) Ruta de la campaña; sin ella, Mailing → WhatsApp → Llamada. */
+  pasos?: Paso[];
 }
 
 export interface ContactoFlujo {
@@ -188,6 +228,7 @@ export interface DatosCampana {
   dias_mailing: number;
   dias_whatsapp: number;
   estado: EstadoCampana;
+  pasos: Paso[];
 }
 
 const leerDias = (v: any): number | null => {
@@ -229,6 +270,16 @@ export function validarCampana(b: any, opciones: { parcial?: boolean } = {}): { 
     if (n === null) problemas.push(`Los días de espera de ${que} deben ser un número entre 0 y ${DIAS_MAX}.`);
     else datos[campo] = n;
   }
+  // (2026-12-08) La ruta: al crear, sin ella va la de siempre. No se cambia
+  // después (los contactos ya van en sus pasos).
+  if (!parcial) {
+    if (b?.pasos === undefined || b?.pasos === null || (Array.isArray(b.pasos) && !b.pasos.length)) datos.pasos = [...PASOS_OMISION];
+    else {
+      const pasos = leerPasos(b.pasos);
+      if (!pasos) problemas.push('La ruta debe tener al menos un paso, sin repetir, y el Mailing (si está) va primero.');
+      else datos.pasos = pasos;
+    }
+  } else if (viene('pasos')) problemas.push('La ruta no se puede cambiar después de crear la campaña.');
   if (parcial && viene('estado')) {
     if (b.estado === 'activa' || b.estado === 'cerrada') datos.estado = b.estado;
     else problemas.push('El estado de la campaña es «activa» o «cerrada».');
@@ -272,7 +323,10 @@ export function contactosIniciales(
   filas: FilaParaContacto[],
   bajas: Iterable<string>,
   ahora: Date,
+  pasos: Paso[] = PASOS_OMISION,
 ): { contactos: ContactoFlujo[]; resumen: ResumenInicial } {
+  const primero = pasos[0] || 'mailing';
+  const conMailing = primero === 'mailing';
   const deBaja = new Set([...bajas].map((c) => String(c || '').trim().toLowerCase()));
   // Las personas antes que las clínicas rastreadas (igual que el mailing): si comparten correo, el saludo es para la persona.
   const orden = [...(filas || [])].sort((a, b) => Number(a.fuente === 'rastreo') - Number(b.fuente === 'rastreo'));
@@ -318,6 +372,19 @@ export function contactosIniciales(
       historial: [],
     };
     if (!telefonoWhatsapp(base.telefono)) resumen.sin_telefono++;
+    // (2026-12-08) Ruta sin Mailing: parten ya en su primer paso (WhatsApp o
+    // Llamada), aunque el correo no les haya llegado; sin teléfono, cerrados.
+    if (!conMailing) {
+      if (fallo) resumen.fallidos++;
+      else resumen.enviados++;
+      const detalle = `La campaña parte en ${nombrePaso(primero)}.`;
+      if (!telefonoWhatsapp(base.telefono)) {
+        contactos.push({ ...base, paso: primero, estado: 'cerrado', resultado: 'sin_telefono', historial: [{ fecha: iso, usuario: null, accion: 'cierre', detalle: `${detalle} No tiene un teléfono para contactarlo.` }] });
+      } else {
+        contactos.push({ ...base, paso: primero, historial: [{ fecha: iso, usuario: null, accion: 'inicio', detalle }] });
+      }
+      continue;
+    }
     if (fallo) {
       resumen.fallidos++;
       contactos.push({ ...base, estado: 'cerrado', resultado: 'correo_fallido', historial: [{ fecha: iso, usuario: null, accion: 'correo_fallido', detalle: `El correo no se pudo entregar: ${fallo.slice(0, 200)}` }] });
@@ -374,16 +441,17 @@ export function avanzar(c: ContactoFlujo, campana: ReglasCampana, ahora: Date, o
   }
   const vence = venceEn(c, campana);
   if (!vence || vence.getTime() > ahora.getTime()) return null;
-  if (c.paso === 'mailing') {
-    if (!telefonoWhatsapp(c.telefono)) {
-      return { cambios: { estado: 'cerrado', resultado: 'sin_telefono' }, entrada: { fecha: iso, usuario: null, accion: 'cierre', detalle: `Sin respuesta al correo en ${dias(campana.dias_mailing)} y sin un teléfono para escribirle por WhatsApp.` } };
-    }
-    return { cambios: { paso: 'whatsapp', paso_desde: vence.toISOString() }, entrada: { fecha: iso, usuario: null, accion: 'avance', detalle: `Sin respuesta al correo en ${dias(campana.dias_mailing)}: pasa a WhatsApp.` } };
+  // (2026-12-08) El paso siguiente sale de la ruta de la campaña.
+  const sig = siguienteDe(c.paso, pasosDe(campana));
+  const motivo = c.paso === 'mailing' ? `Sin respuesta al correo en ${dias(campana.dias_mailing)}` : c.paso === 'whatsapp' ? `Sin interacción por WhatsApp en ${dias(campana.dias_whatsapp)}` : '';
+  if (!motivo) return null;
+  if (!sig) {
+    return { cambios: { estado: 'cerrado', resultado: 'sin_respuesta' }, entrada: { fecha: iso, usuario: null, accion: 'cierre', detalle: `${motivo}: era el último paso de la campaña, queda sin respuesta.` } };
   }
-  if (c.paso === 'whatsapp') {
-    return { cambios: { paso: 'llamada', paso_desde: vence.toISOString() }, entrada: { fecha: iso, usuario: null, accion: 'avance', detalle: `Sin interacción por WhatsApp en ${dias(campana.dias_whatsapp)}: pasa a Llamada.` } };
+  if (pideTelefono(sig) && !telefonoWhatsapp(c.telefono)) {
+    return { cambios: { estado: 'cerrado', resultado: 'sin_telefono' }, entrada: { fecha: iso, usuario: null, accion: 'cierre', detalle: `${motivo} y sin un teléfono para seguir por ${nombrePaso(sig)}.` } };
   }
-  return null;
+  return { cambios: { paso: sig, paso_desde: vence.toISOString() }, entrada: { fecha: iso, usuario: null, accion: 'avance', detalle: `${motivo}: pasa a ${nombrePaso(sig)}.` } };
 }
 
 /** El contacto con el cambio aplicado y su línea en el historial (se guardan las últimas). */
@@ -415,9 +483,10 @@ export function aplicarAccion(
   c: ContactoFlujo,
   accion: Accion,
   datos: { resultado?: any; nota?: any; telefono?: any },
-  ctx: { ahora: Date; usuario: string | null; deBaja?: boolean },
+  ctx: { ahora: Date; usuario: string | null; deBaja?: boolean; pasos?: Paso[] },
 ): Cambio | { error: string } {
   const iso = ctx.ahora.toISOString();
+  const pasos = ctx.pasos && ctx.pasos.length ? ctx.pasos : PASOS_OMISION;
   const nota = limpiarNota(datos?.nota);
   const entrada = (detalle: string): EntradaHistorial => ({ fecha: iso, usuario: ctx.usuario || null, accion, detalle: nota ? `${detalle} Nota: ${nota}` : detalle });
   const conNota = (cambios: Partial<ContactoFlujo>) => (nota ? { ...cambios, nota } : cambios);
@@ -431,10 +500,10 @@ export function aplicarAccion(
 
     case 'siguiente': {
       if (!enCurso) return { error: NO_EN_CURSO };
-      const sig = siguienteDe(c.paso);
-      if (!sig) return { error: 'Ya está en el último paso (Llamada): registra el resultado de la llamada.' };
-      if (sig === 'whatsapp' && !telefonoWhatsapp(c.telefono)) {
-        return { cambios: conNota({ estado: 'cerrado', resultado: 'sin_telefono' }), entrada: entrada('No tiene un teléfono para escribirle por WhatsApp: queda cerrado.') };
+      const sig = siguienteDe(c.paso, pasos);
+      if (!sig) return { error: c.paso === 'llamada' ? 'Ya está en el último paso (Llamada): registra el resultado de la llamada.' : `${nombrePaso(c.paso)} es el último paso de esta campaña: márcalo como que respondió o espera que se cierre.` };
+      if (pideTelefono(sig) && !telefonoWhatsapp(c.telefono)) {
+        return { cambios: conNota({ estado: 'cerrado', resultado: 'sin_telefono' }), entrada: entrada(`No tiene un teléfono para seguir por ${nombrePaso(sig)}: queda cerrado.`) };
       }
       return { cambios: conNota({ paso: sig, paso_desde: iso }), entrada: entrada(`Pasa a ${nombrePaso(sig)} (adelantado a mano).`) };
     }
@@ -450,6 +519,12 @@ export function aplicarAccion(
       const r = RESULTADOS_LLAMADA.find((x) => x.clave === datos?.resultado);
       if (!r) return { error: 'Elige el resultado de la llamada.' };
       const interesado = r.clave === 'interesado';
+      // (2026-12-08) Si la ruta sigue después de la llamada (p. ej. Llamada →
+      // WhatsApp), quien no contesta pasa al paso siguiente en vez de cerrarse.
+      const sigLlamada = siguienteDe('llamada', pasos);
+      if (r.clave === 'no_contesta' && sigLlamada) {
+        return { cambios: conNota({ llamada_at: iso, resultado: null, paso: sigLlamada, paso_desde: iso }), entrada: entrada(`Llamada: no contesta. Pasa a ${nombrePaso(sigLlamada)}.`) };
+      }
       return {
         cambios: conNota({ estado: interesado ? 'respondio' : 'cerrado', resultado: r.clave, llamada_at: iso, ...(interesado ? { respondio_at: iso, respondio_en: 'llamada' } : {}) }),
         entrada: entrada(`Llamada: ${r.nombre.toLowerCase()}.`),
@@ -465,10 +540,14 @@ export function aplicarAccion(
       const telefono = String(datos?.telefono ?? '').replace(/\s+/g, ' ').trim().slice(0, 30);
       if (!telefonoWhatsapp(telefono)) return { error: 'Ese teléfono no sirve: debe tener entre 8 y 15 dígitos.' };
       // A quien se cerró por no tener teléfono, el número nuevo lo deja listo para escribirle.
-      const destrabado = c.estado === 'cerrado' && c.resultado === 'sin_telefono' && !ctx.deBaja;
+      // (2026-12-08) Pasa al paso con teléfono que le tocaba según la ruta.
+      const destino: Paso | undefined = pideTelefono(c.paso) && pasos.includes(c.paso)
+        ? c.paso
+        : pasos.slice(pasos.indexOf(c.paso) + 1).find(pideTelefono) || pasos.find(pideTelefono);
+      const destrabado = c.estado === 'cerrado' && c.resultado === 'sin_telefono' && !ctx.deBaja && !!destino;
       return {
-        cambios: conNota({ telefono, ...(destrabado ? { estado: 'en_curso' as const, resultado: null, paso: 'whatsapp' as const, paso_desde: iso } : {}) }),
-        entrada: entrada(`Teléfono: ${c.telefono || 'sin teléfono'} → ${telefono}.${destrabado ? ' Pasa a WhatsApp.' : ''}`),
+        cambios: conNota({ telefono, ...(destrabado ? { estado: 'en_curso' as const, resultado: null, paso: destino as Paso, paso_desde: iso } : {}) }),
+        entrada: entrada(`Teléfono: ${c.telefono || 'sin teléfono'} → ${telefono}.${destrabado ? ` Pasa a ${nombrePaso(destino)}.` : ''}`),
       };
     }
 

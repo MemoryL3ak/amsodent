@@ -156,6 +156,7 @@ export async function descargarReportePDF({
   titulo = "Reporte",
   subtitulo = "",
   meta = [],
+  ficha = null,
   resumen = [],
   headers = [],
   rows = [],
@@ -290,6 +291,49 @@ export async function descargarReportePDF({
         mx += Math.max(wv, wl) + 38;
       });
       y += metaH + 16;
+    }
+
+    // ── Ficha (2026-12-08): bloque de datos en dos columnas, con título ─
+    // (p. ej. los datos del proveedor en la solicitud de compra).
+    const fichaCampos = (ficha?.campos || []).filter((c) => c && c.valor);
+    if (fichaCampos.length) {
+      const colW = (contentW - 40 - 20) / 2;
+      doc.setFont(FONT, "normal");
+      doc.setFontSize(9.5);
+      const celdas = fichaCampos.map((c) => ({ label: String(c.label || "").toUpperCase(), lineas: doc.splitTextToSize(String(c.valor), colW) }));
+      const altoCelda = (c) => 11 + c.lineas.length * 12 + 6;
+      const filasFicha = [];
+      for (let i = 0; i < celdas.length; i += 2) filasFicha.push([celdas[i], celdas[i + 1]].filter(Boolean));
+      const altoTitulo = ficha.titulo ? 20 : 4;
+      const fichaH = altoTitulo + filasFicha.reduce((a, f) => a + Math.max(...f.map(altoCelda)), 0) + 8;
+      sombra(margin, y, contentW, fichaH, 10);
+      setFill(C.blanco);
+      setDraw(C.borde);
+      doc.setLineWidth(1);
+      doc.roundedRect(margin, y, contentW, fichaH, 10, 10, "FD");
+      let fy = y + 12;
+      if (ficha.titulo) {
+        doc.setFont(FONT, "bold");
+        doc.setFontSize(10.5);
+        setColor(C.titulo);
+        doc.text(String(ficha.titulo), margin + 20, fy, { baseline: "top" });
+        fy += altoTitulo - 4;
+      }
+      filasFicha.forEach((f) => {
+        f.forEach((c, j) => {
+          const fx = margin + 20 + j * (colW + 20);
+          doc.setFont(FONT, "bold");
+          doc.setFontSize(7.5);
+          setColor(C.tenue);
+          doc.text(c.label, fx, fy, { baseline: "top" });
+          doc.setFont(FONT, "normal");
+          doc.setFontSize(9.5);
+          setColor(C.titulo);
+          doc.text(c.lineas, fx, fy + 11, { baseline: "top", lineHeightFactor: 1.25 });
+        });
+        fy += Math.max(...f.map(altoCelda));
+      });
+      y += fichaH + 16;
     }
 
     // ── Tarjetas de resumen (KPIs) ──────────────────────────────────────

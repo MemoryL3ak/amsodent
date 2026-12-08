@@ -3,7 +3,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { ChatService } from '../chat/chat.service';
 import { fueSeleccionado } from '../mercadopublico/seleccion';
-import { MpAdjudicacionesService } from './mp-adjudicaciones.service';
+import { MpAdjudicacionesService, motivoPerdidaMp } from './mp-adjudicaciones.service';
 import { MpColaService } from '../mercadopublico/mp-cola.service';
 import { mpLimitador } from '../mercadopublico/mp-limitador';
 import { plantillaOcCargada } from '../correos/correos.templates';
@@ -692,6 +692,8 @@ export class LicitacionesService {
       hay_seleccionado: !!ganadora,
       nos_seleccionaron: !!nuestra && fueSeleccionado(nuestra),
       seleccionado_por: ganadora ? String(ganadora.razon_social || '').slice(0, 120) || null : null,
+      // (2026-12-08) Monto de la oferta elegida: con el nuestro dice si se perdió por precio.
+      monto_ganador: ganadora ? Number(ganadora.monto_total) || null : null,
     };
   }
 
@@ -2030,14 +2032,16 @@ export class LicitacionesService {
     }
 
     // (2026-12-03) Pedido de Ariel: «Limitar a una postulación adicional a una
-    // misma cotización». Una cotización madre admite UNA sola alternativa (hija).
+    // misma cotización». (2026-12-08) Corrigió: el máximo es DOS alternativas
+    // (hijas) por cotización madre, no una.
+    const MAX_HIJAS = 2;
     const madreId = Number(body?.madre_id) || 0;
     if (madreId > 0) {
-      const hijas = await this.getHijas(madreId);
-      if (hijas.length) {
-        const ya: any = hijas[0];
+      const hijas: any[] = await this.getHijas(madreId);
+      if (hijas.length >= MAX_HIJAS) {
+        const cuales = hijas.map((h: any) => h.id_licitacion || `#${h.id}`).join(' y ');
         throw new BadRequestException(
-          `La cotización #${madreId} ya tiene su cotización alternativa (${ya.id_licitacion || `#${ya.id}`}): solo se admite una por cotización. Si necesitas cambiarla, edita esa alternativa.`,
+          `La cotización #${madreId} ya tiene sus ${MAX_HIJAS} cotizaciones alternativas (${cuales}): es el máximo por cotización. Si necesitas cambiar una, edítala.`,
         );
       }
     }
@@ -3482,6 +3486,8 @@ export class LicitacionesService {
           postulamos: post.postulamos ?? null,
           adjudicada_a_nosotros: !!post.nos_seleccionaron,
           adjudicatario: post.nos_seleccionaron ? null : post.seleccionado_por || null,
+          monto_nuestro: post.monto ?? null,
+          monto_ganador: post.monto_ganador ?? null,
           nota: `Mercado Público la marca como "${glosa || 'resuelta'}".`,
         };
       }
@@ -3610,6 +3616,11 @@ export class LicitacionesService {
     };
   }
 
+  /* (2026-12-08) Pedido de Ariel: «revisar lectura de cotizaciones adjudicadas
+     y perdidas desde Mercado Público; cambiar el estado y seleccionar motivo de
+     pérdida automático». El motivo sale de lo que publica MP: si la oferta
+     elegida costaba menos que la nuestra, «Precio»; si no se sabe, «Otro» con
+     a quién se adjudicó. Ver motivoPerdidaMp (mp-adjudicaciones.service.ts). */
   /* Compara lo que dice Mercado Público con el estado guardado y propone qué
      hacer. Solo marca discrepancia cuando MP es concluyente. */
   private compararEstadoMp(estadoActual: string, info: any) {
@@ -3626,6 +3637,7 @@ export class LicitacionesService {
         discrepancia: true,
         sugerencia: 'Perdida',
         motivo: `Se adjudicó a ${info.adjudicatario || 'otro proveedor'} y acá figura como "${actual}".`,
+        ...motivoPerdidaMp(info),
       };
     }
     if (['Desierta', 'Revocada', 'Cancelada'].includes(info.estado_mp) && !['Perdida', 'Descartada', 'Cancelada', 'Desierta'].includes(actual)) {

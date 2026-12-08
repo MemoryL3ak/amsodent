@@ -162,7 +162,7 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
         <div style={titulo}>Gestión</div>
         <div className="acciones-postventa" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
           {s.estado === "ingresada" && (
-            <button type="button" className="btn btn-primary btn-sm btn-tomar-postventa" disabled={!!ocupado} onClick={() => ejecutar("tomar", () => api.post(`/postventa/${s.id}/tomar`, {}), `Tomaste la solicitud N° ${s.id}: pasó a «En gestión».`)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="La solicitud pasa a «En gestión»">
+            <button type="button" className="btn btn-primary btn-sm btn-tomar-postventa" disabled={!!ocupado} onClick={() => ejecutar("tomar", () => api.post(`/postventa/${s.id}/tomar`, {}), `Tomaste la solicitud N° ${s.id}: quedas como responsable y pasó a «En gestión».`)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Quedas como responsable y la solicitud pasa a «En gestión»">
               <Hand size={14} /> {ocupado === "tomar" ? "Tomando…" : "Tomar solicitud"}
             </button>
           )}

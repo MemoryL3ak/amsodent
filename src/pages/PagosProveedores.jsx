@@ -9,6 +9,7 @@ import TableroPagos from "../components/pagos-proveedores/TableroPagos";
 import DetallePago from "../components/pagos-proveedores/DetallePago";
 import NuevaSolicitudPago from "../components/pagos-proveedores/NuevaSolicitudPago";
 import { DIAS_POR_VENCER, clp, diaLocal, diasEntre, esAbierta, persona, sinTildes } from "../components/pagos-proveedores/pagosComun";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ── Pagos a proveedores (2026-12-03) ────────────────────────────────────────
    Pedido de Ariel: «Módulo para generar pago a proveedores. Esto debe estar en
@@ -259,11 +260,11 @@ export default function PagosProveedores() {
         <div className="pp-fechas" style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap", marginLeft: "auto" }}>
           <div className="filter-field" style={{ flex: "0 0 132px", minWidth: 0 }}>
             <label className="filter-label">Solicitada desde</label>
-            <input type="date" className="input" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
+            <CampoFecha type="date" className="input" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
           </div>
           <div className="filter-field" style={{ flex: "0 0 132px", minWidth: 0 }}>
             <label className="filter-label">Hasta</label>
-            <input type="date" className="input" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} />
+            <CampoFecha type="date" className="input" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} />
           </div>
           <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={limpiar} />
         </div>

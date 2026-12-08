@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
 import { useUnsavedChanges } from "../context/UnsavedChangesContext";
 import DropdownSelect from "../components/ui/DropdownSelect";
+import MultiSelect from "../components/ui/MultiSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
 
@@ -264,7 +265,9 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
   const [q, setQ] = useStickyState("actualizacionPrecios.q", "");
   const [categoria, setCategoria] = useStickyState("actualizacionPrecios.categoria", "");
   // (2026-11-17) Filtro por marca (pedido de Ariel): junto con el ajuste masivo permite subir o bajar una marca entera.
-  const [marca, setMarca] = useStickyState("actualizacionPrecios.marca", "");
+  // (2026-12-08) Pedido de Ariel: el filtro de marca es de selección múltiple y con buscador.
+  const [marcasGuardadas, setMarcas] = useStickyState("actualizacionPrecios.marcas", []);
+  const marcasSel = useMemo(() => (Array.isArray(marcasGuardadas) ? marcasGuardadas : []), [marcasGuardadas]);
   const [mostrar, setMostrar] = useState("");
   const [pagina, setPagina] = useState(1);
   const [sim, setSim] = useState(null); // { clave, datos }
@@ -277,7 +280,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
   // La ficha de un producto enlaza aquí con ?q=<SKU>: llega con ese producto buscado.
   useEffect(() => {
     const qUrl = new URLSearchParams(window.location.search).get("q");
-    if (qUrl) { setQ(qUrl); setCategoria(""); setMarca(""); }
+    if (qUrl) { setQ(qUrl); setCategoria(""); setMarcas([]); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const porId = useMemo(() => new Map((productos || []).map((p) => [String(p.id), p])), [productos]);
@@ -338,15 +341,18 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
   const texto = sinTildes(q.trim());
   const filtrados = useMemo(() => (productos || []).filter((p) => {
     if (categoria && String(p.categoria || "").trim() !== categoria) return false;
-    if (marca === SIN_MARCA ? String(p.marca || "").trim() : marca && String(p.marca || "").trim() !== marca) return false;
+    if (marcasSel.length) {
+      const m = String(p.marca || "").trim();
+      if (!(m ? marcasSel.includes(m) : marcasSel.includes(SIN_MARCA))) return false;
+    }
     if (mostrar === "cambios" && !idsPendientes.has(String(p.id))) return false;
     if (mostrar === "sin_lista1" && Number(p.lista1) > 0) return false;
     if (mostrar === "sin_costo" && Number(p.costo) > 0) return false;
     if (mostrar === "inactivos" && String(p.estado || "").toLowerCase() !== "inactivo") return false;
     if (mostrar === "sin_sku" && p.con_sku !== false) return false;
     return !texto || sinTildes(`${p.sku || ""} ${p.nombre} ${p.marca || ""}`).includes(texto);
-  }), [productos, categoria, marca, mostrar, texto, idsPendientes]);
-  useEffect(() => { setPagina(1); }, [q, categoria, marca, mostrar]);
+  }), [productos, categoria, marcasSel, mostrar, texto, idsPendientes]);
+  useEffect(() => { setPagina(1); }, [q, categoria, marcasSel, mostrar]);
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtrados.length / POR_PAGINA)));
   const visibles = filtrados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
 
@@ -511,13 +517,14 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
         </div>
         <div className="filter-field" style={{ flex: "1 1 180px", minWidth: 0, maxWidth: 260 }}>
           <label className="filter-label">Marca</label>
-          <DropdownSelect
-            value={marca}
-            onChange={setMarca}
-            minWidth={240}
+          <MultiSelect
+            value={marcasSel}
+            onChange={(v) => setMarcas(Array.isArray(v) ? v : [])}
+            minWidth={260}
             style={{ width: "100%" }}
+            placeholder="Todas"
+            title="Elige una o varias marcas; escribe en el buscador para encontrarlas"
             options={[
-              { value: "", label: "Todas" },
               ...marcas.map(([m, n]) => ({ value: m, label: m, detalle: `${n.toLocaleString("es-CL")} producto${n === 1 ? "" : "s"}` })),
               { value: SIN_MARCA, label: "Sin marca" },
             ]}
@@ -541,7 +548,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
           />
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
-          <BotonLimpiarFiltros hay={!!q.trim() || !!categoria || !!marca || !!mostrar} onLimpiar={() => { setQ(""); setCategoria(""); setMarca(""); setMostrar(""); }} />
+          <BotonLimpiarFiltros hay={!!q.trim() || !!categoria || marcasSel.length > 0 || !!mostrar} onLimpiar={() => { setQ(""); setCategoria(""); setMarcas([]); setMostrar(""); }} />
           <button
             type="button"
             className="btn btn-secondary btn-ajuste-masivo"
@@ -560,7 +567,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
       {masivoAbierto && (
         <ModalAjusteMasivo
           total={filtrados.length}
-          filtro={[marca === SIN_MARCA ? "sin marca" : marca ? `marca ${marca}` : "", categoria ? `categoría ${categoria}` : "", q.trim() ? `búsqueda «${q.trim()}»` : "", mostrar ? "filtro «Mostrar»" : ""].filter(Boolean).join(" · ")}
+          filtro={[marcasSel.length ? `${marcasSel.length === 1 ? "marca" : "marcas"} ${marcasSel.map((m) => (m === SIN_MARCA ? "sin marca" : m)).join(", ")}` : "", categoria ? `categoría ${categoria}` : "", q.trim() ? `búsqueda «${q.trim()}»` : "", mostrar ? "filtro «Mostrar»" : ""].filter(Boolean).join(" · ")}
           verCostos={verCostos}
           onCerrar={() => setMasivoAbierto(false)}
           onAplicar={aplicarMasivo}

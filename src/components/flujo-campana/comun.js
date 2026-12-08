@@ -9,7 +9,28 @@ export const PASOS = [
   { clave: "llamada", nombre: "Llamada", color: "#6d28d9", bg: "#ede9fe" },
 ];
 export const pasoDe = (clave) => PASOS.find((p) => p.clave === clave) || { clave, nombre: clave || "—", color: "#475569", bg: "#f1f5f9" };
-export const siguientePaso = (clave) => (clave === "mailing" ? "whatsapp" : clave === "whatsapp" ? "llamada" : null);
+
+/* (2026-12-08) Pedido de Ariel: «las rutas de campañas pueden tener distintos
+   flujos, no solo Mailing → WhatsApp → Llamadas». Cada campaña trae `pasos`
+   (su ruta); Mailing, si está, va primero. Espejo de leerPasos del servidor. */
+export const RUTA_OMISION = ["mailing", "whatsapp", "llamada"];
+export const RUTAS = [
+  ["mailing", "whatsapp", "llamada"],
+  ["mailing", "llamada", "whatsapp"],
+  ["mailing", "whatsapp"],
+  ["mailing", "llamada"],
+  ["mailing"],
+  ["whatsapp", "llamada"],
+  ["llamada", "whatsapp"],
+  ["whatsapp"],
+  ["llamada"],
+];
+export const pasosDe = (campana) => (Array.isArray(campana?.pasos) && campana.pasos.length ? campana.pasos : RUTA_OMISION);
+export const nombreRuta = (pasos) => (pasos || RUTA_OMISION).map((p) => pasoDe(p).nombre).join(" → ");
+export const siguientePaso = (clave, pasos = RUTA_OMISION) => {
+  const i = (pasos || RUTA_OMISION).indexOf(clave);
+  return i >= 0 && i < pasos.length - 1 ? pasos[i + 1] : null;
+};
 
 export const ESTADOS_CONTACTO = [
   { value: "en_curso", label: "En curso" },
@@ -34,11 +55,13 @@ export const NOMBRE_RESULTADO = {
   baja: "Se dio de baja",
   correo_fallido: "Correo no entregado",
   baja_whatsapp: "Pidió no más WhatsApp",
+  sin_respuesta: "Sin respuesta",
 };
 
 /* Cómo se llama cada línea del historial de un contacto. */
 export const NOMBRE_ACCION = {
   mailing: "Correo enviado",
+  inicio: "Inicio de la campaña",
   correo_fallido: "Correo no entregado",
   avance: "Avance automático",
   cierre: "Cierre automático",
@@ -131,7 +154,9 @@ export function personalizar(texto, nombre) {
 export function esperaDe(c, campana, ahora = Date.now()) {
   if (c.estado !== "en_curso") return null;
   if (campana?.estado === "cerrada") return { texto: "Campaña cerrada: no avanza", pendiente: false };
-  if (c.paso === "mailing") return { texto: c.avanza_at ? `Pasa a WhatsApp ${enCuanto(c.avanza_at, ahora)}` : "Esperando respuesta del correo", pendiente: false, fecha: c.avanza_at };
+  const sig = siguientePaso(c.paso, pasosDe(campana));
+  const luego = sig ? `pasa a ${pasoDe(sig).nombre}` : "se cierra sin respuesta";
+  if (c.paso === "mailing") return { texto: c.avanza_at ? `${luego.charAt(0).toUpperCase()}${luego.slice(1)} ${enCuanto(c.avanza_at, ahora)}` : "Esperando respuesta del correo", pendiente: false, fecha: c.avanza_at };
   if (c.paso === "whatsapp") {
     if (!c.whatsapp_enviado_at) {
       if (c.whatsapp_estado === "en_cola") return { texto: "En la cola del envío automático", pendiente: false };
@@ -139,7 +164,7 @@ export function esperaDe(c, campana, ahora = Date.now()) {
       if (c.whatsapp_estado === "error") return { texto: "No salió solo: escríbele a mano", pendiente: true };
       return { texto: "Falta escribirle: no avanza solo", pendiente: true };
     }
-    return { texto: `Escrito ${haceCuanto(c.whatsapp_enviado_at, ahora)} · pasa a Llamada ${enCuanto(c.avanza_at, ahora)}`, pendiente: false, fecha: c.avanza_at };
+    return { texto: `Escrito ${haceCuanto(c.whatsapp_enviado_at, ahora)} · ${luego} ${enCuanto(c.avanza_at, ahora)}`, pendiente: false, fecha: c.avanza_at };
   }
   return { texto: "Falta llamarle", pendiente: true };
 }

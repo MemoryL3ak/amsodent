@@ -16,7 +16,7 @@ export const MIGRACION_POSTVENTA =
    documento afectado amplían dos CHECK de la tabla: sin esta migración la base
    rechaza esas solicitudes (el resto del módulo sigue funcionando). */
 export const MIGRACION_POSTVENTA_MEJORAS =
-  'Falta aplicar la migración 20261203_postventa_mejoras.sql en Supabase: sin ella no se pueden guardar solicitudes «Cambio de producto» ni con una orden de compra como documento afectado.';
+  'Faltan migraciones de postventa en Supabase (20261203_postventa_mejoras.sql y 20261208_postventa_cierre_forzado.sql): sin ellas no se pueden guardar solicitudes «Cambio de producto» o «Cierre forzado», ni con una orden de compra como documento afectado.';
 
 /* Las categorías del pedido, en su orden. La clave es lo que se guarda.
    (2026-12-03) Se sumó «Cambio de producto» (pedido de Ariel: «Agregar
@@ -30,8 +30,16 @@ export const CATEGORIAS = [
   { clave: 'cambio_peticion_cliente', nombre: 'Cambio a petición del cliente' },
   { clave: 'cambio_producto', nombre: 'Cambio de producto' },
   { clave: 'apelacion_multa', nombre: 'Gestión de apelación de multa' },
+  // (2026-12-08) Pedido de Ariel: «En postventa, agregar categoría de “Cierre
+  // Forzado”». Es interna: el portal del cliente no la ofrece.
+  { clave: 'cierre_forzado', nombre: 'Cierre forzado' },
   { clave: 'otros', nombre: 'Otros' },
 ] as const;
+
+/* Categorías que solo usa el equipo (el portal no las ofrece al cliente). */
+export const CATEGORIAS_INTERNAS: readonly string[] = ['cierre_forzado'];
+export const categoriasPortal = () =>
+  CATEGORIAS.filter((c) => !CATEGORIAS_INTERNAS.includes(c.clave)).map((c) => ({ clave: c.clave, nombre: c.nombre }));
 
 export const ESTADOS = [
   { clave: 'ingresada', nombre: 'Ingresada' },

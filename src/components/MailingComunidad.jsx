@@ -167,6 +167,12 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
   const [sim, setSim] = useState(null); // { clave, datos }
   const [ocupado, setOcupado] = useState("");
   const [confirmar, setConfirmar] = useState(false);
+  // (2026-12-08) Pedido de Ariel: confirmar antes de enviar cualquier correo (también la prueba).
+  const [confirmarPrueba, setConfirmarPrueba] = useState(false);
+  // (2026-12-08) «Correos personalizados»: con la casilla, cada correo lleva el
+  // nombre de la persona ({nombre}; si el mensaje no lo usa, se agrega el saludo).
+  // Sin ella, el mismo correo para todos ({nombre} se quita).
+  const [personalizado, setPersonalizado] = useState(true);
   const [envios, setEnvios] = useState(null);
   const [flujos, setFlujos] = useState({}); // envío → id de su flujo de campaña (los que ya tienen)
   // El aviso de aperturas de la campana trae ?envio=<id>: ese envío parte desplegado.
@@ -203,7 +209,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
   const datosPlantillaJson = plantillaActual ? JSON.stringify(datosPlantilla) : "";
 
   const refs = useMemo(() => (publicoVigente === "todos" ? null : elegidas.map((r) => r.ref)), [publicoVigente, elegidas]);
-  const clave = JSON.stringify([publicoVigente, refs, asunto.trim(), plantillaActual ? [plantillaActual.clave, datosPlantillaJson] : [mensaje.trim(), botonTexto.trim(), botonUrl.trim()], imagen ? `${imagen.name}:${imagen.size}` : "", imagenUrl.trim()]);
+  const clave = JSON.stringify([publicoVigente, refs, personalizado, asunto.trim(), plantillaActual ? [plantillaActual.clave, datosPlantillaJson] : [mensaje.trim(), botonTexto.trim(), botonUrl.trim()], imagen ? `${imagen.name}:${imagen.size}` : "", imagenUrl.trim()]);
   const simVigente = !!sim && sim.clave === clave;
   const datosSim = simVigente ? sim.datos : null;
   const puedeSimular = asunto.trim().length >= 3 && (plantillaActual || mensaje.trim() || imagen) && elegidas.length > 0;
@@ -220,6 +226,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
       fd.append("boton_url", botonUrl);
     }
     fd.append("imagen_url", imagenUrl);
+    fd.append("personalizado", personalizado ? "true" : "false");
     fd.append("publico", descripcionPublico);
     if (refs) fd.append("refs", JSON.stringify(refs));
     else fd.append("todos", "true");
@@ -312,6 +319,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
     }
   }
   async function prueba() {
+    setConfirmarPrueba(false);
     setOcupado("prueba");
     try {
       const r = await api.postForm("/comunidad/mailing/prueba", cuerpo());
@@ -385,6 +393,15 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
         onConfirm={enviar}
         onCancel={() => setConfirmar(false)}
       />
+      <ConfirmModal
+        open={confirmarPrueba}
+        title="Enviarte una prueba"
+        message={`Se te enviará «${asunto.trim()}» solo a ti, como prueba (no le llega a nadie más). ¿Enviar la prueba?`}
+        confirmText="Enviar la prueba"
+        confirmTone="primary"
+        onConfirm={prueba}
+        onCancel={() => setConfirmarPrueba(false)}
+      />
 
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
         {/* ── Redacción ── */}
@@ -452,6 +469,17 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
                 <span style={{ ...suave, display: "block", marginTop: 4 }}><b>{"{nombre}"}</b> se reemplaza por el nombre de cada persona (o el de la clínica). Los links escritos completos (https://…) quedan pinchables. Va con el logo de Amsodent y el pie para darse de baja.</span>
               </label>
             )}
+            <label className="mailing-personalizado" style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", fontSize: 13 }}>
+              <input type="checkbox" checked={personalizado} onChange={(e) => setPersonalizado(e.target.checked)} disabled={!!ocupado} style={{ marginTop: 2 }} />
+              <span>
+                <b>Correos personalizados</b>
+                <span style={{ ...suave, display: "block" }}>
+                  {personalizado
+                    ? "Cada correo saluda a la persona por su nombre. Si el mensaje no usa {nombre}, se agrega «Hola {nombre}:» al comienzo."
+                    : "El mismo correo para todos, sin el nombre de cada persona ({nombre} se quita)."}
+                </span>
+              </span>
+            </label>
             <div>
               <span style={etiqueta}>Imagen (opcional)</span>
               <input ref={inputImagen} type="file" accept="image/png,image/jpeg,image/gif,image/webp" style={{ display: "none" }} onChange={(e) => elegirImagen(e.target.files?.[0])} />
@@ -495,7 +523,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
             <button type="button" className="btn btn-secondary btn-simular-mailing" onClick={simular} disabled={!puedeSimular || !!ocupado} title={puedeSimular ? "Muestra a cuántos llega y cómo se ve. No envía nada." : plantillaActual ? "Falta el asunto o elegir a quién va" : "Falta el asunto, el mensaje o elegir a quién va"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               {ocupado === "simular" ? <Loader2 size={14} className="spin" /> : <Eye size={14} />} Simular
             </button>
-            <button type="button" className="btn btn-secondary btn-prueba-mailing" onClick={prueba} disabled={!puedeSimular || !!ocupado} title="Te envía este correo solo a ti, para verlo en tu bandeja" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <button type="button" className="btn btn-secondary btn-prueba-mailing" onClick={() => setConfirmarPrueba(true)} disabled={!puedeSimular || !!ocupado} title="Te envía este correo solo a ti, para verlo en tu bandeja" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               {ocupado === "prueba" ? <Loader2 size={14} className="spin" /> : <Mail size={14} />} Enviarme una prueba
             </button>
             <button type="button" className="btn btn-primary btn-enviar-mailing" onClick={() => setConfirmar(true)} disabled={!datosSim || datosSim.bloqueada || !!ocupado} title={datosSim && !datosSim.bloqueada ? "Envía el correo a las personas de la simulación" : "Simula primero: se habilita con la simulación de este mismo correo"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>

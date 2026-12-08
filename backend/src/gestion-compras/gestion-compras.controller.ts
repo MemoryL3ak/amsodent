@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, ParseIntPipe, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../auth/auth.guard';
 import { GestionComprasGuard } from './gestion-compras.guard';
@@ -7,6 +7,12 @@ import { GestionComprasExtrasService, MAX_BYTES_RESPALDO } from './gestion-compr
 import { MovimientoProductosService } from './movimiento-productos.service';
 
 const email = (req: any) => String(req?.user?.email || '').trim().toLowerCase();
+
+/* (2026-12-08) El vendedor (modo «propias») solo lee sus cotizaciones: todo lo
+   demás (proveedores, quiebres, movimiento diario) exige el acceso completo. */
+function exigirCompleto(req: any) {
+  if (req?.gcModo !== 'completo') throw new ForbiddenException('Esta parte de Gestión de compras es para quienes gestionan las compras.');
+}
 
 // Gestión de compras (2026-10-16): cotizaciones adjudicadas vs. stock y lo que falta comprar.
 @Controller('gestion-compras')
@@ -20,24 +26,28 @@ export class GestionComprasController {
 
   /* (2026-11-06) Movimiento diario de productos: lo que salió cada día según las guías emitidas. */
   @Get('movimiento-diario')
-  movimientoDiario(@Query('desde') desde?: string, @Query('hasta') hasta?: string) {
+  movimientoDiario(@Req() req: any, @Query('desde') desde?: string, @Query('hasta') hasta?: string) {
+    exigirCompleto(req);
     return this.movimiento.diario(desde, hasta);
   }
 
   @Get()
-  resumen(@Query('desde') desde?: string) {
+  resumen(@Req() req: any, @Query('desde') desde?: string) {
+    if (req?.gcModo !== 'completo') return this.gestion.resumenPropias(desde, email(req));
     return this.gestion.resumen(desde);
   }
 
   /* (2026-11-06) Proveedores por producto: deja exactamente los elegidos. */
   @Put('proveedores')
   asignar(@Body() body: any, @Req() req: any) {
+    exigirCompleto(req);
     return this.extras.asignar(body, email(req));
   }
 
   // Alta rápida de un proveedor sin salir de Gestión de compras.
   @Post('proveedores')
   crearProveedor(@Body() body: any, @Req() req: any) {
+    exigirCompleto(req);
     return this.extras.crearProveedor(body, email(req));
   }
 
@@ -45,16 +55,19 @@ export class GestionComprasController {
   @Post('quiebres')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_BYTES_RESPALDO } }))
   declararQuiebre(@Body() body: any, @UploadedFile() file: Express.Multer.File, @Req() req: any) {
+    exigirCompleto(req);
     return this.gestion.declararQuiebre(body, file, email(req));
   }
 
   @Get('quiebres/:id/respaldo')
-  respaldo(@Param('id', ParseIntPipe) id: number) {
+  respaldo(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    exigirCompleto(req);
     return this.extras.urlRespaldo(id);
   }
 
   @Post('quiebres/:id/quitar')
   async quitar(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    exigirCompleto(req);
     return { quitados: await this.extras.resolver([id], 'manual', email(req)) };
   }
 }

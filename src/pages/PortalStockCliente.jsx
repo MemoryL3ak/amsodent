@@ -60,6 +60,7 @@ import useNavidad, { atributosNavidad } from "../hooks/useNavidad";
 import { celdaFecha, celdaMonto, descargarExcel, descargarReportePDF } from "../lib/reporteStock";
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
 import { CUENTA_VACIA, calcularCuentas, dedupFacturas, estadoDeFactura, plazoDias } from "../lib/cuentasFacturas";
+import CampoFecha from "../components/ui/CampoFecha";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 const TOKEN_KEY = "portal_stock_token";
@@ -1649,11 +1650,18 @@ function PantallaDeclaracion({ cliente, setToast }) {
   }, []);
 
   // Cargar catálogo + declaraciones de la sucursal activa.
+  // (2026-12-08) Pedido de Ariel: «cuando hago una acción en el portal (p. ej.
+  // una recepción de factura) se actualiza todo el portal; solo debería
+  // actualizarse el módulo correspondiente». Recargar la MISMA sucursal (por
+  // recargaStock, tras una recepción o un ajuste de inventario) ahora es
+  // silencioso: no pasa por «Cargando…», que desmontaba todas las secciones.
+  const sucursalCargadaRef = useRef(null);
   useEffect(() => {
     if (!sucursalId) return;
     let cancel = false;
+    const silencioso = sucursalCargadaRef.current === sucursalId;
     async function cargar() {
-      setCargando(true);
+      if (!silencioso) setCargando(true);
       try {
         const qs = `?sucursal_id=${sucursalId}`;
         const [productos, decls, solics, cots] = await Promise.all([
@@ -1693,13 +1701,15 @@ function PantallaDeclaracion({ cliente, setToast }) {
           setBaseline(mapeados.map((o) => ({ ...o })));
         }
         setHistorial(Array.isArray(decls) ? decls : []);
+        sucursalCargadaRef.current = sucursalId;
       } catch (e) {
         if (!cancel) {
           setToast({ type: "error", mensaje: e?.message || "No pudimos cargar sus productos." });
-          setItems([crearItemVacio()]);
+          // Al refrescar en silencio se conserva lo que ya se veía.
+          if (!silencioso) setItems([crearItemVacio()]);
         }
       } finally {
-        if (!cancel) setCargando(false);
+        if (!cancel && !silencioso) setCargando(false);
       }
     }
     cargar();
@@ -3655,23 +3665,51 @@ function fechaCortaOferta(iso) {
   return m ? `${m[3]}-${m[2]}` : "";
 }
 
+// (2026-12-08) Pedido de Ariel: «agrupar las ofertas por marca» y buscador de productos.
+const SIN_MARCA_OFERTA = "Otras marcas";
+const marcaDeOferta = (p) => String(p?.marca || "").trim() || SIN_MARCA_OFERTA;
+
 function PanelOfertas({ datos }) {
   const [q, setQ] = useState("");
   const [ofertaId, setOfertaId] = useState(null);
+  const [marcaSel, setMarcaSel] = useState(null);
   const [visibles, setVisibles] = useState(OFERTAS_POR_PAGINA);
   // Selección múltiple: sku → cantidad. Se manda todo junto al carrito.
   const [marcados, setMarcados] = useState({});
   const [, escribirCarrito] = useCarritoPortal();
 
   const todos = useMemo(() => datos?.items || [], [datos]);
-  const items = useMemo(() => {
-    const termino = q.trim().toLowerCase();
+  const sinTildesOferta = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  // Antes de elegir marca: las marcas con productos según la oferta y la búsqueda.
+  const filtradosSinMarca = useMemo(() => {
+    const termino = sinTildesOferta(q.trim());
     return todos.filter((p) => {
       if (ofertaId && p.oferta_id !== ofertaId) return false;
       if (!termino) return true;
-      return `${p.nombre} ${p.sku || ""} ${p.marca || ""}`.toLowerCase().includes(termino);
+      return sinTildesOferta(`${p.nombre} ${p.sku || ""} ${p.marca || ""} ${p.categoria || ""}`).includes(termino);
     });
   }, [todos, q, ofertaId]);
+  const marcasOferta = useMemo(() => {
+    const cuenta = new Map();
+    for (const p of filtradosSinMarca) cuenta.set(marcaDeOferta(p), (cuenta.get(marcaDeOferta(p)) || 0) + 1);
+    return [...cuenta.entries()].sort((a, b) => (a[0] === SIN_MARCA_OFERTA) - (b[0] === SIN_MARCA_OFERTA) || a[0].localeCompare(b[0], "es"));
+  }, [filtradosSinMarca]);
+  // Agrupados por marca (A–Z, «Otras marcas» al final); dentro, el orden del servidor.
+  const items = useMemo(() => {
+    const lista = marcaSel ? filtradosSinMarca.filter((p) => marcaDeOferta(p) === marcaSel) : filtradosSinMarca;
+    const orden = new Map(marcasOferta.map(([m], i) => [m, i]));
+    return [...lista].sort((a, b) => (orden.get(marcaDeOferta(a)) ?? 0) - (orden.get(marcaDeOferta(b)) ?? 0));
+  }, [filtradosSinMarca, marcaSel, marcasOferta]);
+  const grupos = useMemo(() => {
+    const out = [];
+    for (const p of items.slice(0, visibles)) {
+      const m = marcaDeOferta(p);
+      if (!out.length || out[out.length - 1].marca !== m) out.push({ marca: m, productos: [] });
+      out[out.length - 1].productos.push(p);
+    }
+    return out;
+  }, [items, visibles]);
+  const totalPorMarca = useMemo(() => new Map(marcasOferta), [marcasOferta]);
 
   const seleccionados = Object.entries(marcados).filter(([, cant]) => Number(cant) > 0);
   const totalSeleccion = seleccionados.reduce((acc, [sku, cant]) => {
@@ -3790,23 +3828,44 @@ function PanelOfertas({ datos }) {
             </div>
           )}
 
-          <div style={{ position: "relative", maxWidth: 420 }}>
+          <div style={{ position: "relative", maxWidth: 460 }}>
             <Search size={15} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
             <input
               value={q}
               onChange={(e) => filtrar(setQ)(e.target.value)}
-              placeholder="Buscar por nombre, SKU o marca…"
+              placeholder="Buscar productos en oferta: nombre, SKU, marca o categoría…"
+              aria-label="Buscar productos en oferta"
               style={{ width: "100%", padding: "9px 12px 9px 32px", borderRadius: 10, border: "1px solid #e2e8f0", fontSize: 13.5, fontFamily: "inherit" }}
             />
           </div>
+
+          {/* (2026-12-08) Marcas: filtran y ordenan los grupos de abajo. */}
+          {marcasOferta.length > 1 && (
+            <div className="ofertas-marcas" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: "#64748b", marginRight: 2 }}>Marcas:</span>
+              <button type="button" onClick={() => filtrar(setMarcaSel)(null)} style={{ ...chipOferta, padding: "5px 11px", fontSize: 12, ...(marcaSel === null ? chipOfertaActivo : {}) }}>
+                Todas · {filtradosSinMarca.length}
+              </button>
+              {marcasOferta.map(([m, n]) => (
+                <button key={m} type="button" onClick={() => filtrar(setMarcaSel)(marcaSel === m ? null : m)} style={{ ...chipOferta, padding: "5px 11px", fontSize: 12, ...(marcaSel === m ? chipOfertaActivo : {}) }}>
+                  {m} · {n}
+                </button>
+              ))}
+            </div>
+          )}
 
           {items.length === 0 ? (
             <div style={{ border: "1px dashed #cbd5e1", borderRadius: 12, padding: 28, textAlign: "center", color: "#64748b", fontSize: 13.5 }}>
               Ningún producto en oferta calza con la búsqueda.
             </div>
-          ) : (
+          ) : grupos.map((g) => (
+            <section key={g.marca} className="ofertas-grupo-marca" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <h3 style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8, fontSize: 14.5, fontWeight: 800, color: "#0f172a", borderBottom: "1px solid #e2e8f0", paddingBottom: 5 }}>
+                {g.marca}
+                <span style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8" }}>{totalPorMarca.get(g.marca) || g.productos.length} producto{(totalPorMarca.get(g.marca) || g.productos.length) === 1 ? "" : "s"}</span>
+              </h3>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))", gap: 12 }}>
-              {items.slice(0, visibles).map((p) => {
+              {g.productos.map((p) => {
                 const cant = Number(marcados[p.sku] || 0);
                 const elegido = cant > 0;
                 return (
@@ -3843,6 +3902,11 @@ function PanelOfertas({ datos }) {
                       <span style={{ position: "absolute", top: 8, right: 8, background: "#ea580c", color: "#fff", fontSize: 12, fontWeight: 800, borderRadius: 999, padding: "2px 9px" }}>
                         −{p.descuento_pct}%
                       </span>
+                      {p.sin_stock && (
+                        <span title="Hoy no hay stock: se pide y se despacha cuando llegue" style={{ position: "absolute", bottom: 8, left: 8, background: "rgba(15,23,42,.78)", color: "#fff", fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "2px 8px" }}>
+                          A pedido
+                        </span>
+                      )}
                     </button>
 
                     <div style={{ padding: "9px 11px 11px", display: "flex", flexDirection: "column", gap: 5, flex: 1 }}>
@@ -3882,7 +3946,8 @@ function PanelOfertas({ datos }) {
                 );
               })}
             </div>
-          )}
+            </section>
+          ))}
 
           {items.length > visibles && (
             <div style={{ display: "flex", justifyContent: "center" }}>
@@ -4567,7 +4632,7 @@ function ModalIngresoInventario({ producto, guardando, onCerrar, onGuardar }) {
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {campo("Cantidad que entra *", <input type="number" min="0" step="any" value={cantidad} onChange={(e) => setCantidad(e.target.value)} placeholder="0" style={styles.input} />)}
           {campo("Costo unitario *", <input inputMode="numeric" value={costo === "" ? "" : `$${Number(String(costo).replace(/[^\d]/g, "") || 0).toLocaleString("es-CL")}`} onChange={(e) => setCosto(e.target.value.replace(/[^\d]/g, ""))} placeholder="$0" style={styles.input} />)}
-          {campo("Fecha", <input type="date" value={fecha} max={hoyChile()} onChange={(e) => setFecha(e.target.value)} style={styles.input} />)}
+          {campo("Fecha", <CampoFecha type="date" value={fecha} max={hoyChile()} onChange={(e) => setFecha(e.target.value)} style={styles.input} />)}
         </div>
         <label style={styles.label}>
           Nota <span style={{ fontWeight: 400, opacity: 0.7, textTransform: "none" }}>(opcional)</span>
@@ -5078,7 +5143,7 @@ function ModalNuevaRecepcion({ sucursalId, onCerrar, onRegistrada, setToast }) {
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
                   <label style={{ ...styles.label, flex: "0 1 180px", minWidth: 150, marginBottom: 0 }}>
                     Fecha de recepción
-                    <input type="date" value={fecha} max={hoyChile()} onChange={(e) => setFecha(e.target.value)} style={styles.input} />
+                    <CampoFecha type="date" value={fecha} max={hoyChile()} onChange={(e) => setFecha(e.target.value)} style={styles.input} />
                   </label>
                   <label style={{ ...styles.label, flex: "1 1 260px", minWidth: 0, marginBottom: 0 }}>
                     Nota <span style={{ fontWeight: 400, opacity: 0.7, textTransform: "none" }}>(opcional)</span>

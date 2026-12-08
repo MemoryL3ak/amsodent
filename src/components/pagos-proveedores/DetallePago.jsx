@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import AdjuntarArchivo from "./AdjuntarArchivo";
 import { RESULTADOS_PAGO, chipEstado, clp, diaLocal, esAbierta, fechaCorta, fechaHora, persona, semaforoVencimiento, textoDocumento } from "./pagosComun";
+import CampoFecha from "../ui/CampoFecha";
 
 /* ── Ventana de una solicitud de pago a proveedor (2026-12-03) ───────────────
    A la izquierda los datos del pago; a la derecha el TIMELINE de actividades
@@ -287,7 +288,7 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
                       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                         <div style={{ flex: "1 1 140px", minWidth: 0 }}>
                           <span style={etiqueta}>Fecha del pago *</span>
-                          <input type="date" className="input" value={fechaPago} max={hoy} onChange={(e) => setFechaPago(e.target.value)} disabled={!!ocupado} />
+                          <CampoFecha type="date" className="input" value={fechaPago} max={hoy} onChange={(e) => setFechaPago(e.target.value)} disabled={!!ocupado} />
                         </div>
                         <div style={{ flex: "1 1 150px", minWidth: 0 }}>
                           <span style={etiqueta}>Medio de pago *</span>

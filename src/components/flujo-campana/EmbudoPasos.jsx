@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle2, Mail, MessageCircle, Phone } from "lucide-react";
-import { NOMBRE_RESULTADO, PASOS, num } from "./comun";
+import { NOMBRE_RESULTADO, pasoDe, pasosDe, num, siguientePaso } from "./comun";
 
 /* ── Embudo del flujo de campaña (2026-12-03) ────────────────────────────────
    Los tres pasos en fila, con flechas: cuántos contactos siguen en curso en
@@ -12,17 +12,20 @@ const ICONOS = { mailing: Mail, whatsapp: MessageCircle, llamada: Phone };
 export default function EmbudoPasos({ embudo, campana, paso, estado, onPaso, onRespondieron }) {
   const e = embudo || { pasos: {}, por_resultado: {} };
   const dias = (n) => `${n} día${Number(n) === 1 ? "" : "s"}`;
+  // (2026-12-08) Solo los pasos de la ruta de esta campaña, en su orden.
+  const pasos = pasosDe(campana).map(pasoDe);
   const sub = {
     mailing: `Espera la respuesta del correo ${dias(campana?.dias_mailing ?? 3)}`,
     whatsapp: e.whatsapp_por_escribir > 0 ? `${num(e.whatsapp_por_escribir)} por escribir · luego espera ${dias(campana?.dias_whatsapp ?? 2)}` : `Tras escribirle, espera ${dias(campana?.dias_whatsapp ?? 2)}`,
-    llamada: "Se llama y se registra el resultado",
+    llamada: siguientePaso("llamada", pasosDe(campana)) ? "Se llama; quien no contesta sigue al paso siguiente" : "Se llama y se registra el resultado",
   };
+  const columnas = [...pasos.map(() => "minmax(0,1fr) auto"), "minmax(0,1fr)"].join(" ");
   const cerrados = Object.entries(e.por_resultado || {}).sort((a, b) => b[1] - a[1]);
   const viendoRespondieron = estado === "respondio" && !paso;
 
   return (
-    <div className="fc-embudo" role="group" aria-label="Embudo de la campaña: filtra los contactos por paso">
-      {PASOS.map((p, i) => {
+    <div className="fc-embudo" role="group" aria-label="Embudo de la campaña: filtra los contactos por paso" style={{ "--fc-cols": columnas }}>
+      {pasos.map((p, i) => {
         const Icono = ICONOS[p.clave];
         const d = e.pasos?.[p.clave] || { en_curso: 0, respondieron: 0 };
         const activo = paso === p.clave;

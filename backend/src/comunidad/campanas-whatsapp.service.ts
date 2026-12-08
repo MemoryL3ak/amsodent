@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit,
 import { SupabaseService } from '../supabase/supabase.service';
 import { correTareasDeFondo, MOTIVO_SIN_FONDO } from '../rol-proceso';
 import { CampanasFlujoService } from './campanas-flujo.service';
-import { Cambio, ContactoFlujo, MAX_IDS_ACCION, ReglasCampana, conCambio, embudo, sinTabla, telefonoWhatsapp, vistaContacto } from './campanas-flujo';
+import { Cambio, ContactoFlujo, MAX_IDS_ACCION, ReglasCampana, conCambio, embudo, pasosDe, sinTabla, telefonoWhatsapp, vistaContacto } from './campanas-flujo';
 import {
   ConfigWhatsapp,
   FalloEnvio,
@@ -176,6 +176,7 @@ export class CampanasWhatsappService implements OnModuleInit, OnModuleDestroy {
       dias_whatsapp: Number(camp.dias_whatsapp),
       estado: camp.estado === 'cerrada' ? 'cerrada' : 'activa',
       mensaje_whatsapp: camp.mensaje_whatsapp || null,
+      pasos: pasosDe(camp),
     };
   }
 
@@ -495,8 +496,8 @@ export class CampanasWhatsappService implements OnModuleInit, OnModuleDestroy {
     const chk = await this.green(cfg, 'checkWhatsapp', { chatId });
     if (!chk.ok) return this.registrarFallo(c, clasificarFallo(chk.status, chk.datos));
     if (chk.datos && chk.datos.existsWhatsapp === false) {
-      await this.aplicar(c, cambioSinWhatsapp(c, numero, ahora()), 'enviando');
-      this.logger.log(`WhatsApp de campañas: contacto ${c.id} (+${numero}) no tiene WhatsApp → Llamada`);
+      await this.aplicar(c, cambioSinWhatsapp(c, numero, ahora(), reglas.pasos), 'enviando');
+      this.logger.log(`WhatsApp de campañas: contacto ${c.id} (+${numero}) no tiene WhatsApp → paso siguiente`);
       return false;
     }
 
@@ -621,7 +622,9 @@ export class CampanasWhatsappService implements OnModuleInit, OnModuleDestroy {
       const f = ((data || []) as any[])[0];
       if (!f) return { ok: true, ignorado: 'mensaje desconocido' };
       const c = this.contacto(f);
-      const cambio = cambioEntrega(c, e.estado, e.descripcion, ahora);
+      // (2026-12-08) La ruta de su campaña decide a qué paso pasa si no tiene WhatsApp.
+      const { data: campRuta } = await this.db.from(T_CAMP).select('*').eq('id', c.campana_id!).maybeSingle();
+      const cambio = cambioEntrega(c, e.estado, e.descripcion, ahora, pasosDe(campRuta as any));
       if (!cambio) return { ok: true };
       await this.aplicar(c, cambio);
       return { ok: true, contacto: c.id, estado: e.estado };

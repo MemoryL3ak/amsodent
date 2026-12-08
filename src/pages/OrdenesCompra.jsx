@@ -8,6 +8,7 @@ import useAuth from "../hooks/useAuth";
 import { Plus, Search, FileDown, Trash2, FileText } from "lucide-react";
 import { generarPDFOrdenCompra } from "../components/OrdenCompraDocument";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
+import CampoFecha from "../components/ui/CampoFecha";
 
 const fmtCLP = (v) => `$${Number(v || 0).toLocaleString("es-CL")}`;
 function fmtFecha(v) {
@@ -124,11 +125,11 @@ export default function OrdenesCompra() {
         </div>
         <div className="filter-field" style={{ minWidth: 150 }}>
           <label className="filter-label">Fecha desde</label>
-          <input type="date" className="input" value={fechaDesde} max={fechaHasta || undefined} onChange={(e) => setFechaDesde(e.target.value)} />
+          <CampoFecha type="date" className="input" value={fechaDesde} max={fechaHasta || undefined} onChange={(e) => setFechaDesde(e.target.value)} />
         </div>
         <div className="filter-field" style={{ minWidth: 150 }}>
           <label className="filter-label">Fecha hasta</label>
-          <input type="date" className="input" value={fechaHasta} min={fechaDesde || undefined} onChange={(e) => setFechaHasta(e.target.value)} />
+          <CampoFecha type="date" className="input" value={fechaHasta} min={fechaDesde || undefined} onChange={(e) => setFechaHasta(e.target.value)} />
         </div>
         {(filtroNum || filtroProv || fechaDesde || fechaHasta) && (
           <div className="filter-field" style={{ display: "flex", alignItems: "flex-end" }}>

@@ -8,7 +8,10 @@ import {
 import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
 import { descargarCSV } from "../lib/reporteStock";
-import { armarPdfCotizaciones, armarPdfPorComprar, descargarPdfProductos } from "../lib/pdfProductosCompras";
+import { armarPdfCotizaciones, armarPdfPorComprar, armarPdfSolicitudCompra, descargarPdfProductos } from "../lib/pdfProductosCompras";
+import useAuth from "../hooks/useAuth";
+import { esAdminRol } from "../constants/modulos";
+import DateFilter from "../components/DateFilter";
 import NuevaSolicitudPostventa from "../components/postventa/NuevaSolicitudPostventa";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import MultiSelect from "../components/ui/MultiSelect";
@@ -16,6 +19,7 @@ import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import ConfirmModal from "../components/ConfirmModal";
 import Toast from "../components/Toast";
 import VistaRapidaCotizacion, { abrirArchivoDocumento } from "../components/VistaRapidaCotizacion";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ── Gestión de compras (2026-10-16 · rediseño 2026-10-22) ──────────────────
    Pedido de Ariel: las cotizaciones adjudicadas desde ahora en adelante, con
@@ -108,6 +112,13 @@ const ENTIDADES = [
   { value: "particular", label: "Particular" },
 ];
 const PESTANAS = ["cotizaciones", "compras", "consolidado", "quiebres"];
+// (2026-12-08) Pedido de Ariel: filtro de las que tienen OC, las que no o ambas.
+const FILTRO_OC = [
+  { value: "", label: "Con y sin OC" },
+  { value: "con", label: "Con OC" },
+  { value: "sin", label: "Sin OC" },
+];
+const tieneOc = (c) => (c.ocs || []).length > 0 || !!String(c.oc || "").trim();
 
 function Anillo({ valor, tamano = 64, grosor = 7 }) {
   const v = Math.max(0, Math.min(100, Number(valor) || 0));
@@ -346,7 +357,7 @@ function ModalQuiebre({ productos, onCerrar, onDeclarado }) {
             </div>
             <div className="field" style={{ flex: "1 1 170px", minWidth: 0 }}>
               <label className="field-label">Reposición estimada <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(opcional)</span></label>
-              <input type="date" className="input" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+              <CampoFecha type="date" className="input" value={fecha} onChange={(e) => setFecha(e.target.value)} />
             </div>
           </div>
           <div className="field">
@@ -379,16 +390,23 @@ function ModalQuiebre({ productos, onCerrar, onDeclarado }) {
 }
 
 export default function GestionCompras() {
+  /* (2026-12-08) Pedido de Ariel: «expandir al rol vendedor, solo la sección
+     Cotizaciones y solo las cotizaciones del usuario». Quien no tiene el
+     permiso completo entra en modo «propias»: el servidor le manda solo sus
+     cotizaciones y ni proveedores, ni compras, ni quiebres. */
+  const { puede, rol } = useAuth();
+  const soloPropias = !esAdminRol(rol) && !puede("gestion_compras");
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
   const [pestanaGuardada, setPestana] = useStickyState("gestionCompras.pestana", "cotizaciones");
-  const pestana = PESTANAS.includes(pestanaGuardada) ? pestanaGuardada : "cotizaciones";
+  const pestana = !soloPropias && PESTANAS.includes(pestanaGuardada) ? pestanaGuardada : "cotizaciones";
   const [q, setQ] = useStickyState("gestionCompras.q", "");
   const [estado, setEstado] = useStickyState("gestionCompras.estado", "pendientes");
   const [vendedor, setVendedor] = useStickyState("gestionCompras.vendedor", "");
   const [entidad, setEntidad] = useStickyState("gestionCompras.entidad", "");
+  const [filtroOc, setFiltroOc] = useStickyState("gestionCompras.oc", "");
   const [orden, setOrden] = useStickyState("gestionCompras.orden", "antigua");
   const [desde, setDesde] = useStickyState("gestionCompras.desde", "");
   const [abiertas, setAbiertas] = useState([]);
@@ -419,23 +437,28 @@ export default function GestionCompras() {
     }
   }, [desde, setDesde]);
   useEffect(() => { cargar(); }, [cargar]);
-  useEffect(() => { setPagina(1); setAbiertas([]); }, [q, estado, vendedor, entidad, orden, pestana]);
+  useEffect(() => { setPagina(1); setAbiertas([]); }, [q, estado, vendedor, entidad, filtroOc, orden, pestana]);
 
   const texto = sinTildes(q.trim());
   const proveedores = useMemo(() => datos?.proveedores || [], [datos]);
   const nombreProveedor = useMemo(() => new Map(proveedores.map((p) => [p.id, p.razon_social || `Proveedor ${p.id}`])), [proveedores]);
   const vendedores = useMemo(() => {
-    const s = new Set((datos?.cotizaciones || []).map((c) => c.vendedor).filter(Boolean));
+    const s = new Set((datos?.cotizaciones || []).filter((c) => !c.particular).map((c) => c.vendedor).filter(Boolean));
     return [...s].sort((a, b) => a.localeCompare(b, "es"));
   }, [datos]);
 
+  /* (2026-12-08) Pedido de Ariel: «eliminar todas las cotizaciones que digan
+     "Particular" en Gestión de compras, submódulo Cotizaciones». Se sacan de
+     esta pestaña (no se borran: son ventas reales con su boleta o factura). El
+     reparto del stock y «Por comprar» no cambian. */
+  const cotizacionesPublicas = useMemo(() => (datos?.cotizaciones || []).filter((c) => !c.particular), [datos]);
   const cotizaciones = useMemo(() => {
-    const lista = (datos?.cotizaciones || []).filter((c) => {
+    const lista = cotizacionesPublicas.filter((c) => {
+      if (filtroOc && (filtroOc === "con") !== tieneOc(c)) return false;
       if (estado === "pendientes" && (c.estado === "despachada" || c.estado === "sin_items" || c.estado === "cerrada")) return false;
       if (estado === "faltantes" && c.estado !== "parcial" && c.estado !== "sin_stock") return false;
       if (!["pendientes", "faltantes", "todas"].includes(estado) && c.estado !== estado) return false;
       if (vendedor && c.vendedor !== vendedor) return false;
-      if (entidad && (entidad === "particular") !== !!c.particular) return false;
       if (texto && !sinTildes(`#${c.id} ${c.codigo || ""} ${c.oc || ""} ${c.cliente} ${c.rut} ${c.vendedor} ${c.productos.map((p) => `${p.sku} ${p.producto}`).join(" ")}`).includes(texto)) return false;
       return true;
     });
@@ -448,7 +471,7 @@ export default function GestionCompras() {
       cliente: (a, b) => String(a.cliente).localeCompare(String(b.cliente), "es") || b.id - a.id,
     }[orden] || (() => 0);
     return [...lista].sort(cmp);
-  }, [datos, estado, vendedor, entidad, texto, orden]);
+  }, [cotizacionesPublicas, estado, vendedor, filtroOc, texto, orden]);
 
   // «Por comprar» según la entidad elegida: cada producto trae su desglose pública / particular.
   const comprasEntidad = useMemo(
@@ -514,14 +537,14 @@ export default function GestionCompras() {
   const lista = pestana === "compras" ? compras : pestana === "consolidado" ? consolidado.lista : pestana === "quiebres" ? quiebres : cotizaciones;
   const visibles = lista.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   const k = datos?.kpis;
-  const hayFiltros = !!q.trim() || estado !== "pendientes" || !!vendedor || !!entidad || orden !== "antigua" || !!desde;
-  const limpiar = () => { setQ(""); setEstado("pendientes"); setVendedor(""); setEntidad(""); setOrden("antigua"); setDesde(""); };
+  const hayFiltros = !!q.trim() || estado !== "pendientes" || !!vendedor || !!entidad || !!filtroOc || orden !== "antigua" || !!desde;
+  const limpiar = () => { setQ(""); setEstado("pendientes"); setVendedor(""); setEntidad(""); setFiltroOc(""); setOrden("antigua"); setDesde(""); };
 
   // Desglose por estado para el KPI de cotizaciones (sobre lo que está en gestión, no sobre lo filtrado).
   const desglose = useMemo(() => {
-    const en = (datos?.cotizaciones || []).filter((c) => c.estado !== "despachada" && c.estado !== "sin_items" && c.estado !== "cerrada");
-    return { lista: en.filter((c) => c.estado === "lista").length, parcial: en.filter((c) => c.estado === "parcial").length, sin_stock: en.filter((c) => c.estado === "sin_stock").length };
-  }, [datos]);
+    const en = cotizacionesPublicas.filter((c) => c.estado !== "despachada" && c.estado !== "sin_items" && c.estado !== "cerrada");
+    return { total: en.length, lista: en.filter((c) => c.estado === "lista").length, parcial: en.filter((c) => c.estado === "parcial").length, sin_stock: en.filter((c) => c.estado === "sin_stock").length };
+  }, [cotizacionesPublicas]);
 
   const todasAbiertas = visibles.length > 0 && visibles.every((c) => abiertas.includes(c.id));
   const alternarTodas = () => setAbiertas(todasAbiertas ? [] : visibles.map((c) => c.id));
@@ -552,6 +575,19 @@ export default function GestionCompras() {
       await descargarPdfProductos(pestana === "compras" ? armarPdfPorComprar(elegidas, datos?.hoy) : armarPdfCotizaciones(elegidas, datos?.hoy));
     } catch (err) {
       setToast({ type: "error", message: err?.message || "No se pudo generar el PDF." });
+    } finally {
+      setGenerandoPdf(false);
+    }
+  }
+
+  // (2026-12-08) Solicitud de compra en PDF de una fila del Consolidado.
+  async function pdfSolicitud(g) {
+    if (generandoPdf) return;
+    setGenerandoPdf(true);
+    try {
+      await descargarPdfProductos(armarPdfSolicitudCompra(g, datos?.hoy));
+    } catch (err) {
+      setToast({ type: "error", message: err?.message || "No se pudo generar el PDF de la solicitud de compra." });
     } finally {
       setGenerandoPdf(false);
     }
@@ -711,17 +747,19 @@ export default function GestionCompras() {
         <div className="gc-cabecera-texto">
           <h1 className="page-title">Gestión de compras</h1>
           <p className="page-subtitle">
-            Cotizaciones adjudicadas desde el {fechaCL(datos?.inicio || "2026-10-16")}: lo que falta despachar de cada producto frente al stock del inventario.
-            El stock se reparte por orden de adjudicación (la más antigua primero); lo que no alcanza queda en «Por comprar».
+            {soloPropias
+              ? <>Tus cotizaciones adjudicadas desde el {fechaCL(datos?.inicio || "2026-10-16")}: lo que falta despachar de cada producto y cuánto cubre el stock (se reparte por orden de adjudicación, la más antigua primero).</>
+              : <>Cotizaciones adjudicadas desde el {fechaCL(datos?.inicio || "2026-10-16")}: lo que falta despachar de cada producto frente al stock del inventario.
+            El stock se reparte por orden de adjudicación (la más antigua primero); lo que no alcanza queda en «Por comprar».</>}
           </p>
         </div>
         <div className="page-actions gc-acciones">
-          <button
+          {!soloPropias && <button
             type="button" className="btn btn-secondary btn-quiebre" onClick={() => setModalQuiebre(true)} disabled={!datos || datos.quiebres_listo === false}
             title={datos?.quiebres_listo === false ? "Falta aplicar la migración 20261106_gestion_compras_proveedores_quiebres.sql" : "Declarar que un producto por despachar está en quiebre de stock y avisar a los vendedores"}
           >
             <PackageX size={14} /> Declarar quiebre de stock
-          </button>
+          </button>}
           <button type="button" className="btn btn-secondary" onClick={exportar} disabled={!lista.length} title={tituloExportar}>
             <Download size={14} /> Exportar
           </button>
@@ -736,7 +774,7 @@ export default function GestionCompras() {
       <div className="gc-kpis">
         <button type="button" className="gc-kpi gc-kpi-primario" onClick={() => { setPestana("cotizaciones"); setEstado("pendientes"); }} title="Ver las cotizaciones por despachar">
           <div className="gc-kpi-label"><ClipboardList size={14} /> Por despachar</div>
-          <div className="gc-kpi-valor">{num(k?.cotizaciones ?? 0)}</div>
+          <div className="gc-kpi-valor">{num(desglose.total)}</div>
           <div className="gc-kpi-sub">cotizaciones adjudicadas con despacho pendiente</div>
           <div className="gc-kpi-chips">
             <span className="gc-chip gc-tono-ok">{num(desglose.lista)} completas</span>
@@ -754,6 +792,7 @@ export default function GestionCompras() {
             </div>
           </div>
         </div>
+        {!soloPropias && <>
         <button type="button" className="gc-kpi gc-kpi-rojo" onClick={() => setPestana("compras")} title="Ver lo que hay que comprar">
           <div className="gc-kpi-label"><PackageX size={14} /> Unidades por comprar</div>
           <div className={`gc-kpi-valor ${k?.unidades_faltan ? "gc-tono-bajo" : ""}`}>{num(k?.unidades_faltan ?? 0)}</div>
@@ -764,6 +803,7 @@ export default function GestionCompras() {
           <div className="gc-kpi-valor gc-kpi-valor-monto">{clp(k?.valor_por_comprar ?? 0)}</div>
           <div className="gc-kpi-sub">a costo neto del catálogo{k?.sin_costo ? ` · ${num(k.sin_costo)} producto${k.sin_costo === 1 ? "" : "s"} sin costo` : ""}</div>
         </div>
+        </>}
       </div>
 
       {(datos?.avisos || []).length > 0 && (
@@ -779,7 +819,7 @@ export default function GestionCompras() {
           { value: "compras", label: "Por comprar", n: compras.length, Icono: ShoppingCart },
           { value: "consolidado", label: "Consolidado Compras", n: consolidado.lista.length, Icono: Building2 },
           { value: "quiebres", label: "Quiebres de stock", n: quiebres.length, Icono: PackageX },
-        ].map((p) => (
+        ].filter((p) => !soloPropias || p.value === "cotizaciones").map((p) => (
           <button key={p.value} type="button" role="tab" aria-selected={pestana === p.value} className={pestana === p.value ? "activo" : ""} onClick={() => setPestana(p.value)}>
             <p.Icono size={15} /> {p.label} <span className="pagos-tab-n">{num(p.n)}</span>
           </button>
@@ -797,7 +837,7 @@ export default function GestionCompras() {
             />
           </span>
         </div>
-        {pestana !== "quiebres" && (
+        {(pestana === "compras" || pestana === "consolidado") && (
           <div className="filter-field gc-filtro gc-filtro-entidad">
             <label className="filter-label">Entidad</label>
             <DropdownSelect value={entidad} onChange={setEntidad} minWidth={180} style={{ width: "100%" }} options={ENTIDADES} />
@@ -805,6 +845,10 @@ export default function GestionCompras() {
         )}
         {pestana === "cotizaciones" && (
           <>
+            <div className="filter-field gc-filtro gc-filtro-oc">
+              <label className="filter-label">Orden de compra</label>
+              <DropdownSelect value={filtroOc} onChange={setFiltroOc} minWidth={170} style={{ width: "100%" }} options={FILTRO_OC} />
+            </div>
             <div className="filter-field gc-filtro">
               <label className="filter-label">Stock</label>
               <DropdownSelect
@@ -835,7 +879,7 @@ export default function GestionCompras() {
               <label className="filter-label">Adjudicadas desde</label>
               <span className="gc-fecha">
                 <CalendarDays size={14} />
-                <input type="date" className="input" value={desde} min={datos?.inicio || "2026-10-16"} max={datos?.hoy || undefined} onChange={(e) => setDesde(e.target.value)} title={`Como mínimo el ${fechaCL(datos?.inicio || "2026-10-16")}, el día que nació el módulo`} />
+                <DateFilter value={desde} onChange={setDesde} placeholder="Desde el inicio" minDate={new Date(`${datos?.inicio || "2026-10-16"}T00:00:00`)} maxDate={datos?.hoy ? new Date(`${datos.hoy}T00:00:00`) : undefined} className="input" />
               </span>
             </div>
           </>
@@ -984,6 +1028,7 @@ export default function GestionCompras() {
                   <th className="gc-num">Productos</th>
                   <th className="gc-num" title="Unidades que falta comprar de los productos asignados a este proveedor">Unidades por comprar</th>
                   <th className="gc-num" title="Falta comprar × costo neto del catálogo">Valor estimado</th>
+                  <th className="gc-col-solicitud" title="PDF para el proveedor: sus datos y los productos con sus cantidades">Solicitud</th>
                 </tr>
               </thead>
               <tbody>
@@ -1003,10 +1048,15 @@ export default function GestionCompras() {
                         <td className="gc-num gc-fuerte">{num(g.productos.length)}</td>
                         <td className="gc-num"><span className="gc-falta">{num(g.falta)}</span></td>
                         <td className="gc-num gc-nowrap gc-fuerte">{clp(g.valor)}{g.sinCosto ? <div className="gc-totales-nota">{num(g.sinCosto)} sin costo</div> : null}</td>
+                        <td className="gc-col-solicitud">
+                          <button type="button" className="btn btn-secondary btn-sm gc-btn-solicitud" onClick={(e) => { e.stopPropagation(); pdfSolicitud(g); }} disabled={generandoPdf} title={`PDF de la solicitud de compra a ${g.proveedor?.razon_social || "este proveedor"}: sus datos y los productos con sus cantidades (sin costos)`}>
+                            <FileDown size={13} /> PDF
+                          </button>
+                        </td>
                       </tr>
                       {abierta && (
                         <tr className="gc-detalle">
-                          <td colSpan={5}>
+                          <td colSpan={6}>
                             <div className="gc-detalle-card">
                               <div className="gc-detalle-cab">
                                 <div className="gc-detalle-titulo"><Building2 size={15} /><span>Para comprar a <strong>{g.proveedor?.razon_social}</strong></span></div>
@@ -1195,7 +1245,13 @@ export default function GestionCompras() {
                           {cerrada ? <span className="gc-sin-dato">—</span> : c.unidades.faltan > 0 ? <><span className="gc-falta">{num(c.unidades.faltan)}</span><div className="gc-sub gc-nowrap">{num(faltantes)} prod.</div></> : <span className="gc-ok-check"><PackageCheck size={16} /></span>}
                         </td>
                         <td className="gc-col-cobertura">{cerrada ? <span className="gc-pill gc-tono-neutro">No se despacha</span> : <Barra valor={c.cobertura} />}</td>
-                        <td><Pastilla estado={c.estado} /></td>
+                        <td>
+                          <Pastilla estado={c.estado} />
+                          {/* (2026-12-08) Pedido de Ariel: el botón de ticket de postventa en cada fila. */}
+                          <button type="button" className="btn btn-secondary btn-sm gc-btn-ticket-fila" onClick={(e) => { e.stopPropagation(); abrirTicket(c); }} disabled={abriendoTicket !== null} title="Levantar un ticket de postventa para esta cotización">
+                            <MessageSquareWarning size={12} /> {abriendoTicket === c.id ? "Abriendo…" : "Ticket"}
+                          </button>
+                        </td>
                       </tr>
                       {abierta && (
                         <tr className="gc-detalle">

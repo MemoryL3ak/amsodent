@@ -8,7 +8,7 @@ import { REGIONES_CHILE } from "../constants/regiones";
 import CondicionesVentaSelector from "../components/CondicionesVentaSelector";
 import GirosEditor from "../components/GirosEditor";
 import { leerCondiciones, tieneCredito30, unirCondiciones } from "../lib/condicionesVenta";
-import { bsaleGirosFallo, mensajeBsaleGiros } from "../lib/giros";
+import { bsaleGirosFallo, GIRO_MIN, giroCorto, mensajeBsaleGiros } from "../lib/giros";
 
 export default function CrearCliente() {
   const [tipoCliente, setTipoCliente] = useState("");
@@ -107,6 +107,12 @@ export default function CrearCliente() {
   async function guardarCliente() {
     if (!tipoCliente || !rut || !nombre || !region || !comuna || !direccion || !contacto || !email || !condVenta) {
       setToast({ type: "error", message: "Debes completar todos los campos obligatorios." });
+      return;
+    }
+
+    // (2026-12-08) Pedido de Ariel: el giro es obligatorio, con al menos GIRO_MIN caracteres.
+    if (!giros.length || giros.some(giroCorto)) {
+      setToast({ type: "error", message: `El giro es obligatorio y debe tener al menos ${GIRO_MIN} caracteres (escríbelo y presiona «Agregar»).` });
       return;
     }
 
@@ -287,8 +293,8 @@ export default function CrearCliente() {
             {/* (2026-10-23) Varios giros por cliente. Van también a Bsale (su único
                 campo de giro, unidos con « / ») cuando el RUT ya existe allá. */}
             <div className="field" style={{ gridColumn: "1 / -1" }}>
-              <label className="field-label">Giros</label>
-              <GirosEditor value={giros} onChange={setGiros} />
+              <label className="field-label">Giros *</label>
+              <GirosEditor value={giros} onChange={setGiros} minimo={GIRO_MIN} />
             </div>
 
             {esParticular && (

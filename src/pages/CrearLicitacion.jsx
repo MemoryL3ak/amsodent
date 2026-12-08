@@ -43,6 +43,7 @@ import { leerGiros, tieneGiro } from "../lib/giros";
 import { GirosRapidos } from "../components/GirosEditor";
 import { escucharProductosActualizados, itemEsDelProducto } from "../lib/productosCanal";
 import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../constants/regiones";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ============================================================
    TOOLTIP SOLO PARA PRODUCTO (NO TOCA EL INPUT DEL SELECT)
@@ -1986,20 +1987,21 @@ export default function CrearLicitacion() {
   }
 
   // (2026-12-03) Pedido de Ariel: «Limitar a una postulación adicional a una
-  // misma cotización». Cada cotización madre admite UNA sola alternativa
-  // (hija): si ya la tiene, la sugerencia no se ofrece. El servidor también lo
-  // rechaza al guardar (licitaciones.service → create).
-  async function hijaExistente(idMadre) {
+  // misma cotización». (2026-12-08) Corrigió: «el máximo de SubIDs (cotizaciones
+  // hijas) por cotización es 2 (no 1)». Con las dos ya creadas la sugerencia no
+  // se ofrece. El servidor también lo rechaza al guardar (licitaciones.service).
+  const MAX_HIJAS = 2;
+  async function hijasDe(idMadre) {
     try {
       const hijas = await api.get(`/licitaciones/${idMadre}/hijas`);
-      return Array.isArray(hijas) && hijas.length ? hijas[0] : null;
+      return Array.isArray(hijas) ? hijas : [];
     } catch {
-      return null; // sin datos de hijas: decide el servidor al guardar
+      return []; // sin datos de hijas: decide el servidor al guardar
     }
   }
   async function ofrecerHija(sugerencia) {
     if (!sugerencia) return;
-    if (await hijaExistente(sugerencia.madreId)) return;
+    if ((await hijasDe(sugerencia.madreId)).length >= MAX_HIJAS) return;
     setSugerenciaEquiv(sugerencia);
   }
 
@@ -2011,14 +2013,18 @@ export default function CrearLicitacion() {
     if (!s) return;
     const f = s.form;
     // Pudo crearse desde otra pestaña mientras la sugerencia estaba abierta.
-    const ya = await hijaExistente(s.madreId);
-    if (ya) {
-      setToast({ type: "warning", message: `La cotización ${s.codigoMadre} ya tiene su cotización alternativa (${ya.id_licitacion || `#${ya.id}`}): solo se admite una por cotización.` });
+    const hijas = await hijasDe(s.madreId);
+    if (hijas.length >= MAX_HIJAS) {
+      const cuales = hijas.map((h) => h.id_licitacion || `#${h.id}`).join(" y ");
+      setToast({ type: "warning", message: `La cotización ${s.codigoMadre} ya tiene sus ${MAX_HIJAS} cotizaciones alternativas (${cuales}): es el máximo por cotización.` });
       return;
     }
     setMadreId(s.madreId);
-    // ID de la hija: <código madre>-1 (solo hay una por madre). Editable.
-    setIdLicitacionInput(`${s.codigoMadre}-1`);
+    // ID de la hija: <código madre>-1 o -2, el primer sufijo libre. Editable.
+    const usados = new Set(hijas.map((h) => String(h.id_licitacion || "")));
+    let sufijo = 1;
+    while (usados.has(`${s.codigoMadre}-${sufijo}`)) sufijo += 1;
+    setIdLicitacionInput(`${s.codigoMadre}-${sufijo}`);
     setNombre(f.nombre || "");
     setFechaHoraCierre(f.fechaHoraCierre || "");
     setMonto(typeof f.monto === "number" ? Number(f.monto).toLocaleString("es-CL") : f.monto || "");
@@ -3062,7 +3068,7 @@ export default function CrearLicitacion() {
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Fecha y Hora de la Cotizacion
             </label>
-            <input
+            <CampoFecha
               type="datetime-local"
               className="w-full rounded-md border border-gray-300 px-3 py-2"
               value={fechaHoraCotizacion}
@@ -3078,7 +3084,7 @@ export default function CrearLicitacion() {
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Fecha y Hora de Cierre *
               </label>
-              <input
+              <CampoFecha
                 type="datetime-local"
                 className="w-full rounded-md border border-gray-300 px-3 py-2"
                 value={fechaHoraCierre}
@@ -3142,7 +3148,7 @@ export default function CrearLicitacion() {
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Fecha de publicación de resultados *
               </label>
-              <input
+              <CampoFecha
                 type="date"
                 className="w-full rounded-md border border-gray-300 px-3 py-2"
                 value={fechaPublicacionResultados}

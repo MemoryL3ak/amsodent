@@ -8,7 +8,9 @@ import {
   contactosIniciales,
   embudo,
   enlaceWhatsapp,
+  leerPasos,
   mensajeWhatsapp,
+  pasosDe,
   sinTabla,
   telefonoWhatsapp,
   validarCampana,
@@ -66,7 +68,7 @@ describe('Flujo de campaña: Mailing → WhatsApp → Llamada', () => {
     it('al crear exige el envío y el nombre, y pone los días por omisión', () => {
       const r = validarCampana({ envio_id: '7', nombre: '  Seguimiento   noviembre ', mensaje_whatsapp: ' Hola {nombre} \r\n' });
       expect(r.problemas).toEqual([]);
-      expect(r.datos).toEqual({ envio_id: 7, nombre: 'Seguimiento noviembre', mensaje_whatsapp: 'Hola {nombre}', dias_mailing: 3, dias_whatsapp: 2 });
+      expect(r.datos).toEqual({ envio_id: 7, nombre: 'Seguimiento noviembre', mensaje_whatsapp: 'Hola {nombre}', dias_mailing: 3, dias_whatsapp: 2, pasos: ['mailing', 'whatsapp', 'llamada'] });
       expect(validarCampana({}).problemas).toHaveLength(2);
     });
 
@@ -295,6 +297,52 @@ describe('Flujo de campaña: Mailing → WhatsApp → Llamada', () => {
       expect(v.enlace_whatsapp).toBe(`https://wa.me/56912345678?text=${encodeURIComponent('Hola Ana, te escribimos de Amsodent.')}`);
       const cerrado = vistaContacto(contacto({ telefono: null, estado: 'cerrado', resultado: 'sin_telefono' }), campana);
       expect(cerrado).toMatchObject({ telefono_whatsapp: null, enlace_whatsapp: null, avanza_at: null, resultado_nombre: 'Sin teléfono' });
+    });
+  });
+
+  describe('ruta configurable (2026-12-08)', () => {
+    it('acepta rutas válidas y rechaza las que no', () => {
+      expect(leerPasos(['mailing', 'llamada'])).toEqual(['mailing', 'llamada']);
+      expect(leerPasos(['llamada', 'whatsapp'])).toEqual(['llamada', 'whatsapp']);
+      expect(leerPasos('whatsapp')).toEqual(['whatsapp']);
+      expect(leerPasos(['whatsapp', 'mailing'])).toBeNull();
+      expect(leerPasos(['whatsapp', 'whatsapp'])).toBeNull();
+      expect(leerPasos(['fax'])).toBeNull();
+      expect(leerPasos([])).toBeNull();
+      expect(pasosDe({})).toEqual(['mailing', 'whatsapp', 'llamada']);
+      expect(validarCampana({ envio_id: 1, nombre: 'Navidad' }).datos.pasos).toEqual(['mailing', 'whatsapp', 'llamada']);
+      expect(validarCampana({ envio_id: 1, nombre: 'Navidad', pasos: ['llamada', 'mailing'] }).problemas.length).toBe(1);
+      expect(validarCampana({ pasos: ['mailing'] }, { parcial: true }).problemas.length).toBe(1);
+    });
+
+    it('Mailing → Llamada: sin respuesta al correo pasa directo a Llamada', () => {
+      const r = cambio(avanzar(contacto(), { ...campana, pasos: ['mailing', 'llamada'] }, dia(5)));
+      expect(r.cambios).toMatchObject({ paso: 'llamada' });
+    });
+
+    it('el último paso sin respuesta cierra el contacto', () => {
+      const soloMailing = cambio(avanzar(contacto(), { ...campana, pasos: ['mailing'] }, dia(5)));
+      expect(soloMailing.cambios).toMatchObject({ estado: 'cerrado', resultado: 'sin_respuesta' });
+      const wa = contacto({ paso: 'whatsapp', whatsapp_enviado_at: dia(2).toISOString() });
+      expect(cambio(avanzar(wa, { ...campana, pasos: ['mailing', 'whatsapp'] }, dia(5))).cambios).toMatchObject({ estado: 'cerrado', resultado: 'sin_respuesta' });
+    });
+
+    it('Llamada → WhatsApp: quien no contesta pasa a WhatsApp', () => {
+      const r = cambio(aplicarAccion(contacto({ paso: 'llamada' }), 'llamada', { resultado: 'no_contesta' }, ctx(5, { pasos: ['llamada', 'whatsapp'] })));
+      expect(r.cambios).toMatchObject({ paso: 'whatsapp' });
+      expect(r.cambios).not.toHaveProperty('estado');
+      const fin = cambio(aplicarAccion(contacto({ paso: 'llamada' }), 'llamada', { resultado: 'no_contesta' }, ctx(5)));
+      expect(fin.cambios).toMatchObject({ estado: 'cerrado', resultado: 'no_contesta' });
+    });
+
+    it('sin Mailing, los contactos parten en el primer paso', () => {
+      const { contactos } = contactosIniciales(
+        [{ email: 'ana@x.cl', enviado_at: dia(1).toISOString() }, { email: 'luis@x.cl', enviado_at: dia(1).toISOString() }],
+        [{ correo: 'ana@x.cl', nombre: 'Ana', apellido: null, telefono: '912345678', whatsapp: null, fuente: 'registro', perfil: null } as any],
+        [], dia(3), ['llamada', 'whatsapp'],
+      );
+      expect(contactos[0]).toMatchObject({ paso: 'llamada', estado: 'en_curso' });
+      expect(contactos[1]).toMatchObject({ paso: 'llamada', estado: 'cerrado', resultado: 'sin_telefono' });
     });
   });
 

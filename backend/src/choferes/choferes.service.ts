@@ -117,6 +117,20 @@ function esInterno(empresa: any): boolean {
   return String(empresa || '').trim().toLowerCase() === 'despacho interno';
 }
 
+/* (2026-12-08) Retiros, rutas y limpieza del listado (migración
+   20261208_viajes_retiros_rutas.sql). Sin la migración, lo de siempre sigue
+   andando: estas funciones detectan la columna/tabla faltante. */
+export const MIGRACION_RUTAS =
+  'Falta aplicar la migración 20261208_viajes_retiros_rutas.sql en Supabase: sin ella no hay retiros, rutas ni «quitar del listado».';
+const TIPOS_VIAJE = ['despacho', 'retiro'] as const;
+function faltaEsquema(error: any): boolean {
+  return /(42703|42P01|PGRST204|PGRST205|schema cache|does not exist|could not find)/i.test(`${error?.code} ${error?.message}`);
+}
+function fechaIso(v: any): string | null {
+  const s = String(v ?? '').trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
 // ── Fotos del despacho (bucket privado, URLs firmadas) ──────────────────
 const BUCKET_VIAJES = 'viajes';
 const MAX_FOTO_BYTES = 20 * 1024 * 1024; // 20MB
@@ -466,7 +480,8 @@ export class ChoferesService {
       .order('created_at', { ascending: false })
       .limit(800);
     if (error) throw new BadRequestException(error.message);
-    const internas = (docs || []).filter((d: any) => esInterno(d.empresa_despacho));
+    const descartadas = await this.idsDescartados();
+    const internas = (docs || []).filter((d: any) => esInterno(d.empresa_despacho) && !descartadas.has(Number(d.id)));
     if (internas.length === 0) return [];
 
     const docIds = internas.map((d: any) => d.id);
@@ -518,7 +533,8 @@ export class ChoferesService {
       .order('created_at', { ascending: false })
       .limit(800);
     if (error) throw new BadRequestException(error.message);
-    const internas = (docs || []).filter((d: any) => esInterno(d.empresa_despacho));
+    const descartadas = await this.idsDescartados();
+    const internas = (docs || []).filter((d: any) => esInterno(d.empresa_despacho) && !descartadas.has(Number(d.id)));
     if (internas.length === 0) return [];
 
     const docIds = internas.map((d: any) => d.id);
@@ -560,6 +576,107 @@ export class ChoferesService {
       });
   }
 
+  /* (2026-12-08) Guías quitadas del listado «Por despachar» (sin la tabla, ninguna). */
+  private async idsDescartados(): Promise<Set<number>> {
+    const { data, error } = await this.client.from('despachos_descartados').select('documento_id').limit(5000);
+    if (error) return new Set();
+    return new Set((data || []).map((d: any) => Number(d.documento_id)));
+  }
+
+  /* Pedido de Ariel: «eliminar todos los despachos que actualmente figuran en
+     el listado». La guía es un documento real (cotización y Bsale): no se
+     borra, solo sale del listado. `todos` = todos los «Por despachar» de hoy. */
+  async descartarDespachos(body: any, autorEmail?: string | null) {
+    let ids: number[] = (Array.isArray(body?.documento_ids) ? body.documento_ids : [])
+      .map((x: any) => Number(x))
+      .filter((n: number) => Number.isInteger(n) && n > 0);
+    if (body?.todos === true) ids = (await this.listarDespachosPendientes()).map((g: any) => Number(g.documento_id));
+    ids = [...new Set(ids)].slice(0, 2000);
+    if (!ids.length) throw new BadRequestException('No hay despachos que quitar del listado.');
+    const motivo = String(body?.motivo || '').trim().slice(0, 300) || null;
+    const ahora = new Date().toISOString();
+    const { error } = await this.client
+      .from('despachos_descartados')
+      .upsert(ids.map((documento_id) => ({ documento_id, descartado_por: autorEmail || null, descartado_at: ahora, motivo })), { onConflict: 'documento_id' });
+    if (error) throw new BadRequestException(faltaEsquema(error) ? MIGRACION_RUTAS : error.message);
+    this.logger.log(`Despachos: ${ids.length} guía(s) interna(s) quitadas del listado por ${autorEmail}`);
+    return { ok: true, quitados: ids.length };
+  }
+
+  /** Las guías quitadas del listado (para devolverlas). */
+  async listarDescartados() {
+    const { data, error } = await this.client
+      .from('despachos_descartados')
+      .select('documento_id, descartado_por, descartado_at, motivo')
+      .order('descartado_at', { ascending: false })
+      .limit(2000);
+    if (error) {
+      if (faltaEsquema(error)) return { listo: false, mensaje: MIGRACION_RUTAS, descartados: [] };
+      throw new BadRequestException(error.message);
+    }
+    return { listo: true, descartados: data || [] };
+  }
+
+  async restaurarDespachos(body: any) {
+    const todos = body?.todos === true;
+    const ids = (Array.isArray(body?.documento_ids) ? body.documento_ids : []).map((x: any) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0);
+    if (!todos && !ids.length) throw new BadRequestException('Indica qué despachos devolver al listado.');
+    let q = this.client.from('despachos_descartados').delete();
+    q = todos ? q.gt('documento_id', 0) : q.in('documento_id', ids);
+    const { error } = await q;
+    if (error) throw new BadRequestException(faltaEsquema(error) ? MIGRACION_RUTAS : error.message);
+    return { ok: true };
+  }
+
+  /* ── Rutas del chofer (2026-12-08) ──────────────────────────────────────
+     La ruta de un día = las paradas (viajes) del chofer en orden. Se arma con
+     sus viajes activos (despachos y retiros) y los que ya tienen ese día. */
+  async rutaDelDia(choferId: string, fecha: string) {
+    const dia = fechaIso(fecha);
+    if (!choferId || !dia) throw new BadRequestException('Indica el chofer y el día de la ruta.');
+    const { data, error } = await this.client
+      .from('viajes')
+      .select('*')
+      .eq('chofer_id', choferId)
+      .or(`estado.in.("Asignado","En ruta"),ruta_fecha.eq.${dia}`)
+      .order('created_at', { ascending: true })
+      .limit(200);
+    if (error) {
+      if (faltaEsquema(error)) return { listo: false, mensaje: MIGRACION_RUTAS, paradas: [] };
+      throw new BadRequestException(error.message);
+    }
+    // Primero las del día en su orden; después las activas sin ruta (o de otro día).
+    const enRuta = (v: any) => v.ruta_fecha === dia && v.ruta_orden != null;
+    const paradas = [...(data || [])]
+      .filter((v: any) => v.estado !== 'Cancelado')
+      .sort((a: any, b: any) => Number(enRuta(b)) - Number(enRuta(a)) || (Number(a.ruta_orden) || 0) - (Number(b.ruta_orden) || 0));
+    return { listo: true, fecha: dia, paradas: await this.enriquecerConChofer(paradas) };
+  }
+
+  async guardarRuta(body: any, autorEmail?: string | null) {
+    const choferId = String(body?.chofer_id || '').trim();
+    const dia = fechaIso(body?.fecha);
+    if (!choferId || !dia) throw new BadRequestException('Indica el chofer y el día de la ruta.');
+    const ids: string[] = [...new Set<string>((Array.isArray(body?.viaje_ids) ? body.viaje_ids : []).map((x: any) => String(x || '').trim()).filter(Boolean))].slice(0, 100);
+    const { data: propios, error } = await this.client.from('viajes').select('id, chofer_id, ruta_fecha').eq('chofer_id', choferId).limit(500);
+    if (error) throw new BadRequestException(faltaEsquema(error) ? MIGRACION_RUTAS : error.message);
+    const suyos = new Set((propios || []).map((v: any) => String(v.id)));
+    const ajenos = ids.filter((id) => !suyos.has(id));
+    if (ajenos.length) throw new BadRequestException('Hay paradas que no son de este chofer: recarga la ruta.');
+    // Las que estaban en la ruta de ese día y ya no: quedan sin ruta.
+    const fuera = (propios || []).filter((v: any) => v.ruta_fecha === dia && !ids.includes(String(v.id))).map((v: any) => v.id);
+    if (fuera.length) {
+      const { error: e1 } = await this.client.from('viajes').update({ ruta_fecha: null, ruta_orden: null }).in('id', fuera);
+      if (e1) throw new BadRequestException(faltaEsquema(e1) ? MIGRACION_RUTAS : e1.message);
+    }
+    for (let i = 0; i < ids.length; i++) {
+      const { error: e2 } = await this.client.from('viajes').update({ ruta_fecha: dia, ruta_orden: i + 1, actualizado_at: new Date().toISOString() }).eq('id', ids[i]);
+      if (e2) throw new BadRequestException(faltaEsquema(e2) ? MIGRACION_RUTAS : e2.message);
+    }
+    this.logger.log(`Ruta del ${dia} del chofer ${choferId}: ${ids.length} parada(s), guardada por ${autorEmail}`);
+    return this.rutaDelDia(choferId, dia);
+  }
+
   // ── Admin: viajes ─────────────────────────────────────────────────────
   async crearViaje(body: any, creadoPor?: string | null) {
     const choferId = String(body?.chofer_id || '').trim();
@@ -589,6 +706,16 @@ export class ChoferesService {
       programado_para: body?.programado_para || null,
       creado_por: creadoPor || null,
     };
+    // (2026-12-08) Retiro a demanda: sin guía, con dónde se retira.
+    const tipo = TIPOS_VIAJE.includes(body?.tipo) ? body.tipo : 'despacho';
+    if (tipo === 'retiro') {
+      if (body?.licitacion_documento_id) throw new BadRequestException('Un retiro no se vincula a una guía de despacho.');
+      if (!row.titulo && !row.destino_direccion) throw new BadRequestException('Un retiro necesita al menos un título o la dirección donde se retira.');
+      row.tipo = 'retiro';
+      if (!row.titulo) row.titulo = `Retiro en ${row.destino_direccion}`;
+    }
+    const ruta = fechaIso(body?.ruta_fecha);
+    if (ruta) row.ruta_fecha = ruta;
 
     const docId = body?.licitacion_documento_id ? Number(body.licitacion_documento_id) : null;
     if (docId) {
@@ -610,9 +737,15 @@ export class ChoferesService {
     }
 
     let { data, error } = await this.client.from('viajes').insert(row).select().single();
+    // (2026-12-08) Sin la migración de rutas: un retiro no se puede guardar; un despacho sí, sin esas columnas.
+    if (error && faltaEsquema(error) && (row.tipo || row.ruta_fecha)) {
+      if (row.tipo === 'retiro') throw new BadRequestException(MIGRACION_RUTAS);
+      const { tipo: _t, ruta_fecha: _r, ...sinRuta } = row;
+      ({ data, error } = await this.client.from('viajes').insert(sinRuta).select().single());
+    }
     // Si la migración de carga aún no se aplicó, reintentar sin esos campos.
     if (error && ((error as any).code === '42703' || /column .* does not exist/i.test(error.message))) {
-      const { bultos, detalle_carga, ...sinCarga } = row;
+      const { bultos, detalle_carga, tipo: _t2, ruta_fecha: _r2, ...sinCarga } = row;
       ({ data, error } = await this.client.from('viajes').insert(sinCarga).select().single());
     }
     if (error) {
@@ -624,7 +757,7 @@ export class ChoferesService {
     await this.client.from('viaje_eventos').insert({
       viaje_id: data.id,
       estado: 'Asignado',
-      nota: `Viaje asignado a ${chofer.nombre}.`,
+      nota: `${row.tipo === 'retiro' ? 'Retiro' : 'Viaje'} asignado a ${chofer.nombre}.`,
       autor: creadoPor || null,
     });
     return data;
@@ -1186,7 +1319,16 @@ export class ChoferesService {
     if (estado) q = q.eq('estado', estado);
     const { data, error } = await q;
     if (error) throw new BadRequestException(error.message);
-    return this.adjuntarFotos(data || []);
+    // (2026-12-08) Los de la ruta armada van primero y en su orden (la del día más cercano a hoy).
+    const lista = [...(data || [])].sort((a: any, b: any) => {
+      const ra = a.ruta_fecha && a.ruta_orden != null ? `${a.ruta_fecha}-${String(a.ruta_orden).padStart(4, '0')}` : null;
+      const rb = b.ruta_fecha && b.ruta_orden != null ? `${b.ruta_fecha}-${String(b.ruta_orden).padStart(4, '0')}` : null;
+      if (ra && rb) return ra.localeCompare(rb);
+      if (ra) return -1;
+      if (rb) return 1;
+      return 0;
+    });
+    return this.adjuntarFotos(lista);
   }
 
   async obtenerMiViaje(choferId: string, viajeId: string) {

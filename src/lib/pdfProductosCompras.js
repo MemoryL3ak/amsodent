@@ -90,6 +90,45 @@ export function armarPdfPorComprar(productos, hoy = "") {
   };
 }
 
+/* (2026-12-08) Pedido de Ariel: «En Consolidado Compras, permitir seleccionar
+   una fila y exportar en PDF con los datos del proveedor, la solicitud de
+   compra con el detalle de los productos y sus cantidades». Sin costos: es el
+   documento que se le manda al proveedor. `grupo` = una fila del consolidado
+   ({ proveedor, productos: [{ sku, producto, formato?, falta }] }). */
+export function armarPdfSolicitudCompra(grupo, hoy = "") {
+  const prov = grupo?.proveedor || {};
+  const productos = (Array.isArray(grupo?.productos) ? grupo.productos : []).filter((e) => e && Number(e.falta) > 0);
+  const unidades = productos.reduce((a, e) => a + (Number(e.falta) || 0), 0);
+  const razon = String(prov.razon_social || `Proveedor ${grupo?.id ?? ""}`).trim();
+  const slug = razon.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 40) || "proveedor";
+  return {
+    filename: `solicitud-compra-${slug}-${String(hoy).replace(/-/g, "") || "hoy"}.pdf`,
+    titulo: "Solicitud de compra",
+    subtitulo: corto(razon, 70),
+    meta: [
+      hoy ? { label: "Fecha", valor: fechaCL(hoy) } : null,
+      { label: "Productos", valor: num(productos.length) },
+      { label: "Unidades", valor: num(unidades) },
+    ].filter(Boolean),
+    ficha: {
+      titulo: "Datos del proveedor",
+      campos: [
+        { label: "Razón social", valor: razon },
+        { label: "RUT", valor: prov.rut || "" },
+        { label: "Contacto", valor: prov.contacto || "" },
+        { label: "Correo", valor: prov.correo || "" },
+        { label: "Teléfono", valor: prov.telefono || "" },
+        { label: "Dirección", valor: prov.direccion || "" },
+      ],
+    },
+    headers: ["N°", "SKU", "Producto", "Cantidad"],
+    rows: productos.map((e, i) => [String(i + 1), e.sku || "Sin SKU", e.producto || "", num(e.falta)]),
+    aligns: ["right", "left", "left", "right"],
+    pesos: [0.5, 1.3, 5, 1],
+    orientation: "portrait",
+  };
+}
+
 export async function descargarPdfProductos(definicion) {
   return descargarReportePDF(definicion);
 }

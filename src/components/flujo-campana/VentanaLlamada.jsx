@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Loader2, Phone } from "lucide-react";
 import { Ventana } from "./Piezas";
-import { RESULTADOS_LLAMADA } from "./comun";
+import { RESULTADOS_LLAMADA, pasoDe } from "./comun";
 
 /* ── Registrar el resultado de una llamada (2026-12-03) ──────────────────────
    Último paso del flujo: se llama a la persona (el teléfono es un enlace
@@ -10,7 +10,9 @@ import { RESULTADOS_LLAMADA } from "./comun";
 
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 5 };
 
-export default function VentanaLlamada({ contacto, onCerrar, onGuardar }) {
+/* (2026-12-08) `siguiente`: el paso que sigue a la Llamada en la ruta de la
+   campaña (p. ej. Llamada → WhatsApp). Con él, «No contesta» no cierra: pasa ahí. */
+export default function VentanaLlamada({ contacto, siguiente = null, onCerrar, onGuardar }) {
   const [resultado, setResultado] = useState("");
   const [nota, setNota] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -56,7 +58,7 @@ export default function VentanaLlamada({ contacto, onCerrar, onGuardar }) {
           {RESULTADOS_LLAMADA.map((r) => (
             <button key={r.clave} type="button" role="radio" aria-checked={resultado === r.clave} className={`fc-pildora${resultado === r.clave ? " activo" : ""}`} style={{ "--fc-color": r.color, "--fc-bg": r.bg }} onClick={() => setResultado(r.clave)} disabled={guardando}>
               <b>{r.nombre}</b>
-              <span>{r.ayuda}</span>
+              <span>{r.clave === "no_contesta" && siguiente ? `Pasa a ${pasoDe(siguiente).nombre}` : r.ayuda}</span>
             </button>
           ))}
         </div>

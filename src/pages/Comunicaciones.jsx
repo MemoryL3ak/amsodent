@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Send, Mail, MailOpen, AlertTriangle, Trash2, Image as ImageIcon, FileUp, Paperclip, Download, Gift, History, ChevronLeft, RefreshCw, CheckCircle2, Clock, XCircle } from "lucide-react";
 import { api } from "../lib/api";
 import Toast from "../components/Toast";
+import ConfirmModal from "../components/ConfirmModal";
 import { pdfPageToPngBlob, pdfPageToInteractive, blobToDataUrl } from "../utils/pdfToImage";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 
@@ -16,6 +17,8 @@ export default function Comunicaciones() {
   const [remitenteNombre, setRemitenteNombre] = useState("");
   const [destinatariosStr, setDestinatariosStr] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // (2026-12-08) Pedido de Ariel: un mensaje de confirmación antes de enviar cualquier correo.
+  const [confirmarEnvio, setConfirmarEnvio] = useState(false);
   const [toast, setToast] = useState(null);
   const [resumen, setResumen] = useState(null);
 
@@ -245,6 +248,7 @@ export default function Comunicaciones() {
   }
 
   async function enviar() {
+    setConfirmarEnvio(false);
     if (!asunto.trim()) return setToast({ type: "error", message: "Falta el asunto." });
 
     const flyerInline = flyerBlob && (flyerModo === "imagen" || flyerModo === "html_enriquecido");
@@ -841,10 +845,19 @@ export default function Comunicaciones() {
             >
               Limpiar
             </button>
+            <ConfirmModal
+              open={confirmarEnvio}
+              title="Enviar el correo"
+              message={`Se enviará «${asunto.trim()}» a ${validos.length} destinatario(s). El envío no se puede deshacer. ¿Enviar ahora?`}
+              confirmText="Enviar ahora"
+              confirmTone="primary"
+              onConfirm={enviar}
+              onCancel={() => setConfirmarEnvio(false)}
+            />
             <button
               type="button"
               className="btn btn-primary"
-              onClick={enviar}
+              onClick={() => setConfirmarEnvio(true)}
               disabled={
                 enviando ||
                 validos.length === 0 ||

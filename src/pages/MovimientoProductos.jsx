@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ── Movimiento diario de productos (2026-11-06) ────────────────────────────
    Pedido de Ariel: "En abastecimiento, crear un módulo de movimiento de
@@ -200,11 +201,11 @@ export default function MovimientoProductos() {
         </div>
         <div className="filter-field" style={{ flex: "0 1 170px", minWidth: 140 }}>
           <label className="filter-label">Desde</label>
-          <input type="date" className="input" value={desde || datos?.desde || ""} max={hasta || datos?.hoy || undefined} onChange={(e) => setDesde(e.target.value)} />
+          <CampoFecha type="date" className="input" value={desde || datos?.desde || ""} max={hasta || datos?.hoy || undefined} onChange={(e) => setDesde(e.target.value)} />
         </div>
         <div className="filter-field" style={{ flex: "0 1 170px", minWidth: 140 }}>
           <label className="filter-label">Hasta</label>
-          <input type="date" className="input" value={hasta || datos?.hasta || ""} min={desde || undefined} max={datos?.hoy || undefined} onChange={(e) => setHasta(e.target.value)} />
+          <CampoFecha type="date" className="input" value={hasta || datos?.hasta || ""} min={desde || undefined} max={datos?.hoy || undefined} onChange={(e) => setHasta(e.target.value)} />
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto" }}>
           <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={() => { setDesde(""); setHasta(""); setQ(""); }} />

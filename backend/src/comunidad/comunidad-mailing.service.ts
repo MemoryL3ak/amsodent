@@ -96,6 +96,13 @@ export class ComunidadMailingService {
     const clavePlantilla = String(body?.plantilla || '').trim();
     const plantilla = clavePlantilla ? validarPlantilla(clavePlantilla, body?.plantilla_datos) : null;
     const { contenido, problemas } = validarContenido({ ...body, con_imagen: !!imagen || body?.con_imagen }, { conPlantilla: !!plantilla });
+    // (2026-12-08) «Correos personalizados» (casilla del mailing; sin el campo,
+    // como siempre: personalizado). Personalizado y sin {nombre} en el mensaje
+    // libre → se agrega el saludo; sin personalizar → {nombre} queda vacío.
+    const personalizado = !(body?.personalizado === false || body?.personalizado === 'false');
+    if (personalizado && !plantilla && contenido.mensaje && !/\{\s*nombre\s*\}/i.test(contenido.mensaje)) {
+      contenido.mensaje = `Hola {nombre}:\n\n${contenido.mensaje}`;
+    }
     if (plantilla) problemas.push(...plantilla.problemas);
     const errImagen = this.validarImagen(imagen);
     if (errImagen) problemas.push(errImagen);
@@ -108,17 +115,17 @@ export class ComunidadMailingService {
     if (seleccion.destinatarios.length > AVISO_TOPE_DIARIO) avisos.push(`Son ${seleccion.destinatarios.length.toLocaleString('es-CL')} correos: Gmail limita los envíos diarios de la cuenta (500 en una cuenta común, 2.000 en Workspace). Si el tope se alcanza, los que falten quedan como fallidos.`);
     const aperturas = this.mailings.aperturasRastreables(baseApi);
     if (!aperturas) avisos.push(SIN_DIRECCION_PUBLICA);
-    if (plantilla ? plantillaUsaNombre(plantilla.datos) : /\{\s*nombre\s*\}/i.test(contenido.mensaje)) {
+    if (personalizado && (plantilla ? plantillaUsaNombre(plantilla.datos) : /\{\s*nombre\s*\}/i.test(contenido.mensaje))) {
       const sinNombre = seleccion.destinatarios.filter((d) => !d.nombre).length;
       if (sinNombre) avisos.push(`${sinNombre} destinatario(s) no tienen nombre: su saludo sale sin él.`);
     }
     const htmlDe = (d: { correo: string; nombre: string }) => {
       const marco = { logoUrl: LOGO_AMSODENT_URL, urlBaja: bajas.listo ? enlaceBaja(APP_PUBLICA_URL, d.correo, this.secreto()) : null };
       return plantilla?.clave
-        ? htmlPlantilla(plantilla.clave, plantilla.datos, d, { ...marco, conImagen: contenido.con_imagen, imagenUrl: contenido.imagen_url })
-        : htmlMailing(contenido, d, marco);
+        ? htmlPlantilla(plantilla.clave, plantilla.datos, personalizado ? d : { ...d, nombre: '' }, { ...marco, conImagen: contenido.con_imagen, imagenUrl: contenido.imagen_url })
+        : htmlMailing(contenido, personalizado ? d : { ...d, nombre: '' }, marco);
     };
-    return { contenido, problemas, avisos, seleccion, bajas, htmlDe, plantilla: plantilla?.clave || null, aperturas };
+    return { contenido, problemas, avisos, seleccion, bajas, htmlDe, plantilla: plantilla?.clave || null, aperturas, personalizado };
   }
 
   /* ── Plantillas de campaña (2026-11-26) ── */
@@ -230,6 +237,7 @@ export class ComunidadMailingService {
         todos: body?.todos === true || body?.todos === 'true',
         publico: String(body?.publico || '').slice(0, 200) || null,
         boton: p.contenido.boton_texto || null,
+        personalizado: p.personalizado,
       },
     });
     this.logger.log(`Comunidad: mailing «${p.contenido.asunto}» iniciado por ${usuarioEmail} a ${r.total} destinatario(s) (envío ${r.envioId})`);

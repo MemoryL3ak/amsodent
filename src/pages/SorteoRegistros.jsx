@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import * as XLSX from "xlsx";
 import html2canvas from "html2canvas";
 import Toast from "../components/Toast";
+import ConfirmModal from "../components/ConfirmModal";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import DateFilter from "../components/DateFilter";
 import DropdownSelect from "../components/ui/DropdownSelect";
@@ -1244,6 +1245,7 @@ function MailingModal({ sorteo, onClose, onSent }) {
   const [previewCount, setPreviewCount] = useState(null);
   const [cargandoPreview, setCargandoPreview] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const [confirmarEnvio, setConfirmarEnvio] = useState(false);
   const [error, setError] = useState("");
 
   const emailsExtra = useMemo(
@@ -1288,6 +1290,7 @@ function MailingModal({ sorteo, onClose, onSent }) {
   }, [filtrosKey]);
 
   async function enviar() {
+    setConfirmarEnvio(false);
     setError("");
     if (!asunto.trim()) return setError("Falta el asunto.");
     if (!cuerpo.trim()) return setError("Falta el cuerpo del correo.");
@@ -1393,7 +1396,17 @@ function MailingModal({ sorteo, onClose, onSent }) {
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={enviando}>
             Cancelar
           </button>
-          <button type="button" className="btn btn-primary" onClick={enviar} disabled={enviando || cargandoPreview || !previewCount}>
+          {/* (2026-12-08) Confirmación antes de enviar cualquier correo. */}
+          <ConfirmModal
+            open={confirmarEnvio}
+            title="Enviar el correo"
+            message={`Se enviará «${asunto.trim()}» a ${previewCount ?? 0} persona(s). El envío no se puede deshacer. ¿Enviar ahora?`}
+            confirmText="Enviar ahora"
+            confirmTone="primary"
+            onConfirm={enviar}
+            onCancel={() => setConfirmarEnvio(false)}
+          />
+          <button type="button" className="btn btn-primary" onClick={() => setConfirmarEnvio(true)} disabled={enviando || cargandoPreview || !previewCount}>
             <Send size={14} />
             {enviando ? "Enviando…" : `Enviar a ${previewCount ?? "—"}`}
           </button>

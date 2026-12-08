@@ -15,6 +15,7 @@ import { Truck, Upload, Search, X, FileSpreadsheet, CircleDollarSign, Link2, Tra
 import TarifasFlete from "../components/TarifasFlete";
 import useAuth from "../hooks/useAuth";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
+import CampoFecha from "../components/ui/CampoFecha";
 
 const fmtCLP = (v) => `$${Math.round(Number(v || 0)).toLocaleString("es-CL")}`;
 const fmtFecha = (v) => {
@@ -391,11 +392,11 @@ export default function CosteoFletes() {
           </div>
           <div className="filter-field">
             <label className="filter-label">Desde</label>
-            <input type="date" className="input" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} />
+            <CampoFecha type="date" className="input" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} />
           </div>
           <div className="filter-field">
             <label className="filter-label">Hasta</label>
-            <input type="date" className="input" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} />
+            <CampoFecha type="date" className="input" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} />
           </div>
           {(fechaDesde || fechaHasta) && (
             <button className="btn btn-sm btn-ghost" onClick={() => { setFechaDesde(""); setFechaHasta(""); }} style={{ fontSize: 12 }}>

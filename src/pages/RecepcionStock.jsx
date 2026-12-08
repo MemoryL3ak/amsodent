@@ -10,6 +10,8 @@ import { EscanerCodigoBarra, limpiarCodigoBarra } from "../components/CampoCodig
 import DropdownSelect from "../components/ui/DropdownSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
+import DateFilter from "../components/DateFilter";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ── Recepción de stock (la de Bsale) — 2026-11-06 ──────────────────────────
    Pedido de Ariel: "módulo recepción de Bsale" («sirve para cargar stock; el
@@ -283,7 +285,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
             </div>
             <div style={{ flex: "1 1 150px", minWidth: 0 }}>
               <span style={etiqueta}>Fecha del documento</span>
-              <input type="date" className="input" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!!enviando} style={{ width: "100%" }} />
+              <CampoFecha type="date" className="input" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!!enviando} style={{ width: "100%" }} />
             </div>
           </div>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -378,7 +380,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
                           <input className="input campo-lote-recepcion" value={l.lote} onChange={(e) => cambiar(l.uid, "lote", e.target.value.toUpperCase().slice(0, 40))} disabled={!!enviando} placeholder="Opcional" style={{ width: "100%", minWidth: 96, height: 32 }} />
                         </td>
                         <td>
-                          <input type="date" className="input campo-vencimiento-recepcion" value={l.vencimiento} onChange={(e) => cambiar(l.uid, "vencimiento", e.target.value)} disabled={!!enviando} title={vencido ? "Esta fecha ya pasó" : "Fecha de vencimiento del lote"} style={{ width: "100%", minWidth: 128, height: 32, borderColor: vencido ? "#d97706" : undefined }} />
+                          <CampoFecha type="date" className="input campo-vencimiento-recepcion" value={l.vencimiento} onChange={(e) => cambiar(l.uid, "vencimiento", e.target.value)} disabled={!!enviando} title={vencido ? "Esta fecha ya pasó" : "Fecha de vencimiento del lote"} style={{ width: "100%", minWidth: 128, height: 32, borderColor: vencido ? "#d97706" : undefined }} />
                         </td>
                         <td style={{ textAlign: "right" }}>
                           <input className="input campo-cantidad-recepcion" inputMode="decimal" value={l.cantidad} onChange={(e) => cambiar(l.uid, "cantidad", soloNumero(e.target.value))} disabled={!!enviando} style={{ width: 84, textAlign: "right", height: 32, borderColor: aNumero(l.cantidad) > 0 ? undefined : "#dc2626" }} />
@@ -461,6 +463,67 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
    unitario. La cantidad y el producto no (esas unidades ya entraron a Bsale y
    al inventario: eso se arregla con un ajuste de stock). Cada corrección queda
    anotada en la línea con quién la hizo y qué había antes. */
+/* (2026-12-08) Pedido de Ariel: «permitir editar la columna Documento en la
+   sección Recepción de stock». Ventana chica con tipo, número y fecha; el
+   servidor guarda el rastro de cada corrección (Bsale no se toca). */
+function EditarDocumentoRecepcion({ r, tipos, onCerrar, onGuardada }) {
+  const [tipo, setTipo] = useState(r.tipo_documento || "");
+  const [numero, setNumero] = useState(r.documento_numero || "");
+  const [fecha, setFecha] = useState(r.documento_fecha || "");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const conNumero = (tipos || []).find((t) => t.clave === tipo)?.con_numero !== false;
+
+  async function guardar() {
+    setGuardando(true);
+    setError("");
+    try {
+      const res = await api.put(`/recepciones-stock/${r.id}/documento`, { tipo_documento: tipo, documento_numero: conNumero ? numero : "", documento_fecha: fecha || null });
+      onGuardada?.(res?.recepcion, res?.avisos || []);
+    } catch (e) {
+      setError(e?.message || "No se pudo corregir el documento.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return createPortal(
+    <div onClick={onCerrar} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.45)", zIndex: 11050, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div className="modal-documento-recepcion" onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: "100%", background: "var(--surface)", borderRadius: "var(--radius-lg)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
+        <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <strong style={{ fontSize: 14.5, display: "inline-flex", alignItems: "center", gap: 6 }}><Pencil size={15} /> Documento de la recepción #{r.id}</strong>
+          <button type="button" className="btn btn-ghost" onClick={onCerrar} style={{ padding: 6 }} title="Cerrar"><X size={16} /></button>
+        </div>
+        <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <label style={{ display: "block" }}>
+            <span className="filter-label">Tipo de documento</span>
+            <DropdownSelect value={tipo} onChange={setTipo} minWidth={200} style={{ width: "100%" }} options={(tipos || []).map((t) => ({ value: t.clave, label: t.nombre }))} />
+          </label>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {conNumero && (
+              <label style={{ flex: "1 1 150px", minWidth: 0 }}>
+                <span className="filter-label">N° de documento</span>
+                <input className="input" value={numero} maxLength={40} onChange={(e) => setNumero(e.target.value)} style={{ width: "100%" }} />
+              </label>
+            )}
+            <label style={{ flex: "1 1 150px", minWidth: 0 }}>
+              <span className="filter-label">Fecha del documento</span>
+              <DateFilter value={fecha} onChange={setFecha} placeholder="Sin fecha" className="input" />
+            </label>
+          </div>
+          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Se corrige en la plataforma y queda registrado quién lo cambió. La recepción en Bsale no cambia.</div>
+          {error && <div style={{ fontSize: 12.5, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "7px 10px" }}>{error}</div>}
+        </div>
+        <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button type="button" className="btn btn-secondary" onClick={onCerrar} disabled={guardando}>Cancelar</button>
+          <button type="button" className="btn btn-primary" onClick={guardar} disabled={guardando || !tipo || (conNumero && !numero.trim())}>{guardando ? "Guardando…" : "Guardar"}</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function LineasRecepcion({ r, onCorregida }) {
   const [editando, setEditando] = useState(null); // { id, lote, vencimiento, costo }
   const [guardando, setGuardando] = useState(false);
@@ -525,7 +588,7 @@ function LineasRecepcion({ r, onCorregida }) {
                   {enEdicion ? (
                     <>
                       <td><input autoFocus className="input campo-corregir-lote" value={editando.lote} onChange={(e) => setEditando({ ...editando, lote: e.target.value.toUpperCase().slice(0, 40) })} disabled={guardando} placeholder="Sin lote" style={{ width: "100%", minWidth: 96, height: 32 }} /></td>
-                      <td><input type="date" className="input campo-corregir-vencimiento" value={editando.vencimiento} onChange={(e) => setEditando({ ...editando, vencimiento: e.target.value })} disabled={guardando} style={{ width: "100%", minWidth: 128, height: 32 }} /></td>
+                      <td><CampoFecha type="date" className="input campo-corregir-vencimiento" value={editando.vencimiento} onChange={(e) => setEditando({ ...editando, vencimiento: e.target.value })} disabled={guardando} style={{ width: "100%", minWidth: 128, height: 32 }} /></td>
                       <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }} title="La cantidad ya entró a Bsale y al inventario: se corrige con un ajuste de stock">{num(l.cantidad)}</td>
                       <td style={{ textAlign: "right" }}><input className="input campo-corregir-costo" inputMode="decimal" value={editando.costo} onChange={(e) => setEditando({ ...editando, costo: soloNumero(e.target.value) })} onKeyDown={(e) => { if (e.key === "Enter") guardar(); }} disabled={guardando} placeholder="$0" style={{ width: 108, textAlign: "right", height: 32 }} /></td>
                       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{clp(l.cantidad * aNumero(editando.costo))}</td>
@@ -579,6 +642,7 @@ export default function RecepcionStock() {
   const [tipo, setTipo] = useState("");
   const [pagina, setPagina] = useState(1);
   const [abierta, setAbierta] = useState(null);
+  const [editandoDoc, setEditandoDoc] = useState(null); // (2026-12-08) recepción cuyo documento se corrige
   // (2026-11-26) Pestaña «Otras casas dentales»: los pedidos del portal se
   // piden recién al abrirla (ruta propia, con el permiso de Recepción de stock).
   const { puede } = useAuth();
@@ -660,6 +724,18 @@ export default function RecepcionStock() {
   return (
     <div className="page pagina-recepcion-stock">
       {toast && <Toast type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
+      {editandoDoc && (
+        <EditarDocumentoRecepcion
+          r={editandoDoc}
+          tipos={contexto?.tipos || []}
+          onCerrar={() => setEditandoDoc(null)}
+          onGuardada={(nueva, avisos) => {
+            setEditandoDoc(null);
+            if (nueva) setRecepciones((prev) => (prev || []).map((x) => (x.id === nueva.id ? nueva : x)));
+            setToast({ type: avisos?.length ? "warning" : "success", message: avisos?.length ? `Documento corregido. ${avisos.join(" ")}` : `Documento de la recepción #${nueva?.id ?? ""} corregido.` });
+          }}
+        />
+      )}
       {nueva && contexto && (
         <ModalRecepcion
           contexto={contexto}
@@ -799,8 +875,20 @@ export default function RecepcionStock() {
                       <div style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{fechaHora(r.created_at)} · {quien(r.usuario_email)}</div>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{r.tipo_nombre}{r.documento_numero ? ` N° ${r.documento_numero}` : ""}</div>
-                      {r.documento_fecha && <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>del {diaCorto(r.documento_fecha)}</div>}
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: 4 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600 }}>{r.tipo_nombre}{r.documento_numero ? ` N° ${r.documento_numero}` : ""}</div>
+                          {r.documento_fecha && <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>del {diaCorto(r.documento_fecha)}</div>}
+                          {(r.documento_ediciones || []).length > 0 && (
+                            <div style={{ fontSize: 11, color: "#b45309" }} title={(r.documento_ediciones || []).map((e) => `${fechaHora(e.at)} · ${quien(e.por)}: ${[e.antes?.documento_numero ? `N° ${e.antes.documento_numero}` : "sin N°", e.antes?.documento_fecha || ""].filter(Boolean).join(" ")}`).join("\n")}>
+                              Corregido
+                            </div>
+                          )}
+                        </div>
+                        <button type="button" className="btn btn-ghost btn-editar-documento" onClick={(e) => { e.stopPropagation(); setEditandoDoc(r); }} title="Corregir el documento (tipo, número y fecha)" aria-label={`Corregir el documento de la recepción #${r.id}`} style={{ padding: 3, lineHeight: 0, minWidth: 0, color: "var(--text-muted)" }}>
+                          <Pencil size={13} />
+                        </button>
+                      </div>
                     </td>
                     <td style={{ maxWidth: 240, overflowWrap: "anywhere" }}>
                       {r.sucursal || "—"}

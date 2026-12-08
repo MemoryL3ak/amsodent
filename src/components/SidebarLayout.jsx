@@ -9,7 +9,7 @@ import { marcarSalidaVoluntaria } from "../lib/bloqueoSesion";
 import PresenceTracker from "./PresenceTracker";
 import AvisoCredenciales from "./AvisoCredenciales";
 import Avatar from "./Avatar";
-import { permisosFallback, MODULOS_PAGOS_PROVEEDORES } from "../constants/modulos";
+import { permisosFallback, MODULOS_PAGOS_PROVEEDORES, veGestionCompras } from "../constants/modulos";
 import {
   FilePlus,
   ClipboardList,
@@ -268,7 +268,8 @@ export default function SidebarLayout() {
     // (2026-10-14) Inventario por permiso (ventas lo ve sin KPIs ni acciones), no solo admin.
     puede("inventario") && { to: "/inventario", icon: Boxes, label: "Inventario" },
     // (2026-10-16) Adjudicadas vs. stock y lo que falta comprar.
-    puede("gestion_compras") && { to: "/gestion-compras", icon: ShoppingCart, label: "Gestión de compras" },
+    // (2026-12-08) También el vendedor, con solo sus cotizaciones.
+    veGestionCompras(puede, perfil?.rol) && { to: "/gestion-compras", icon: ShoppingCart, label: "Gestión de compras" },
     // (2026-11-06) Recepción de stock (la de Bsale) y movimiento diario según las guías emitidas.
     puede("recepcion_stock") && { to: "/recepcion-stock", icon: PackagePlus, label: "Recepción de stock" },
     puede("gestion_compras") && { to: "/movimiento-productos", icon: CalendarRange, label: "Movimiento diario" },

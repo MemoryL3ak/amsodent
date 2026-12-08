@@ -6,6 +6,7 @@ import Toast from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import { useStickyState } from "../lib/useStickyState";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ── Apertura y cierre de caja (2026-11-05) ─────────────────────────────────
    Pedido de Ariel: "Módulo apertura y cierre de caja (asociar solamente lo que
@@ -333,11 +334,11 @@ function ReporteDiario({ setToast }) {
       <div className="filter-bar" style={{ alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div className="filter-field" style={{ flex: "0 1 170px", minWidth: 140 }}>
           <label className="filter-label">Desde</label>
-          <input type="date" className="input" value={desde || datos?.desde || ""} max={hasta || datos?.hoy || undefined} onChange={(e) => setDesde(e.target.value)} />
+          <CampoFecha type="date" className="input" value={desde || datos?.desde || ""} max={hasta || datos?.hoy || undefined} onChange={(e) => setDesde(e.target.value)} />
         </div>
         <div className="filter-field" style={{ flex: "0 1 170px", minWidth: 140 }}>
           <label className="filter-label">Hasta</label>
-          <input type="date" className="input" value={hasta || datos?.hasta || ""} min={desde || undefined} max={datos?.hoy || undefined} onChange={(e) => setHasta(e.target.value)} />
+          <CampoFecha type="date" className="input" value={hasta || datos?.hasta || ""} min={desde || undefined} max={datos?.hoy || undefined} onChange={(e) => setHasta(e.target.value)} />
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginLeft: "auto", alignItems: "center" }}>
           {(desde || hasta) && (

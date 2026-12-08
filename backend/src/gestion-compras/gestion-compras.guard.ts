@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
-import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
+import { ROLES_VENDEDOR, esRolAdmin, permisosEfectivos } from '../auth/permisos';
 import { errorSinPerfil } from '../auth/perfil-requerido';
 
 /* Gestión de compras (2026-10-16): entra quien tenga el módulo
@@ -28,11 +28,16 @@ export class GestionComprasGuard implements CanActivate {
       const { data: asignado } = await client.from('permission_profiles').select('permisos').eq('id', perfil.permission_profile_id).maybeSingle();
       permisosPerfil = asignado?.permisos ?? null;
     }
-    if (!esRolAdmin(rol) && !permisosEfectivos(rol, permisosPerfil).includes('gestion_compras')) {
+    const permisos = permisosEfectivos(rol, permisosPerfil);
+    const completo = esRolAdmin(rol) || permisos.includes('gestion_compras');
+    // (2026-12-08) Vendedor: solo la sección Cotizaciones, con sus cotizaciones.
+    const propias = !completo && (permisos.includes('gestion_compras_propias') || ROLES_VENDEDOR.includes(rol));
+    if (!completo && !propias) {
       throw new ForbiddenException('No tienes acceso a Gestión de compras. Pídele a administración que lo agregue a tu perfil.');
     }
     request.user = user;
     request.userRol = rol;
+    request.gcModo = completo ? 'completo' : 'propias';
     return true;
   }
 }

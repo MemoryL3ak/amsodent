@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import useAuth from "../hooks/useAuth";
 import Toast from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
+import DateFilter from "../components/DateFilter";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import MargenProductos from "../components/MargenProductos";
 import { useStickyState } from "../lib/useStickyState";
@@ -188,6 +189,7 @@ export default function CampanasMargen() {
       limite_unidades: c.limite_unidades ? String(c.limite_unidades) : "",
       // Para mostrar en el formulario cuánto lleva vendido.
       unidades_vendidas: Number(c.unidades_vendidas) || 0,
+      skus_agotados: Array.isArray(c.skus_agotados) ? c.skus_agotados : [],
     });
   }
 
@@ -351,15 +353,15 @@ export default function CampanasMargen() {
                     <span style={{ fontSize: 11, fontWeight: 700, color: est.color, background: est.bg, border: `1px solid ${est.borde}`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap" }}>
                       {est.texto}
                     </span>
-                    {/* (2026-11-05) Cupo de unidades: lo vendido (cotizaciones adjudicadas) sobre el límite. */}
+                    {/* (2026-11-05) Unidades vendidas. (2026-12-08) El cupo es POR PRODUCTO. */}
                     {(cupo !== null || vendidas > 0) && (
-                      <div className="cupo-campana" style={{ marginTop: 5, minWidth: 96 }} title={cupo !== null ? `${vendidas.toLocaleString("es-CL")} de ${cupo.toLocaleString("es-CL")} unidades vendidas (cotizaciones adjudicadas con esta campaña). Al llegar al cupo, la campaña termina.` : "Unidades vendidas con esta campaña (cotizaciones adjudicadas). Sin cupo: no se agota."}>
+                      <div className="cupo-campana" style={{ marginTop: 5, minWidth: 96 }} title={cupo !== null ? `Cupo de ${cupo.toLocaleString("es-CL")} unidades por producto. ${vendidas.toLocaleString("es-CL")} unidades vendidas en total (cotizaciones adjudicadas con esta campaña).${(c.skus_agotados || []).length ? ` Con el cupo completo: ${c.skus_agotados.join(", ")}.` : ""}` : "Unidades vendidas con esta campaña (cotizaciones adjudicadas). Sin cupo: no se agota."}>
                         <div style={{ fontSize: 11, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-                          {vendidas.toLocaleString("es-CL", { maximumFractionDigits: 1 })}{cupo !== null ? ` / ${cupo.toLocaleString("es-CL")}` : ""} u. vendidas
+                          {vendidas.toLocaleString("es-CL", { maximumFractionDigits: 1 })} u. vendidas
                         </div>
                         {cupo !== null && (
-                          <div style={{ height: 4, borderRadius: 999, background: "var(--border)", overflow: "hidden", marginTop: 2 }}>
-                            <div style={{ height: "100%", width: `${Math.min(100, (vendidas / cupo) * 100)}%`, background: vendidas >= cupo ? "#dc2626" : vendidas / cupo >= 0.8 ? "#d97706" : "#16a34a" }} />
+                          <div style={{ fontSize: 11, color: (c.skus_agotados || []).length ? "#b45309" : "var(--text-muted)", whiteSpace: "nowrap" }}>
+                            máx. {cupo.toLocaleString("es-CL")} por producto{(c.skus_agotados || []).length ? ` · ${c.skus_agotados.length} completo${c.skus_agotados.length === 1 ? "" : "s"}` : ""}
                           </div>
                         )}
                       </div>
@@ -422,7 +424,19 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
   // Marcas y categorías del catálogo, con cuántos productos tiene cada una.
   // Se agrupan sin tildes ni mayúsculas (la misma marca está escrita de varias
   // formas) y se muestra la escritura más usada.
-  const opciones = useMemo(() => opcionesCatalogo(productos), [productos]);
+  const opcionesTodas = useMemo(() => opcionesCatalogo(productos), [productos]);
+  /* (2026-12-08) Pedido de Ariel: «al seleccionar una marca, las categorías a
+     desplegar deben ser según la marca seleccionada». Con marcas elegidas, las
+     categorías (y su conteo) salen solo de los productos de esas marcas; las
+     categorías ya elegidas siguen visibles aunque no calcen. */
+  const opciones = useMemo(() => {
+    const marcasSel = new Set((f.marcas || []).map(norm));
+    if (!marcasSel.size) return opcionesTodas;
+    const deMarcas = opcionesCatalogo(productos.filter((p) => marcasSel.has(norm(p?.marca)))).categorias;
+    const ya = new Set(deMarcas.map((o) => norm(o.value)));
+    const elegidasFuera = (f.categorias || []).filter((c) => !ya.has(norm(c))).map((c) => ({ value: c, label: `${c} (0 de estas marcas)`, n: 0 }));
+    return { marcas: opcionesTodas.marcas, categorias: [...deMarcas, ...elegidasFuera] };
+  }, [opcionesTodas, productos, f.marcas, f.categorias]);
 
   const seleccion = (lista, valores) =>
     valores.map((v) => lista.find((o) => norm(o.value) === norm(v)) || { value: v, label: v });
@@ -568,20 +582,20 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
               <DropdownSelect value={f.canal || "plataforma"} onChange={set("canal")} options={CANALES_CAMPANA} minWidth={280} />
             </div>
             <div className="field campo-limite" style={{ flex: "1 1 170px", minWidth: 0 }}>
-              <label className="field-label">Límite de unidades <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(opcional)</span></label>
+              <label className="field-label">Límite de unidades por producto <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(opcional)</span></label>
               <input
                 className="input"
                 inputMode="numeric"
                 value={f.limite_unidades ?? ""}
                 onChange={(e) => set("limite_unidades")(e.target.value.replace(/[^\d]/g, ""))}
                 placeholder="Sin límite"
-                title="Cupo total de unidades de la campaña. Cada cotización adjudicada con el precio de campaña suma; al completarse, la campaña termina aunque no haya llegado su fecha."
+                title="Cupo de unidades de CADA producto. Cada cotización adjudicada con el precio de campaña suma a su producto; el producto que llega al límite deja de tener el descuento y los demás siguen."
               />
             </div>
           </div>
           <div className="field-hint" style={{ marginTop: -6 }}>
             {limite !== null && limiteValido
-              ? `La campaña termina al venderse ${limite.toLocaleString("es-CL")} unidades (cotizaciones adjudicadas) o el ${f.hasta ? fechaCorta(f.hasta) : "día de término"}, lo que pase primero.${f.id ? ` Lleva ${Number(f.unidades_vendidas || 0).toLocaleString("es-CL")} vendidas.` : ""}`
+              ? `Cada producto tiene el descuento hasta venderse ${limite.toLocaleString("es-CL")} unidades de él (cotizaciones adjudicadas); la campaña sigue con los demás hasta el ${f.hasta ? fechaCorta(f.hasta) : "día de término"}.${f.id ? ` Lleva ${Number(f.unidades_vendidas || 0).toLocaleString("es-CL")} vendidas${(f.skus_agotados || []).length ? ` y ${f.skus_agotados.length} producto${f.skus_agotados.length === 1 ? "" : "s"} con el cupo completo` : ""}.` : ""}`
               : "Sin límite de unidades: la campaña termina solo por fecha."}
           </div>
 
@@ -602,11 +616,11 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
             </div>
             <div className="field" style={{ flex: "1 1 140px", minWidth: 0 }}>
               <label className="field-label">Desde <span style={{ color: "var(--danger)" }}>*</span></label>
-              <input type="date" className="input" value={f.desde} onChange={(e) => set("desde")(e.target.value)} />
+              <DateFilter className="input" value={f.desde} onChange={set("desde")} placeholder="Inicio" />
             </div>
             <div className="field" style={{ flex: "1 1 140px", minWidth: 0 }}>
               <label className="field-label">Hasta <span style={{ color: "var(--danger)" }}>*</span></label>
-              <input type="date" className="input" value={f.hasta} min={f.desde || undefined} onChange={(e) => set("hasta")(e.target.value)} />
+              <DateFilter className="input" value={f.hasta} minDate={f.desde ? new Date(`${f.desde}T00:00:00`) : undefined} onChange={set("hasta")} placeholder="Término" />
             </div>
           </div>
 
@@ -639,7 +653,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
               menuPosition="fixed"
               styles={estilosSelect}
             />
-            <div className="field-hint">Con marcas y categorías a la vez, el producto debe cumplir las dos.</div>
+            <div className="field-hint">{(f.marcas || []).length ? "Se listan solo las categorías de las marcas elegidas. " : ""}Con marcas y categorías a la vez, el producto debe cumplir las dos.</div>
           </div>
 
           <div className="field">

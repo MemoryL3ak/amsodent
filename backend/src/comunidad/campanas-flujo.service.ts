@@ -8,6 +8,7 @@ import {
   DestinatarioEnvio,
   MAX_IDS_ACCION,
   MIGRACION_CAMPANAS,
+  PASOS_OMISION,
   ReglasCampana,
   aplicarAccion,
   avanzar,
@@ -17,6 +18,8 @@ import {
   esAccion,
   sinCamposWhatsapp,
   sinTabla,
+  nombreRuta,
+  pasosDe,
   validarCampana,
   vistaContacto,
 } from './campanas-flujo';
@@ -70,6 +73,8 @@ export class CampanasFlujoService {
       dias_whatsapp: Number(camp.dias_whatsapp),
       estado: camp.estado === 'cerrada' ? 'cerrada' : 'activa',
       mensaje_whatsapp: camp.mensaje_whatsapp || null,
+      // (2026-12-08) Ruta configurable (sin la columna, la de siempre).
+      pasos: pasosDe(camp),
     };
   }
 
@@ -86,6 +91,8 @@ export class CampanasFlujoService {
       dias_mailing: Number(camp.dias_mailing),
       dias_whatsapp: Number(camp.dias_whatsapp),
       estado: camp.estado === 'cerrada' ? 'cerrada' : 'activa',
+      pasos: pasosDe(camp),
+      ruta: nombreRuta(pasosDe(camp)),
       creado_por: camp.creado_por || null,
       created_at: camp.created_at || null,
       updated_at: camp.updated_at || null,
@@ -318,7 +325,11 @@ export class CampanasFlujoService {
       if (!data || data.length < 1000) break;
     }
     const [filas, bajas] = await Promise.all([this.comunidad.listar(), this.bajas()]);
-    const { contactos, resumen } = contactosIniciales(destinatarios, filas, bajas, new Date());
+    const pasos = v.datos.pasos || [...PASOS_OMISION];
+    const { contactos, resumen } = contactosIniciales(destinatarios, filas, bajas, new Date(), pasos);
+    // (2026-12-08) La ruta de siempre no se escribe: así crear sigue andando
+    // aunque falte la migración 20261208_campanas_flujo_pasos.sql.
+    const rutaPropia = pasos.join(',') !== PASOS_OMISION.join(',');
     if (!resumen.enviados) throw new BadRequestException('Ese mailing no tiene correos enviados a quienes hacerles seguimiento.');
 
     const { data: camp, error } = await this.db
@@ -329,12 +340,14 @@ export class CampanasFlujoService {
         mensaje_whatsapp: v.datos.mensaje_whatsapp ?? null,
         dias_mailing: v.datos.dias_mailing,
         dias_whatsapp: v.datos.dias_whatsapp,
+        ...(rutaPropia ? { pasos } : {}),
         creado_por: usuarioEmail || null,
       })
       .select('*')
       .single();
     if (error) {
       if (String((error as any).code) === '23505') throw new ConflictException('Ese mailing ya tiene su flujo de campaña.');
+      if (rutaPropia && sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261208_campanas_flujo_pasos.sql en Supabase: sin ella solo se puede usar la ruta Mailing → WhatsApp → Llamada.');
       throw this.fallo(error);
     }
     const campanaId = Number((camp as any).id);
@@ -389,7 +402,7 @@ export class CampanasFlujoService {
     const todos = filas.map((f) => {
       const c = this.contacto(f);
       if (!ids.has(Number(c.id))) return c;
-      const r = aplicarAccion(c, accion, { resultado: body?.resultado, nota: body?.nota, telefono: body?.telefono }, { ahora, usuario: usuarioEmail, deBaja: bajas.has(c.email) });
+      const r = aplicarAccion(c, accion, { resultado: body?.resultado, nota: body?.nota, telefono: body?.telefono }, { ahora, usuario: usuarioEmail, deBaja: bajas.has(c.email), pasos: reglas.pasos });
       if ('error' in r) {
         omitidos.push({ id: Number(c.id), email: c.email, motivo: r.error });
         return c;

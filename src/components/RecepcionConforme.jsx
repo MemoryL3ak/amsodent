@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ClipboardCheck, Trash2, Upload, X } from "lucide-react";
 import { api } from "../lib/api";
 import ConfirmModal from "./ConfirmModal";
+import CampoFecha from "./ui/CampoFecha";
 
 /* (2026-12-03) «Recepción Conforme» de los despachos internos.
    Pedido de Ariel: en Trazabilidad, las guías que reparte Amsodent (transporte
@@ -283,7 +284,7 @@ function ModalRecepcionConforme({ guia, onCerrar, onGuardada }) {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
           <div className="field" style={{ flex: "0 1 160px", minWidth: 140 }}>
             <label className="field-label">Fecha de recepción *</label>
-            <input type="date" className="input" value={fecha} max={hoy()} onChange={(e) => setFecha(e.target.value)} disabled={guardando} style={{ width: "100%" }} />
+            <CampoFecha type="date" className="input" value={fecha} max={hoy()} onChange={(e) => setFecha(e.target.value)} disabled={guardando} style={{ width: "100%" }} />
           </div>
           <div className="field" style={{ flex: "1 1 200px", minWidth: 0 }}>
             <label className="field-label">Recibido por (opcional)</label>

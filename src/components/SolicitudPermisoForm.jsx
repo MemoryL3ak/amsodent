@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import CampoFecha from "./ui/CampoFecha";
 
 /* ============================================================================
    Solicitud de vacaciones y permisos — formulario compartido
@@ -153,22 +154,22 @@ export default function SolicitudPermisoForm({
             {porHoras ? (
               <>
                 <Campo label="Día *">
-                  <input className="input" type="date" value={f.fecha_desde || ""} onChange={(e) => set("fecha_desde", e.target.value)} />
+                  <CampoFecha className="input" type="date" value={f.fecha_desde || ""} onChange={(e) => set("fecha_desde", e.target.value)} />
                 </Campo>
                 <Campo label="Desde las *">
-                  <input className="input" type="time" value={f.hora_desde || ""} onChange={(e) => set("hora_desde", e.target.value)} />
+                  <CampoFecha className="input" type="time" value={f.hora_desde || ""} onChange={(e) => set("hora_desde", e.target.value)} />
                 </Campo>
                 <Campo label="Hasta las *">
-                  <input className="input" type="time" value={f.hora_hasta || ""} onChange={(e) => set("hora_hasta", e.target.value)} />
+                  <CampoFecha className="input" type="time" value={f.hora_hasta || ""} onChange={(e) => set("hora_hasta", e.target.value)} />
                 </Campo>
               </>
             ) : (
               <>
                 <Campo label="Desde *">
-                  <input className="input" type="date" value={f.fecha_desde || ""} onChange={(e) => set("fecha_desde", e.target.value)} />
+                  <CampoFecha className="input" type="date" value={f.fecha_desde || ""} onChange={(e) => set("fecha_desde", e.target.value)} />
                 </Campo>
                 <Campo label="Hasta *">
-                  <input className="input" type="date" min={f.fecha_desde || undefined} value={f.fecha_hasta || ""}
+                  <CampoFecha className="input" type="date" min={f.fecha_desde || undefined} value={f.fecha_hasta || ""}
                     onChange={(e) => set("fecha_hasta", e.target.value)} />
                 </Campo>
                 <Campo label="Jornada">

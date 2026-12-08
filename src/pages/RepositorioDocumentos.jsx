@@ -8,6 +8,7 @@ import ConfirmModal from "../components/ConfirmModal";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import { abrirDocumentoRepositorio, pesoLegible } from "../lib/repositorio";
+import CampoFecha from "../components/ui/CampoFecha";
 
 /* ── Repositorio de documentos (2026-11-05) ─────────────────────────────────
    Pedido de Ariel: "Módulo Repositorio de documentos. Patente, Estatuto
@@ -374,11 +375,11 @@ function ModalDocumento({ inicial, categorias, onCerrar, onGuardado }) {
             </div>
             <div className="field" style={{ flex: "1 1 140px", minWidth: 0 }}>
               <label className="field-label">Emisión</label>
-              <input type="date" className="input" value={emision} onChange={(e) => setEmision(e.target.value)} />
+              <CampoFecha type="date" className="input" value={emision} onChange={(e) => setEmision(e.target.value)} />
             </div>
             <div className="field" style={{ flex: "1 1 140px", minWidth: 0 }}>
               <label className="field-label">Vencimiento</label>
-              <input type="date" className="input" value={vencimiento} min={emision || undefined} onChange={(e) => setVencimiento(e.target.value)} />
+              <CampoFecha type="date" className="input" value={vencimiento} min={emision || undefined} onChange={(e) => setVencimiento(e.target.value)} />
             </div>
           </div>
           <div className="field-hint" style={{ marginTop: -6 }}>

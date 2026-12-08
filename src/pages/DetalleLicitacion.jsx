@@ -69,6 +69,7 @@ import { avisoEliminarFacturaConNotas, notasDeFactura, textoNotas } from "../lib
 import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../constants/regiones";
 import useAuth from "../hooks/useAuth";
 import HistoriaPostventaCotizacion, { useHistoriaPostventa } from "../components/postventa/HistoriaPostventaCotizacion";
+import CampoFecha from "../components/ui/CampoFecha";
 
 // Correos autorizados a aprobar cotizaciones (además del administrador).
 const APROBADORES_AUTORIZADOS = [
@@ -3779,7 +3780,7 @@ export default function EditarLicitacion() {
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Fecha y Hora de Cierre *
                 </label>
-                <input
+                <CampoFecha
                   type="datetime-local"
                   className={inputClass}
                   value={fechaHoraCierre}

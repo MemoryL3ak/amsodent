@@ -104,7 +104,9 @@ export class GestionComprasExtrasService {
   /* ------------------------------------------------------------ proveedores */
 
   /* Listado de proveedores para elegir (lo mínimo: Gestión de compras no exige el módulo Proveedores). */
-  async proveedores(): Promise<{ id: number; razon_social: string; rut: string; marcas: string[] }[]> {
+  // (2026-12-08) Con contacto, correo, teléfono y dirección: van en el PDF de
+  // la solicitud de compra del Consolidado.
+  async proveedores(): Promise<{ id: number; razon_social: string; rut: string; marcas: string[]; contacto: string; correo: string; telefono: string; direccion: string }[]> {
     const { data, error } = await this.db.from('proveedores').select('*').order('razon_social', { ascending: true }).range(0, 1999);
     if (error) {
       this.logger.warn(`Gestión de compras: no se pudieron leer los proveedores: ${error.message}`);
@@ -115,6 +117,10 @@ export class GestionComprasExtrasService {
       razon_social: String(p.razon_social || ''),
       rut: String(p.rut || ''),
       marcas: Array.isArray(p.marcas) ? p.marcas.map((m: any) => String(m)) : [],
+      contacto: String(p.contacto || '').trim(),
+      correo: String(p.correo || p.email || '').trim(),
+      telefono: String(p.telefono || '').trim(),
+      direccion: [p.direccion, p.comuna, p.ciudad].map((x: any) => String(x || '').trim()).filter(Boolean).join(', '),
     }));
   }
 

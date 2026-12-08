@@ -1,4 +1,5 @@
 import { useState } from "react";
+import CampoFecha from "./ui/CampoFecha";
 
 export default function LicitacionForm({ onCreate }) {
   const [form, setForm] = useState({
@@ -30,7 +31,7 @@ export default function LicitacionForm({ onCreate }) {
 
       <div>
         <label className="block font-medium mb-1">Fecha de inicio</label>
-        <input
+        <CampoFecha
           type="date"
           className="w-full border p-2 rounded"
           value={form.fechaInicio}
@@ -41,7 +42,7 @@ export default function LicitacionForm({ onCreate }) {
 
       <div>
         <label className="block font-medium mb-1">Fecha de cierre</label>
-        <input
+        <CampoFecha
           type="date"
           className="w-full border p-2 rounded"
           value={form.fechaCierre}

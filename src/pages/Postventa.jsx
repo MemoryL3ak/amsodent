@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, MessageSquareWarning, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, BellDot, ChevronDown, ChevronRight, MessageSquareWarning, RefreshCw, Search } from "lucide-react";
 import { api } from "../lib/api";
 import useAuth from "../hooks/useAuth";
 import { esAdminRol } from "../constants/modulos";
 import DropdownSelect from "../components/ui/DropdownSelect";
+import DateFilter from "../components/DateFilter";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
 import NuevaSolicitudPostventa from "../components/postventa/NuevaSolicitudPostventa";
@@ -79,6 +80,7 @@ export default function Postventa() {
   const [hasta, setHasta] = useState("");
   const [pagina, setPagina] = useState(1);
   const [abierta, setAbierta] = useState(null);
+  const [soloNovedades, setSoloNovedades] = useState(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -105,13 +107,14 @@ export default function Postventa() {
     return () => { vivo = false; };
   }, []);
 
-  const limpiar = () => { setQ(""); setEstado(""); setCategoria(""); setVendedor(""); setDesde(""); setHasta(""); setPagina(1); setAbierta(null); };
+  const limpiar = () => { setQ(""); setEstado(""); setCategoria(""); setVendedor(""); setDesde(""); setHasta(""); setSoloNovedades(false); setPagina(1); setAbierta(null); };
   const filtrar = (fijar) => (valor) => { fijar(valor); setPagina(1); setAbierta(null); };
 
   const texto = sinTildes(q.trim());
   const filtradas = useMemo(
     () =>
       (solicitudes || []).filter((s) => {
+        if (soloNovedades && !s.novedad) return false;
         if (estado === "abiertas" ? !esAbierta(s.estado) : estado && s.estado !== estado) return false;
         if (categoria && s.categoria !== categoria) return false;
         if (vendedor === "sin_asignar" ? !!s.vendedor_email : vendedor && s.vendedor_email !== vendedor) return false;
@@ -122,7 +125,7 @@ export default function Postventa() {
         if (!texto) return true;
         return sinTildes(`#${s.id} n°${s.id} ${s.cliente_nombre || ""} ${s.cliente_rut} ${s.cliente_rut_formateado} ${s.categoria_nombre} ${s.descripcion} ${s.documento_numero || ""} ${s.vendedor_email || ""} ${s.origen === "portal" ? "portal" : "plataforma"} ${s.productos.map((p) => `${p.sku || ""} ${p.nombre}`).join(" ")} ${s.acciones.map((a) => a.documento_numero || "").join(" ")}`).includes(texto);
       }),
-    [solicitudes, estado, categoria, vendedor, desde, hasta, texto],
+    [solicitudes, estado, categoria, vendedor, desde, hasta, texto, soloNovedades],
   );
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtradas.length / POR_PAGINA)));
   const visibles = filtradas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
@@ -174,8 +177,28 @@ export default function Postventa() {
 
   const alCambiar = useCallback((s) => setSolicitudes((prev) => (prev || []).map((x) => (x.id === s.id ? s : x))), []);
 
+  /* (2026-12-08) Pedido de Ariel: señalar en el módulo los comentarios nuevos y
+     los tickets nuevos o asignados. Vienen de los avisos sin leer de la campana
+     de cada persona (servidor: novedad por fila); al abrir la solicitud se
+     marcan leídos. */
+  const novedades = useMemo(() => {
+    const con = (solicitudes || []).filter((s) => s.novedad);
+    return {
+      total: con.length,
+      nuevas: con.filter((s) => s.novedad.nueva).length,
+      comentarios: con.filter((s) => s.novedad.comentario).length,
+    };
+  }, [solicitudes]);
+  useEffect(() => {
+    if (!abierta) return;
+    const s = (solicitudes || []).find((x) => x.id === abierta);
+    if (!s?.novedad) return;
+    setSolicitudes((prev) => (prev || []).map((x) => (x.id === abierta ? { ...x, novedad: null } : x)));
+    api.post(`/postventa/${abierta}/vista`, {}).catch(() => { /* el aviso queda en la campana */ });
+  }, [abierta, solicitudes]);
+
   const bloqueo = contexto?.listo === false ? contexto.mensaje : null;
-  const hayFiltros = !!q.trim() || !!estado || !!categoria || !!vendedor || !!desde || !!hasta;
+  const hayFiltros = !!q.trim() || !!estado || !!categoria || !!vendedor || !!desde || !!hasta || soloNovedades;
   const rangoInvertido = !!desde && !!hasta && desde > hasta;
   const tarjeta = (clave, etiquetaKpi, valor, pie) => (
     <button type="button" className="stat-card" onClick={() => { setEstado(estado === clave ? "" : clave); setPagina(1); setAbierta(null); }} title={estado === clave ? "Quitar el filtro" : `Ver solo las ${etiquetaKpi.toLowerCase()}`} style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", outline: estado === clave ? "2px solid var(--primary)" : "none", outlineOffset: -2 }}>
@@ -259,15 +282,29 @@ export default function Postventa() {
         <div className="filter-field filtro-fechas-postventa" style={{ flex: "0 1 auto", minWidth: 0 }}>
           <label className="filter-label">Ingresadas entre</label>
           <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-            <input type="date" className="input campo-desde-postventa" value={desde} max={hasta || undefined} onChange={(e) => filtrar(setDesde)(e.target.value)} aria-label="Ingresadas desde" title="Desde este día (inclusive)" style={{ width: 142, borderColor: rangoInvertido ? "#dc2626" : undefined }} />
+            <span style={{ width: 142 }}><DateFilter value={desde} onChange={filtrar(setDesde)} placeholder="Desde" maxDate={hasta ? new Date(`${hasta}T00:00:00`) : undefined} className="input campo-desde-postventa" /></span>
             <span style={{ fontSize: 12, color: "var(--text-muted)" }}>y</span>
-            <input type="date" className="input campo-hasta-postventa" value={hasta} min={desde || undefined} onChange={(e) => filtrar(setHasta)(e.target.value)} aria-label="Ingresadas hasta" title="Hasta este día (inclusive)" style={{ width: 142, borderColor: rangoInvertido ? "#dc2626" : undefined }} />
+            <span style={{ width: 142 }}><DateFilter value={hasta} onChange={filtrar(setHasta)} placeholder="Hasta" minDate={desde ? new Date(`${desde}T00:00:00`) : undefined} className="input campo-hasta-postventa" /></span>
           </span>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto" }}>
           <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={limpiar} />
         </div>
       </div>
+
+      {(novedades.total > 0 || soloNovedades) && (
+        <div className="novedades-postventa" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 12, padding: "8px 12px", borderRadius: 10, background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1e3a8a", fontSize: 13 }}>
+          <BellDot size={16} style={{ flexShrink: 0, color: "#2563eb" }} />
+          <span style={{ flex: "1 1 260px", minWidth: 0 }}>
+            {novedades.total
+              ? <><strong>{novedades.total} {novedades.total === 1 ? "solicitud con novedades" : "solicitudes con novedades"}</strong> para ti{[novedades.nuevas ? `${novedades.nuevas} nueva${novedades.nuevas === 1 ? "" : "s"} o asignada${novedades.nuevas === 1 ? "" : "s"}` : "", novedades.comentarios ? `${novedades.comentarios} con comentarios nuevos` : ""].filter(Boolean).map((t) => ` · ${t}`).join("")}. Se marcan vistas al abrirlas.</>
+              : "No te quedan solicitudes con novedades."}
+          </span>
+          <button type="button" className={`btn btn-sm ${soloNovedades ? "btn-primary" : "btn-secondary"}`} onClick={() => { setSoloNovedades(!soloNovedades); setPagina(1); setAbierta(null); }}>
+            {soloNovedades ? "Ver todas" : "Ver solo esas"}
+          </button>
+        </div>
+      )}
 
       {/* containerType: el detalle desplegado mide 100cqw = lo visible de esta caja. */}
       <div className="table-wrap" style={{ marginTop: 12, containerType: "inline-size" }}>
@@ -300,6 +337,13 @@ export default function Postventa() {
                     <td style={{ color: "var(--text-muted)" }}>{ab ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
                     <td>
                       <div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>N° {s.id} {s.origen === "portal" && chip("Portal", "#0f766e", "#ccfbf1", "La envió el cliente desde su portal")}</div>
+                      {s.novedad && (
+                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
+                          {s.novedad.nueva && chip("Nueva para ti", "#1d4ed8", "#dbeafe", "Te la asignaron o llegó sin responsable: todavía no la abres")}
+                          {s.novedad.comentario && chip("Comentario nuevo", "#7c2d12", "#ffedd5", "Hay comentarios que todavía no ves")}
+                          {s.novedad.avance && !s.novedad.comentario && chip("Novedad", "#334155", "#e2e8f0", "Cambió de estado o se registró una acción")}
+                        </div>
+                      )}
                       <div style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{fechaHora(s.created_at)}</div>
                     </td>
                     <td style={{ maxWidth: 220, overflowWrap: "anywhere" }}>

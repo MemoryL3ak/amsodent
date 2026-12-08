@@ -92,10 +92,19 @@ export function cupoDe(campana: any): number | null {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
 
-/* ¿Se agotó el cupo? (con cupo y las unidades vendidas lo alcanzaron) */
+/* ¿Se agotó el cupo? (con cupo y las unidades vendidas lo alcanzaron)
+   (2026-12-08) El cupo pasó a ser POR PRODUCTO: esto se aplica a las ventas de
+   un SKU, no al total de la campaña. */
 export function agotada(campana: any, vendidas: number): boolean {
   const cupo = cupoDe(campana);
   return cupo !== null && Number(vendidas || 0) >= cupo;
+}
+
+/* (2026-12-08) Pedido de Ariel: «al crear una campaña, el límite de unidades
+   debe ser por producto». Los SKU de la campaña que ya vendieron su cupo. */
+export function skusAgotados(campana: any, porSku: Map<string, number> | undefined): string[] {
+  if (cupoDe(campana) === null || !porSku) return [];
+  return [...porSku.entries()].filter(([, v]) => agotada(campana, v)).map(([sku]) => sku);
 }
 
 @Injectable()
@@ -119,32 +128,40 @@ export class CampanasMargenService {
      Adjudicadas. Sin la migración (columna ausente) nadie ha vendido «por
      campaña»: todo en 0. */
   async unidadesVendidas(ids: number[]): Promise<Map<number, number>> {
+    return (await this.ventas(ids)).total;
+  }
+
+  /* Ventas por campaña: el total y (2026-12-08) el desglose por SKU, para el
+     cupo por producto. */
+  async ventas(ids: number[]): Promise<{ total: Map<number, number>; porSku: Map<number, Map<string, number>> }> {
     const vendidas = new Map<number, number>();
+    const porSku = new Map<number, Map<string, number>>();
+    const salida = { total: vendidas, porSku };
     const lista = [...new Set(ids.map(Number).filter((n) => n > 0))];
-    if (!lista.length) return vendidas;
+    if (!lista.length) return salida;
     const lineas: any[] = [];
     for (let desde = 0; desde < 50_000; desde += 1000) {
       const { data, error } = await this.db
         .from('items_licitacion')
-        .select('id, licitacion_id, cantidad, campana_margen_id')
+        .select('id, licitacion_id, cantidad, sku, campana_margen_id')
         .in('campana_margen_id', lista)
         .order('id', { ascending: true })
         .range(desde, desde + 999);
       if (error) {
         if (!/campana_margen_id|42703|schema cache/i.test(`${error.code} ${error.message}`)) this.logger.warn(`Unidades vendidas por campaña: ${error.message}`);
-        return vendidas;
+        return salida;
       }
       lineas.push(...(data || []));
       if ((data || []).length < 1000) break;
     }
-    if (!lineas.length) return vendidas;
+    if (!lineas.length) return salida;
     const licIds = [...new Set(lineas.map((l) => Number(l.licitacion_id)).filter(Boolean))];
     const adjudicadas = new Set<number>();
     for (let i = 0; i < licIds.length; i += 300) {
       const { data, error } = await this.db.from('licitaciones').select('id, estado').in('id', licIds.slice(i, i + 300));
       if (error) {
         this.logger.warn(`Unidades vendidas por campaña (cotizaciones): ${error.message}`);
-        return new Map();
+        return { total: new Map(), porSku: new Map() };
       }
       for (const l of (data || []) as any[]) {
         if (String(l?.estado || '').toLowerCase().includes('adjudicada')) adjudicadas.add(Number(l.id));
@@ -153,21 +170,33 @@ export class CampanasMargenService {
     for (const l of lineas) {
       if (!adjudicadas.has(Number(l.licitacion_id))) continue;
       const id = Number(l.campana_margen_id);
-      vendidas.set(id, (vendidas.get(id) || 0) + (Number(l.cantidad) || 0));
+      const cant = Number(l.cantidad) || 0;
+      vendidas.set(id, (vendidas.get(id) || 0) + cant);
+      const sku = String(l.sku || '').trim().toUpperCase();
+      if (sku) {
+        const m = porSku.get(id) || new Map<string, number>();
+        m.set(sku, (m.get(sku) || 0) + cant);
+        porSku.set(id, m);
+      }
     }
-    return vendidas;
+    return salida;
   }
 
-  private conCupo(campana: any, vendidas: Map<number, number>) {
+  /* (2026-12-08) Cupo POR PRODUCTO: la campaña no se agota entera; cada SKU que
+     llega al límite deja de recibir el descuento (va a `skus_agotados`). */
+  private conCupo(campana: any, ventas: { total: Map<number, number>; porSku: Map<number, Map<string, number>> }) {
     const cupo = cupoDe(campana);
-    const v = vendidas.get(Number(campana.id)) || 0;
+    const v = ventas.total.get(Number(campana.id)) || 0;
+    const agotados = skusAgotados(campana, ventas.porSku.get(Number(campana.id)));
     return {
       ...campana,
       canal: canalDe(campana),
       limite_unidades: cupo,
+      limite_por_producto: cupo !== null,
       unidades_vendidas: v,
-      unidades_disponibles: cupo === null ? null : Math.max(0, cupo - v),
-      agotada: agotada(campana, v),
+      unidades_disponibles: null,
+      skus_agotados: agotados,
+      agotada: false,
     };
   }
 
@@ -182,8 +211,8 @@ export class CampanasMargenService {
       throw new BadRequestException(error.message);
     }
     const filas = (data || []) as any[];
-    const vendidas = await this.unidadesVendidas(filas.map((c) => c.id));
-    return filas.map((c) => this.conCupo(c, vendidas));
+    const ventas = await this.ventas(filas.map((c) => c.id));
+    return filas.map((c) => this.conCupo(c, ventas));
   }
 
   /* Las que mandan HOY en un canal: activas, dentro de su vigencia y con cupo
@@ -204,10 +233,9 @@ export class CampanasMargenService {
     const filas = ((data || []) as any[]).filter((c) => rigeEnCanal(c, canal));
     if (!filas.length) return [];
     // Solo se cuentan las ventas de las que tienen cupo: las demás no se agotan.
-    const vendidas = await this.unidadesVendidas(filas.filter((c) => cupoDe(c) !== null).map((c) => c.id));
+    const ventas = await this.ventas(filas.filter((c) => cupoDe(c) !== null).map((c) => c.id));
     return filas
-      .map((c) => this.conCupo(c, vendidas))
-      .filter((c) => !c.agotada)
+      .map((c) => this.conCupo(c, ventas))
       .map((c) => ({
         id: c.id,
         nombre: c.nombre,
@@ -217,7 +245,10 @@ export class CampanasMargenService {
         marcas: Array.isArray(c.marcas) ? c.marcas : [],
         categorias: Array.isArray(c.categorias) ? c.categorias : [],
         skus: Array.isArray(c.skus) ? c.skus : [],
-        skus_excluidos: Array.isArray(c.skus_excluidos) ? c.skus_excluidos : [],
+        // (2026-12-08) Los SKU que ya vendieron su cupo quedan fuera como si
+        // se hubieran desmarcado: así los excluye cada pantalla y el portal.
+        skus_excluidos: [...new Set([...(Array.isArray(c.skus_excluidos) ? c.skus_excluidos : []), ...c.skus_agotados])],
+        skus_agotados: c.skus_agotados,
         margen_pct: c.margen_pct,
         desde: c.desde,
         hasta: c.hasta,

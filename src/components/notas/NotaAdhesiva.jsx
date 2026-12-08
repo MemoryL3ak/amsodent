@@ -24,6 +24,7 @@ import {
   resumenCasillas,
   textoRecordatorio,
 } from "../../lib/notasEstilos";
+import CampoFecha from "../ui/CampoFecha";
 
 /* (2026-11-27) Una nota adhesiva. Sirve para el tablero del panel
    (modo «panel», con barra de estilos al editar) y para las notas despegadas
@@ -329,7 +330,7 @@ export default function NotaAdhesiva({
                       {a.nombre}
                     </button>
                   ))}
-                  <input
+                  <CampoFecha
                     type="datetime-local"
                     className="postit-cuando"
                     value={aFechaLocal(nota.recordar_at)}

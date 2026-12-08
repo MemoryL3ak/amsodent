@@ -17,6 +17,7 @@ import {
   ClipboardCheck, AlertCircle, CalendarCheck, Bell,
   SlidersHorizontal, ArrowUp, ArrowDown, Pencil,
 } from "lucide-react";
+import CampoFecha from "../components/ui/CampoFecha";
 
 const ACTIVIDADES_BUCKET = "chat-adjuntos";
 
@@ -1233,7 +1234,7 @@ function CampoExtra({ campo, valor, onChange }) {
       />
     );
   } else if (campo.tipo === "fecha") {
-    control = <input type="date" className="input" value={valor ?? ""} onChange={(e) => onChange(e.target.value)} />;
+    control = <CampoFecha type="date" className="input" value={valor ?? ""} onChange={(e) => onChange(e.target.value)} />;
   } else if (campo.tipo === "opciones") {
     const opciones = (Array.isArray(campo.opciones) ? campo.opciones : []).map((o) => ({ value: o, label: o }));
     // Un valor guardado que ya no está en la lista se sigue mostrando.
@@ -1901,17 +1902,17 @@ function ModalActividad({ inicial, clienteOptions, cotizacionOptions, perfiles, 
           <div style={{ display: "grid", gridTemplateColumns: todoDia ? "1fr" : "1fr 1fr 1fr", gap: 12 }}>
             <div className="field">
               <label className="field-label">Fecha <span style={{ color: "var(--danger)" }}>*</span></label>
-              <input type="date" className="input" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+              <CampoFecha type="date" className="input" value={fecha} onChange={(e) => setFecha(e.target.value)} />
             </div>
             {!todoDia && (
               <>
                 <div className="field">
                   <label className="field-label">Desde</label>
-                  <input type="time" className="input" value={horaIni} onChange={(e) => cambiarHoraIni(e.target.value)} />
+                  <CampoFecha type="time" className="input" value={horaIni} onChange={(e) => cambiarHoraIni(e.target.value)} />
                 </div>
                 <div className="field">
                   <label className="field-label">Hasta</label>
-                  <input type="time" className="input" value={horaFin} onChange={(e) => setHoraFin(e.target.value)} />
+                  <CampoFecha type="time" className="input" value={horaFin} onChange={(e) => setHoraFin(e.target.value)} />
                 </div>
               </>
             )}

@@ -14,7 +14,9 @@ import {
   Radio,
   Package,
   Camera,
+  Route,
 } from "lucide-react";
+import { urlRutaGoogle } from "../lib/rutaChofer";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 const TOKEN_KEY = "portal_chofer_token";
@@ -526,6 +528,12 @@ function Portal({ chofer, onSalir }) {
           <p style={{ textAlign: "center", color: "#64748b" }}>Cargando tus viajes…</p>
         ) : (
           <>
+            {/* (2026-12-08) La ruta del día en el mapa: las paradas en el orden armado en la plataforma. */}
+            {urlRutaGoogle(activos) && activos.length > 1 && (
+              <a href={urlRutaGoogle(activos)} target="_blank" rel="noreferrer" className="chofer-btn" style={{ ...btnSmall, display: "flex", justifyContent: "center", marginBottom: 14, background: `linear-gradient(135deg, ${TEAL}, ${TEAL_LIGHT})`, color: "#fff", textDecoration: "none" }}>
+                <Route size={15} /> Ver mi ruta en el mapa ({activos.length} paradas)
+              </a>
+            )}
             <SeccionViajes titulo="Viajes activos" viajes={activos} onCambiar={cambiarEstado} onSubirFoto={subirFoto} subiendoId={subiendoId} vacio="No tienes viajes pendientes." />
             {cerrados.length > 0 && <SeccionViajes titulo="Historial reciente" viajes={cerrados} onCambiar={cambiarEstado} onSubirFoto={subirFoto} subiendoId={subiendoId} soloLectura />}
           </>
@@ -547,6 +555,12 @@ function SeccionViajes({ titulo, viajes, onCambiar, onSubirFoto, subiendoId, sol
           <div key={v.id} className="chofer-card chofer-fade" style={{ background: "#fff", borderRadius: 12, padding: 14, marginBottom: 10, border: "1px solid #e2e8f0", borderLeft: `4px solid ${col.c}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
               <div>
+                {(v.tipo === "retiro" || v.ruta_orden != null) && (
+                  <div style={{ display: "flex", gap: 6, marginBottom: 3, flexWrap: "wrap" }}>
+                    {v.ruta_orden != null && !soloLectura && <span style={{ fontSize: 11, fontWeight: 800, color: "#fff", background: TEAL, borderRadius: 999, padding: "1px 8px" }}>Parada {v.ruta_orden}</span>}
+                    {v.tipo === "retiro" && <span style={{ fontSize: 11, fontWeight: 800, color: "#7c2d12", background: "#ffedd5", borderRadius: 999, padding: "1px 8px" }}>Retiro</span>}
+                  </div>
+                )}
                 {v.numero_amso && <div style={{ fontWeight: 800, color: TEAL, fontSize: 15 }}>{v.numero_amso}</div>}
                 <div style={{ fontWeight: 600, color: "#0f172a", fontSize: 14 }}>{v.titulo || "Viaje"}</div>
               </div>

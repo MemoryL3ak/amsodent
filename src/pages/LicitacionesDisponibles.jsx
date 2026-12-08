@@ -14,6 +14,7 @@ import DateFilter from "../components/DateFilter";
 import ConfirmModal from "../components/ConfirmModal";
 import { Upload, Search, FileSpreadsheet, Trash2, X, ClipboardList, Check, RotateCcw, Ban, FilePlus2, ExternalLink, FileDown, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
+import CampoFecha from "../components/ui/CampoFecha";
 
 function fmtFecha(v) {
   if (!v) return "";
@@ -1629,12 +1630,12 @@ export default function LicitacionesDisponibles({ embedded = false }) {
             </div>
             <div className="filter-field">
               <label className="filter-label">Publicada desde</label>
-              <input type="date" className="input" value={mpDesde} max={mpHasta || undefined}
+              <CampoFecha type="date" className="input" value={mpDesde} max={mpHasta || undefined}
                 onChange={(e) => setMpDesde(e.target.value)} style={{ width: 150 }} />
             </div>
             <div className="filter-field">
               <label className="filter-label">Publicada hasta</label>
-              <input type="date" className="input" value={mpHasta} min={mpDesde || undefined}
+              <CampoFecha type="date" className="input" value={mpHasta} min={mpDesde || undefined}
                 onChange={(e) => setMpHasta(e.target.value)} style={{ width: 150 }} />
             </div>
           </>
@@ -1645,7 +1646,7 @@ export default function LicitacionesDisponibles({ embedded = false }) {
         {mpFuente === "licitaciones" && (
           <div className="filter-field">
             <label className="filter-label">Publicada el</label>
-            <input type="date" className="input" value={mpDesde}
+            <CampoFecha type="date" className="input" value={mpDesde}
               title="Un día exacto. Vacío = todas las licitaciones activas."
               onChange={(e) => setMpDesde(e.target.value)} style={{ width: 150 }} />
           </div>

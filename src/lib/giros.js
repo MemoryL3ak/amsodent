@@ -6,6 +6,10 @@
    el que propone la ficha, o el que se escriba. */
 
 export const GIRO_MAX = 80;
+// (2026-12-08) Pedido de Ariel: al crear un cliente el giro es obligatorio,
+// con un mínimo de 6 caracteres.
+export const GIRO_MIN = 6;
+export const giroCorto = (g) => String(g || "").replace(/\s+/g, " ").trim().length < GIRO_MIN;
 export const GIROS_MAX = 6;
 export const SEPARADOR_GIROS = " / ";
 

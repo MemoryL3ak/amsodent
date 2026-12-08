@@ -72,6 +72,8 @@ export const MODULOS = [
   { key: "inventario_traslados", label: "Inventario: traslados entre sucursales (crear, recibir y anular)", grupo: "Abastecimiento" },
   { key: "ver_costos", label: "Ver el costo de los productos (solo lectura)", grupo: "Comercial" },
   { key: "gestion_compras", label: "Gestión de compras y movimiento diario de productos", grupo: "Abastecimiento" },
+  // (2026-12-08) Vendedor: Gestión de compras con solo la sección Cotizaciones y sus cotizaciones.
+  { key: "gestion_compras_propias", label: "Gestión de compras: solo sus cotizaciones (vendedor)", grupo: "Abastecimiento" },
   // (2026-11-06) Recepción de stock (la de Bsale): cargar stock con guía,
   // factura, despacho interno o sin documento.
   { key: "recepcion_stock", label: "Recepción de stock (cargar stock en Bsale y en el inventario)", grupo: "Abastecimiento" },
@@ -105,14 +107,23 @@ const ROLE_DEFAULTS = {
   jefe_ventas: [...BASE, "trazabilidad", "metas", "panel_indicadores", "resumen_comercial", "cotizaciones_vendedor", "monitoreo_alertas", "inventario", "postventa"],
   jefe_ventas_especial: [...BASE, "trazabilidad", "seguimiento_pagos", "cobranza", "factoring", "facturacion", "venta_directa", "metas", "panel_indicadores", "resumen_comercial", "cotizaciones_vendedor", "monitoreo_alertas", "inventario", "postventa", "pagos_proveedores"],
   // (2026-10-23) Venta directa para todos los vendedores.
-  ventas: [...BASE, "metas", "inventario", "venta_directa", "postventa"],
-  ventas_especial: [...BASE, "metas", "sorteo", "monitoreo_stock", "inventario", "venta_directa", "postventa"],
+  // (2026-12-08) "gestion_compras_propias": Gestión de compras con solo sus cotizaciones.
+  ventas: [...BASE, "metas", "inventario", "venta_directa", "postventa", "gestion_compras_propias"],
+  ventas_especial: [...BASE, "metas", "sorteo", "monitoreo_stock", "inventario", "venta_directa", "postventa", "gestion_compras_propias"],
   contabilidad: ["mi_correo", "chat", "seguimiento_pagos", "cobranza", "facturacion", "venta_directa", "metas", "postventa", "pagos_proveedores"],
 };
 
 /* (2026-12-03) Quién entra a «Pagos a proveedores»: el permiso propio o
    cualquiera de los de compras. Espejo del guard de pagos-proveedores.controller.ts. */
 export const MODULOS_PAGOS_PROVEEDORES = ["pagos_proveedores", "gestion_compras", "ordenes_compra"];
+
+/* (2026-12-08) Gestión de compras para el rol vendedor (solo sus cotizaciones),
+   aunque tenga un perfil de permisos asignado. Espejo de ROLES_VENDEDOR y del
+   GestionComprasGuard del backend. */
+export const ROLES_VENDEDOR = ["ventas", "ventas_especial"];
+export function veGestionCompras(puede, rol) {
+  return puede("gestion_compras") || puede("gestion_compras_propias") || ROLES_VENDEDOR.includes(String(rol || "").trim().toLowerCase());
+}
 
 export function esAdminRol(rol) {
   const r = String(rol || "").trim().toLowerCase();

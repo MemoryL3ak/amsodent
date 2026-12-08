@@ -3,14 +3,15 @@
 import useAuth from "../hooks/useAuth";
 import { Navigate } from "react-router-dom";
 
-export default function RequireModulo({ modulo, children }) {
-  const { cargando, puede } = useAuth();
+// (2026-12-08) `permitir(puede, rol)`: acceso adicional calculado (p. ej. por rol).
+export default function RequireModulo({ modulo, permitir, children }) {
+  const { cargando, puede, rol } = useAuth();
 
   if (cargando) return <div>Cargando...</div>;
 
   // `modulo` puede ser un string o un arreglo (acceso si tiene cualquiera).
   const mods = Array.isArray(modulo) ? modulo : [modulo];
-  if (!mods.some((m) => puede(m))) {
+  if (!mods.some((m) => puede(m)) && !(permitir && permitir(puede, rol))) {
     return <Navigate to="/denegado" replace />;
   }
 

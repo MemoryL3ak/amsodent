@@ -179,10 +179,11 @@ observaciones son opcionales. El tiempo de entrega sale en el PDF debajo de
 CLIENTE PARTICULAR (nov 2026): la Nueva Cotización ya no pide «Nombre
 Cotización»: la cotización queda con el nombre del cliente. Tampoco lleva
 «Tiempo de Entrega».
-UNA SOLA ALTERNATIVA (desde el 3-12-2026): cada cotización admite una sola cotización
-alternativa (hija). Si ya la tiene, al guardar no se ofrece crear otra y el
-servidor rechaza el segundo intento diciendo cuál existe. La alternativa lleva
-el ID de la madre terminado en «-1».
+HASTA DOS ALTERNATIVAS (desde el 8-12-2026; del 3 al 7-12 era una sola): cada
+cotización admite DOS cotizaciones alternativas (hijas, «SubID»). Con menos de
+dos, al guardar se ofrece crear otra; con dos, ya no, y el servidor rechaza una
+tercera diciendo cuáles existen. Llevan el ID de la madre terminado en «-1» y
+«-2».
 
 ### Detalle de Cotización (/detalle/:id)
 La ficha completa: ítems, márgenes, estado, y el árbol de DOCUMENTOS del ciclo:
@@ -534,7 +535,10 @@ Acceso: administradores, el usuario de la tienda (siempre) y los perfiles con
 el módulo «Caja». Requiere la migración 20261105_caja.
 
 ### Gestión de compras (/gestion-compras) — oct 2026
-Admin y quien tenga «Gestión de compras» en su perfil. Cotizaciones ADJUDICADAS
+Admin y quien tenga «Gestión de compras» en su perfil. VENDEDORES (desde el
+8-12-2026): el rol vendedor (o el permiso «Gestión de compras: solo mis
+cotizaciones») entra y ve SOLO la pestaña «Cotizaciones» con las cotizaciones
+en que es el vendedor; no ve compras, proveedores, consolidado ni quiebres. Cotizaciones ADJUDICADAS
 desde el 16-10-2026: por producto, lo cotizado, lo despachado en sus guías (de
 Bsale), lo que falta despachar y cuánto cubre el stock del inventario. El stock
 se reparte por orden de adjudicación (la más antigua primero). KPIs: cotizaciones
@@ -728,8 +732,14 @@ DÓNDE APLICA (canal), se elige al crearla:
   cliente del portal (lista 2 y, si el producto no tiene, lista 1).
 - «Plataforma y portal»: rige en los dos.
 En el listado cada campaña lleva la etiqueta de su canal.
-LÍMITE DE UNIDADES (cupo, opcional): la campaña termina al venderse esa
-cantidad de unidades o al llegar su fecha de término, lo que pase primero.
+LÍMITE DE UNIDADES POR PRODUCTO (desde el 8-12-2026): el cupo es de CADA
+producto: cada uno tiene el descuento hasta venderse esa cantidad de él; el que
+llega al límite deja de tenerlo (plataforma y portal) y los demás siguen hasta
+la fecha de término. El listado muestra unidades vendidas, «máx. N por
+producto» y cuántos productos completaron su cupo. Al elegir marcas, el
+selector de categorías muestra solo las categorías de esas marcas.
+HASTA EL 7-12-2026 el límite era de la campaña entera: terminaba al venderse
+esa cantidad de unidades o al llegar su fecha de término, lo que pase primero.
 Cada venta suma al contador: se cuentan las unidades de las líneas de
 cotizaciones ADJUDICADAS que se vendieron con el precio de la campaña (también
 las que vienen de un pedido del portal con oferta). Al completar el cupo queda
@@ -766,8 +776,12 @@ precios»: ventana con Lista 1 y Lista 2 en neto, el bruto y el margen
 resultante debajo, y «Ajustar todos %». Simular → Guardar precios (cambia la
 plataforma, Bsale y la planilla de precios). Requiere el permiso
 «actualizar_precios» o ser admin.
-OFERTAS DEL PORTAL SOLO CON STOCK (desde el 3-12-2026): la pestaña «Ofertas» del
-portal muestra solo productos con stock.
+OFERTAS DEL PORTAL (desde el 8-12-2026): la pestaña «Ofertas» del portal agrupa
+los productos por marca (fila de marcas para filtrar) y tiene buscador por
+nombre, SKU, marca o categoría. Muestra también los productos en oferta SIN
+stock, marcados «A pedido» (primero los con stock). Del 3 al 7-12 se ocultaban
+los sin stock: por eso la campaña de American Burrs (todos sus productos con
+stock 0) no se veía.
 
 ## MÓDULOS — GRUPO POST-VENTA
 
@@ -1087,8 +1101,22 @@ nuevo. Una factura sin fecha de vencimiento no tiene semáforo ni avisos.
 ## MÓDULOS — GRUPO LOGÍSTICA
 
 ### Despachos y Choferes (/despachos-choferes)
-Choferes (contacto, patente, credenciales del portal), asignación de viajes y
-estadísticas. KPIs: choferes, por despachar, viajes activos, en ruta.
+Choferes (contacto, patente, credenciales del portal), asignación de viajes,
+rutas y estadísticas. KPIs: choferes, por despachar, viajes activos, en ruta.
+Desde el 8-12-2026: SIN la pestaña «Saldo OC» (el saldo de cada cotización
+está en Trazabilidad → «Saldo por consumir»). RETIROS A DEMANDA: «Nuevo
+retiro» crea un viaje para ir a buscar algo (qué se retira, dirección, día
+opcional, carga); lleva la etiqueta «Retiro». QUITAR DEL LISTADO: el basurero
+de cada despacho «Por despachar» y «Quitar todos los “Por despachar”» los
+sacan del listado SIN borrar la guía (sigue en la cotización y en Bsale);
+«Devolver los quitados» los trae de vuelta. PESTAÑA «RUTAS»: chofer + día →
+sus viajes activos (despachos y retiros) como paradas en orden; flechas para
+reordenar, «Ordenar por cercanía» (Google; con «Salida desde» es ida y vuelta),
+sumar despachos «Por despachar» (se le asignan) o un retiro nuevo; el mapa
+dibuja la ruta con km y minutos; «Guardar ruta» deja el orden y el chofer ve
+sus viajes numerados («Parada N») en su portal con «Ver mi ruta en el mapa»;
+«Abrir en Google Maps» abre la ruta completa. Requiere la migración
+20261208_viajes_retiros_rutas.sql.
 
 ### Tracking en Vivo (/tracking-choferes)
 Mapa en tiempo real con la posición de los choferes y el estado del viaje.
@@ -1679,10 +1707,9 @@ girasol 🌻). Hoy ayuda en:
   real y las variantes); el botón "Probar conexión" valida el sitio
   con una búsqueda real antes de activarlo. Amsodent siempre va primera y no
   se puede desactivar. Requiere la migración 20260910_explorador_tiendas.
-- SALDO OC (Despachos y Choferes → pestaña "Saldo OC"): detalle de las OC de
-  adjudicadas con ciclo abierto en dos grupos — pendientes de envío (sin
-  ninguna guía) y con saldo por consumir (OC − guías > 0, despachos
-  parciales) — con antigüedad, montos netos y link a la cotización.
+- SALDO OC: la pestaña de Despachos y Choferes se sacó el 8-12-2026. El
+  saldo se ve en Trazabilidad → «Saldo por consumir» (neto de la cotización −
+  neto de sus guías).
 - PEDIDOS DEL PORTAL (/pedidos-portal): bandeja interna con TODOS los pedidos
   generados desde el portal cliente, sin importar el origen (carrito del
   Explorador de Precios o Gestión de Stock). Muestra cliente, contacto,
@@ -1961,6 +1988,43 @@ girasol 🌻). Hoy ayuda en:
     Apagar). En la pantalla de ingreso del portal: guirnalda arriba, el mismo
     saludo bajo el logo y cerros con pinos al pie. Si el cliente los apaga,
     queda un copo en la barra para volver a encenderlos.
+- LOTE DEL 8-12-2026 (lo que cambió):
+  · CAMPAÑAS DE COMUNIDAD: el flujo de campaña tiene RUTA configurable al
+    crearlo (Mailing → WhatsApp → Llamada, Mailing → Llamada → WhatsApp,
+    Mailing → WhatsApp, Mailing → Llamada, solo Mailing, WhatsApp → Llamada,
+    Llamada → WhatsApp, solo WhatsApp o solo Llamada). Mailing, si está, va
+    primero; sin Mailing los contactos parten en el primer paso. El último
+    paso cierra «Sin respuesta»; «No contesta» en una Llamada que no es la
+    última pasa al paso siguiente. La ruta no se cambia después. Todo envío de
+    correo (mailing, prueba, Comunicaciones, correo de sorteos) pide
+    confirmación. Casilla «Correos personalizados» en el mailing: marcada,
+    saludo con el nombre de cada persona (si el mensaje no usa {nombre} se
+    agrega «Hola {nombre}:»); desmarcada, el mismo correo para todos.
+  · RECEPCIÓN DE STOCK: el lápiz de la columna «Documento» corrige tipo, número
+    y fecha del documento (queda «Corregido» con historial; Bsale no cambia).
+  · POSTVENTA: «Tomar» deja como responsable a quien toma. Barra de novedades
+    (asignadas, comentarios y avances nuevos) con «Ver solo esas» y marca por
+    fila que se borra al abrirla. Al levantar una solicitud, solo cotizaciones
+    adjudicadas. Nueva categoría interna «Cierre forzado» (no en el portal).
+  · MERCADO PÚBLICO: una cotización que MP da por perdida queda «Perdida» con
+    motivo automático: «Precio» si el ganador ofertó menos; si no, «Otro» con
+    «Adjudicada a … según Mercado Público» y los montos.
+  · CALENDARIOS: los campos de fecha, fecha y hora, hora y mes de toda la
+    plataforma usan el calendario propio (no el del navegador).
+  · ACTUALIZACIÓN DE PRECIOS: el filtro de marca es de selección múltiple y
+    se puede escribir para buscar.
+  · GESTIÓN DE COMPRAS: «Consolidado Compras» → botón «PDF» de cada proveedor
+    (solicitud de compra con los datos del proveedor y productos y cantidades,
+    sin precios). La pestaña «Cotizaciones» ya no muestra las de clientes
+    particulares (no se borraron). Filtro «Orden de compra»: con OC, sin OC o
+    ambas. Botón de ticket de postventa en cada fila.
+  · TRAZABILIDAD: «Saldo por consumir» = neto de la cotización − neto de sus
+    guías. En cotizaciones de cliente particular ya no está «Emitir factura»:
+    solo «Emitir Boleta/Factura».
+  · PORTAL DEL CLIENTE: una acción en un módulo (p. ej. recepcionar una
+    factura) ya no recarga todo el portal, solo ese módulo.
+  · CLIENTES: al crear un cliente el giro es obligatorio, de 6 caracteres o
+    más.
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;

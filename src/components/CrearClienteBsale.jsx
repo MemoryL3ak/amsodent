@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Loader2, UserPlus, X } from "lucide-react";
 import { api } from "../lib/api";
+import { GIRO_MIN, giroCorto } from "../lib/giros";
 
 /* ── Crear el cliente en Bsale (2026-10-07) ─────────────────────────────────
    Pedido de Ariel: en la venta directa, si al buscar el cliente no está en
@@ -34,6 +35,8 @@ export default function CrearClienteBsale({ inicial, onCreado, onCerrar }) {
     !d.rut.trim() && "RUT",
     !persona && !d.razon_social.trim() && "razón social",
     !persona && !d.giro.trim() && "giro",
+    // (2026-12-08) Giro con al menos GIRO_MIN caracteres (si es persona, solo si lo escribe).
+    d.giro.trim() && giroCorto(d.giro) && `giro de al menos ${GIRO_MIN} caracteres`,
     persona && !d.nombres.trim() && "nombres",
     persona && !d.apellidos.trim() && "apellidos",
     !d.direccion.trim() && "dirección",
@@ -90,7 +93,7 @@ export default function CrearClienteBsale({ inicial, onCreado, onCerrar }) {
             ) : (
               <>
                 {campo("razon_social", "Razón social *", { full: true })}
-                {campo("giro", "Giro *", { placeholder: "Ej: Clínica dental" })}
+                {campo("giro", `Giro * (mín. ${GIRO_MIN} caracteres)`, { placeholder: "Ej: Clínica dental" })}
               </>
             )}
             {campo("direccion", "Dirección *", { full: true })}

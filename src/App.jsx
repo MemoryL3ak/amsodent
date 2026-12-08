@@ -65,7 +65,7 @@ import Factoring from "./pages/Factoring";
 import Facturacion from "./pages/Facturacion";
 import Postventa from "./pages/Postventa";
 import PagosProveedores from "./pages/PagosProveedores";
-import { MODULOS_PAGOS_PROVEEDORES } from "./constants/modulos";
+import { MODULOS_PAGOS_PROVEEDORES, veGestionCompras } from "./constants/modulos";
 import VentaDirecta from "./pages/VentaDirecta";
 import MonitoreoAlertas from "./pages/MonitoreoAlertas";
 import AlertasPendientes from "./pages/AlertasPendientes";
@@ -185,7 +185,7 @@ export default function App() {
           <Route
             path="gestion-compras"
             element={
-              <RequireModulo modulo="gestion_compras">
+              <RequireModulo modulo="gestion_compras" permitir={veGestionCompras}>
                 <GestionCompras />
               </RequireModulo>
             }

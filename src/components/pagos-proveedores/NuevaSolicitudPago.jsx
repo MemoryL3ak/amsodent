@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import AdjuntarArchivo from "./AdjuntarArchivo";
 import { clp, conMiles, fechaCorta, persona, sinTildes, soloDigitos } from "./pagosComun";
+import CampoFecha from "../ui/CampoFecha";
 
 /* ── Ventana «Nueva solicitud de pago» (2026-12-03) ──────────────────────────
    Se elige el proveedor del catálogo (con buscador) o se escribe uno que no
@@ -179,7 +180,7 @@ export default function NuevaSolicitudPago({ contexto, onCerrar, onCreada }) {
             </div>
             <div style={{ flex: "1 1 160px", minWidth: 0 }}>
               <span style={etiqueta}>Fecha de vencimiento</span>
-              <input type="date" className="input" value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} disabled={enviando} title="Fecha límite de pago" />
+              <CampoFecha type="date" className="input" value={vencimiento} onChange={(e) => setVencimiento(e.target.value)} disabled={enviando} title="Fecha límite de pago" />
             </div>
             <div style={{ flex: "1 1 140px", minWidth: 0 }}>
               <span style={etiqueta}>Prioridad</span>

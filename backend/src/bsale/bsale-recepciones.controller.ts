@@ -36,6 +36,12 @@ export class BsaleRecepcionesController {
     return this.recepciones.simular(body || {});
   }
 
+  // (2026-12-08) Corregir el documento (tipo, número y fecha) de una recepción.
+  @Put(':id/documento')
+  corregirDocumento(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
+    return this.recepciones.corregirDocumento(id, body || {}, String(req?.user?.email || '').trim().toLowerCase());
+  }
+
   // (2026-12-03) Corregir lote, vencimiento o costo de una línea ya registrada.
   @Put(':id/lineas/:lineaId')
   corregirLinea(@Param('id', ParseIntPipe) id: number, @Param('lineaId', ParseIntPipe) lineaId: number, @Body() body: any, @Req() req: any) {

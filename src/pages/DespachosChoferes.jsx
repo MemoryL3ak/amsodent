@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import useAuth from "../hooks/useAuth";
 import {
   Truck,
   UserPlus,
@@ -22,14 +21,18 @@ import {
   ShieldOff,
   Package,
   BarChart3,
+  Trash2,
+  Route,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import DateFilter from "../components/DateFilter";
 import { cargarGoogleMaps } from "../lib/googleMaps";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
+import ConfirmModal from "../components/ConfirmModal";
+import RutaChofer from "../components/RutaChofer";
+import { hoyChile } from "../lib/rutaChofer";
 
 /* ── Catálogos ──────────────────────────────────────────────────────── */
 const ESTADOS_VIAJE = [
@@ -76,7 +79,6 @@ function EstadoBadge({ estado }) {
 
 /* ── Página ─────────────────────────────────────────────────────────── */
 export default function DespachosChoferes() {
-  const { user } = useAuth();
   const [tab, setTab] = useState("choferes");
   const [toast, setToast] = useState(null);
 
@@ -84,11 +86,12 @@ export default function DespachosChoferes() {
   const [viajes, setViajes] = useState([]);
   const [porDespachar, setPorDespachar] = useState([]);
   const [recuperaciones, setRecuperaciones] = useState([]);
-  // (2026-09-10) OC de cotizaciones adjudicadas + sus guías, para la pestaña
-  // "Saldo OC": pendientes de envío (sin guía) y con saldo por consumir.
-  const [ocLics, setOcLics] = useState([]);
-  const [ocDocs, setOcDocs] = useState([]);
+  // (2026-12-08) Pedido de Ariel: se sacó la pestaña «Saldo OC» (el saldo de
+  // cada cotización se ve en Trazabilidad → Saldo por consumir).
   const [cargando, setCargando] = useState(true);
+  // (2026-12-08) Quitar del listado «Por despachar» (la guía no se borra).
+  const [quitar, setQuitar] = useState(null); // { todos } | { guia }
+  const [recargaRuta, setRecargaRuta] = useState(0);
 
   // Filtros viajes
   const [fChofer, setFChofer] = useState("");
@@ -104,41 +107,17 @@ export default function DespachosChoferes() {
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
-      const [ch, vi, pend, rec, lics] = await Promise.all([
+      const [ch, vi, pend, rec] = await Promise.all([
         api.get("/choferes"),
         api.get("/choferes/viajes"),
         api.get("/choferes/despachos/pendientes").catch(() => []),
         api.get("/choferes/recuperaciones"),
-        api
-          .get("/licitaciones/with-fields?fields=id,id_licitacion,nombre_entidad,comuna,estado,ciclo_cerrado,tipo_cliente,tipo_compra")
-          .catch(() => []),
       ]);
       setChoferes(Array.isArray(ch) ? ch : []);
       setViajes(Array.isArray(vi) ? vi : []);
       setPorDespachar(Array.isArray(pend) ? pend : []);
       setRecuperaciones(Array.isArray(rec) ? rec : []);
-
-      // Documentos OC + guía de las adjudicadas con ciclo abierto (Saldo OC).
-      const adjAbiertas = (Array.isArray(lics) ? lics : []).filter(
-        (l) => l.estado === "Adjudicada" && !l.ciclo_cerrado,
-      );
-      setOcLics(adjAbiertas);
-      const ids = adjAbiertas.map((l) => l.id);
-      if (ids.length > 0) {
-        // Se piden también los 'cierre_forzado': una cotización con cierre
-        // forzado no debe figurar en esta pestaña aunque su ciclo_cerrado
-        // haya quedado en false (pasa si el cierre se interrumpió justo
-        // después de subir el respaldo).
-        const docs = await api
-          .post("/licitaciones/documentos/filter", {
-            filter: { licitacion_ids: ids, tipo: ["orden_compra", "guia_despacho", "cierre_forzado"] },
-            fields: "id,licitacion_id,tipo,numero,monto,fecha_oc,created_at,deriva_de_id,observacion_despacho,observacion_actualizada_at,observacion_actualizada_por",
-          })
-          .catch(() => []);
-        setOcDocs(Array.isArray(docs) ? docs : []);
-      } else {
-        setOcDocs([]);
-      }
+      setRecargaRuta((n) => n + 1);
     } catch (e) {
       setToast({ type: "error", message: e?.message || "No se pudieron cargar los datos." });
     } finally {
@@ -160,75 +139,6 @@ export default function DespachosChoferes() {
     enRuta: viajes.filter((v) => v.estado === "En ruta").length,
   }), [choferes, viajes, porDespachar]);
 
-  // (2026-09-10) Detalle por OC: guías que derivan de cada una → despachado y
-  // saldo (OC − guías). "Pendiente de envío" = OC sin ninguna guía; "saldo por
-  // consumir" = OC con guías parciales y saldo > 0. Solo adjudicadas con
-  // ciclo abierto (los cierres forzados no cuentan).
-  const saldosOc = useMemo(() => {
-    const licMap = {};
-    ocLics.forEach((l) => { licMap[l.id] = l; });
-    // Cotizaciones con cierre forzado: se descartan de los dos grupos. El
-    // cierre forzado es la decisión explícita de dejar de perseguir esa OC,
-    // así que seguir mostrándola como pendiente ensucia el control.
-    const forzadas = new Set(
-      ocDocs.filter((d) => d.tipo === "cierre_forzado").map((d) => d.licitacion_id),
-    );
-    const ocs = ocDocs.filter((d) => d.tipo === "orden_compra" && !forzadas.has(d.licitacion_id));
-    const guias = ocDocs.filter((d) => d.tipo === "guia_despacho");
-    const guiasPorOc = {};
-    guias.forEach((g) => {
-      if (!g.deriva_de_id) return;
-      (guiasPorOc[g.deriva_de_id] = guiasPorOc[g.deriva_de_id] || []).push(g);
-    });
-    const pendientesEnvio = [];
-    const parciales = [];
-    ocs.forEach((oc) => {
-      const lic = licMap[oc.licitacion_id];
-      if (!lic) return;
-      const gs = guiasPorOc[oc.id] || [];
-      const despachado = gs.reduce((acc, g) => acc + Number(g.monto || 0), 0);
-      const saldo = Math.round(Number(oc.monto || 0) - despachado);
-      const fecha = String(oc.fecha_oc || oc.created_at || "").slice(0, 10);
-      const dias = fecha
-        ? Math.max(0, Math.floor((Date.now() - new Date(`${fecha}T00:00:00`).getTime()) / 86400000))
-        : null;
-      const fila = { oc, lic, guias: gs.length, despachado, saldo, fecha, dias };
-      if (gs.length === 0) pendientesEnvio.push(fila);
-      else if (saldo > 0) parciales.push(fila);
-    });
-    // Las más antiguas primero: son las más urgentes de despachar.
-    const porFecha = (a, b) => String(a.fecha || "").localeCompare(String(b.fecha || ""));
-    pendientesEnvio.sort(porFecha);
-    parciales.sort(porFecha);
-    return { pendientesEnvio, parciales };
-  }, [ocLics, ocDocs]);
-
-  /* Observación de despacho sobre la OC (2026-09-16). Se guarda en el propio
-     documento de la orden de compra; el estado local se actualiza sin recargar
-     toda la pestaña. Si la columna aún no está migrada, el backend la ignora
-     y avisamos en vez de fingir que se guardó. */
-  const guardarObservacionOc = useCallback(async (docId, texto) => {
-    const limpio = String(texto || "").trim().slice(0, 500);
-    const anterior = ocDocs.find((d) => d.id === docId)?.observacion_despacho || "";
-    if (limpio === String(anterior || "")) return;
-    const ahora = new Date().toISOString();
-    setOcDocs((prev) => prev.map((d) => (d.id === docId
-      ? { ...d, observacion_despacho: limpio, observacion_actualizada_at: ahora, observacion_actualizada_por: user?.email || "" }
-      : d)));
-    try {
-      const actualizado = await api.put(`/licitaciones/documentos/${docId}`, {
-        observacion_despacho: limpio || null,
-      });
-      if (actualizado && actualizado.observacion_despacho === undefined) {
-        throw new Error("Falta aplicar la migración 20260916_documentos_observacion_despacho.sql en Supabase.");
-      }
-      setToast({ type: "success", message: limpio ? "Observación guardada." : "Observación borrada." });
-    } catch (e) {
-      setOcDocs((prev) => prev.map((d) => (d.id === docId ? { ...d, observacion_despacho: anterior } : d)));
-      setToast({ type: "error", message: e?.message || "No se pudo guardar la observación." });
-    }
-  }, [ocDocs, user?.email]);
-
   const viajesFiltrados = useMemo(() => {
     return viajes.filter((v) => {
       if (fChofer && v.chofer_id !== fChofer) return false;
@@ -248,6 +158,29 @@ export default function DespachosChoferes() {
       cargar();
     } catch (e) {
       setToast({ type: "error", message: e?.message || "No se pudo cancelar." });
+    }
+  }
+
+  async function quitarDelListado() {
+    const q = quitar;
+    setQuitar(null);
+    if (!q) return;
+    try {
+      const r = await api.post("/choferes/despachos/descartar", q.todos ? { todos: true } : { documento_ids: [q.guia.documento_id] });
+      setToast({ type: "success", message: `${r?.quitados || 0} despacho(s) fuera del listado. Las guías no se borraron.` });
+      cargar();
+    } catch (e) {
+      setToast({ type: "error", message: e?.message || "No se pudo quitar del listado." });
+    }
+  }
+
+  async function devolverAlListado() {
+    try {
+      await api.post("/choferes/despachos/restaurar", { todos: true });
+      setToast({ type: "success", message: "Los despachos quitados volvieron al listado." });
+      cargar();
+    } catch (e) {
+      setToast({ type: "error", message: e?.message || "No se pudieron devolver." });
     }
   }
 
@@ -275,7 +208,7 @@ export default function DespachosChoferes() {
   const TABS = [
     { id: "choferes", label: "Choferes", icon: Truck, count: choferes.length },
     { id: "despachos", label: "Despachos", icon: MapPin, count: viajes.length + porDespachar.length },
-    { id: "saldos-oc", label: "Saldo OC", icon: Package, count: saldosOc.pendientesEnvio.length + saldosOc.parciales.length },
+    { id: "rutas", label: "Rutas", icon: Route, count: 0 },
     { id: "estadisticas", label: "Estadísticas", icon: BarChart3, count: 0 },
     { id: "recuperaciones", label: "Recuperaciones de clave", icon: Inbox, count: pendientes },
   ];
@@ -301,9 +234,14 @@ export default function DespachosChoferes() {
           </button>
         )}
         {tab === "despachos" && (
-          <button className="btn btn-primary" onClick={() => setModalViaje({})}>
-            <Plus size={16} /> Asignar viaje
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn btn-secondary" onClick={() => setModalViaje({ tipo: "retiro" })} title="Un viaje a demanda para ir a buscar algo">
+              <Plus size={16} /> Nuevo retiro
+            </button>
+            <button className="btn btn-primary" onClick={() => setModalViaje({})}>
+              <Plus size={16} /> Asignar viaje
+            </button>
+          </div>
         )}
       </div>
 
@@ -382,12 +320,18 @@ export default function DespachosChoferes() {
           onCancelar={cancelarViaje}
           onAsignarChofer={(guia) => setModalViaje({ guia })}
           onEditar={(v) => setModalViaje({ viaje: v })}
+          onQuitar={(guia) => setQuitar({ guia })}
+          onQuitarTodos={() => setQuitar({ todos: true })}
+          onDevolver={devolverAlListado}
         />
-      ) : tab === "saldos-oc" ? (
-        <SaldosOcTab
-          pendientes={saldosOc.pendientesEnvio}
-          parciales={saldosOc.parciales}
-          onGuardarObs={guardarObservacionOc}
+      ) : tab === "rutas" ? (
+        <RutaChofer
+          choferes={choferes}
+          porDespachar={porDespachar}
+          setToast={setToast}
+          recarga={recargaRuta}
+          onCambio={cargar}
+          onNuevoRetiro={({ choferId, fecha }) => setModalViaje({ tipo: "retiro", choferId, fecha })}
         />
       ) : tab === "estadisticas" ? (
         <EstadisticasTab setToast={setToast} />
@@ -428,11 +372,24 @@ export default function DespachosChoferes() {
           onError={(m) => setToast({ type: "error", message: m })}
         />
       )}
+      <ConfirmModal
+        open={!!quitar}
+        title={quitar?.todos ? "Quitar todos los despachos del listado" : "Quitar el despacho del listado"}
+        message={quitar?.todos
+          ? `Salen del listado los ${porDespachar.length} despacho(s) «Por despachar». Las guías NO se borran (siguen en sus cotizaciones y en Bsale) y se pueden devolver con «Devolver los quitados».`
+          : quitar?.guia ? `Sale del listado el despacho ${quitar.guia.numero_amso || quitar.guia.numero_guia || quitar.guia.documento_id}. La guía no se borra.` : ""}
+        confirmText="Quitar del listado"
+        onConfirm={quitarDelListado}
+        onCancel={() => setQuitar(null)}
+      />
       {modalViaje && (
         <ModalViaje
           choferes={choferes.filter((c) => c.activo)}
           guiaInicial={modalViaje.guia}
           viaje={modalViaje.viaje}
+          tipoInicial={modalViaje.tipo}
+          choferInicial={modalViaje.choferId}
+          rutaFecha={modalViaje.fecha}
           onCerrar={() => setModalViaje(null)}
           onGuardado={() => { setModalViaje(null); cargar(); }}
           onError={(m) => setToast({ type: "error", message: m })}
@@ -525,7 +482,7 @@ function ChoferesTab({ choferes, onEditar, onHabilitar, onRegenerar, onDeshabili
 }
 
 /* ── Tab: Despachos ─────────────────────────────────────────────────── */
-function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEstado, setFEstado, fDesde, setFDesde, fHasta, setFHasta, onCancelar, onAsignarChofer, onEditar }) {
+function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEstado, setFEstado, fDesde, setFDesde, fHasta, setFHasta, onCancelar, onAsignarChofer, onEditar, onQuitar, onQuitarTodos, onDevolver }) {
   // Las guías de despacho interno sin chofer caen aquí como "Por despachar".
   // Se muestran arriba salvo que se filtre por un chofer o por otro estado.
   const mostrarPendientes = !fChofer && (!fEstado || fEstado === "Por despachar");
@@ -582,6 +539,18 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
         <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={limpiar} />
       </div>
 
+      {/* (2026-12-08) Limpiar el listado «Por despachar» sin borrar las guías. */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+        {porDespachar.length > 0 && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onQuitarTodos} style={{ color: "#b91c1c" }} title="Saca del listado todos los despachos «Por despachar» (las guías no se borran)">
+            <Trash2 size={13} /> Quitar todos los «Por despachar» ({porDespachar.length})
+          </button>
+        )}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onDevolver} title="Devuelve al listado los despachos que se quitaron">
+          <RefreshCw size={13} /> Devolver los quitados
+        </button>
+      </div>
+
       <div className="table-wrap" style={{ marginTop: 12 }}>
         <table className="data-table">
           <thead>
@@ -615,9 +584,12 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
                 <td><EstadoBadge estado="Por despachar" /></td>
                 <td style={{ fontSize: 12, color: "var(--text-muted)" }}>{g.fecha_guia ? fmtFechaHora(g.fecha_guia) : "—"}</td>
                 <td>
-                  <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                  <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
                     <button className="btn btn-primary btn-sm" onClick={() => onAsignarChofer(g)}>
                       <Truck size={13} /> Asignar chofer
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => onQuitar(g)} title="Quitar del listado (la guía no se borra)" aria-label="Quitar del listado" style={{ color: "#b91c1c" }}>
+                      <Trash2 size={13} />
                     </button>
                   </div>
                 </td>
@@ -628,10 +600,15 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
             {viajesVisibles.map((v) => (
               <tr key={v.id}>
                 <td>
-                  {v.numero_amso ? (
+                  {v.tipo === "retiro" ? (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "#7c2d12", background: "#ffedd5", padding: "1px 8px", borderRadius: 999 }}>Retiro</span>
+                  ) : v.numero_amso ? (
                     <span style={{ fontWeight: 700, color: "var(--primary-dark)" }}>{v.numero_amso}</span>
                   ) : (
                     <span style={{ fontSize: 11, fontWeight: 700, color: "#7c3aed", background: "#f3e8ff", padding: "1px 8px", borderRadius: 999 }}>Viaje libre</span>
+                  )}
+                  {v.ruta_fecha && v.ruta_orden != null && (
+                    <span style={{ marginLeft: 6, fontSize: 11, color: "#0f766e", fontWeight: 700 }} title="Parada de la ruta armada en «Rutas»">Ruta {v.ruta_fecha.split("-").reverse().join("-")} · parada {v.ruta_orden}</span>
                   )}
                   <div style={{ fontSize: 12.5, color: "#1f2937", marginTop: 2 }}>{v.titulo || "—"}</div>
                   {(v.bultos || v.detalle_carga) && (
@@ -702,314 +679,6 @@ function RecuperacionesTab({ recuperaciones, onRegenerar, onResolver }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-/* ── Tab: Saldo OC (2026-09-10) ─────────────────────────────────────────
-   Detalle de las órdenes de compra de cotizaciones adjudicadas con ciclo
-   abierto, en dos grupos: PENDIENTES DE ENVÍO (sin ninguna guía emitida) y
-   CON SALDO POR CONSUMIR (guías parciales: OC − guías > 0). Montos NETOS. */
-/* Antigüedad a partir de la cual una OC sin guía se considera VENCIDA: es el
-   mismo umbral del chip rojo, para que el color y la regla no se contradigan. */
-const DIAS_OC_VENCIDA = 7;
-
-/* Celda de observación: se ve como texto y al hacer clic se edita. Guarda al
-   salir del campo o con Enter; con Escape descarta. */
-function CeldaObservacion({ valor, onGuardar, deshabilitada, motivoDeshabilitada, actualizadaAt, actualizadaPor, onVerHistorial }) {
-  const [editando, setEditando] = useState(false);
-  const [texto, setTexto] = useState(valor || "");
-  useEffect(() => { setTexto(valor || ""); }, [valor]);
-
-  // Cuándo se escribió y quién: sin esto una observación vieja parecía
-  // recién puesta y no se sabía a quién preguntarle.
-  const pie = (() => {
-    if (!valor) return null;
-    const cuando = actualizadaAt
-      ? new Date(actualizadaAt).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
-      : null;
-    const quien = String(actualizadaPor || "").split("@")[0];
-    if (!cuando && !quien) return null;
-    return [cuando, quien].filter(Boolean).join(" · ");
-  })();
-
-  if (deshabilitada) {
-    return (
-      <span style={{ fontSize: 11.5, color: "var(--text-muted)" }} title={motivoDeshabilitada}>
-        —
-      </span>
-    );
-  }
-  if (!editando) {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <button
-          type="button"
-          onClick={() => setEditando(true)}
-          title="Clic para escribir una observación"
-          style={{
-            background: "none", border: "none", padding: 0, cursor: "text", textAlign: "left",
-            fontSize: 12, lineHeight: 1.35, width: "100%",
-            color: valor ? "var(--text)" : "var(--text-muted)",
-            fontStyle: valor ? "normal" : "italic",
-          }}
-        >
-          {valor || "Agregar observación…"}
-        </button>
-        {pie && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{pie}</span>
-            {onVerHistorial && (
-              <button
-                type="button"
-                onClick={onVerHistorial}
-                title="Ver todas las observaciones anteriores"
-                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: "var(--primary)", fontSize: 10.5, textDecoration: "underline" }}
-              >
-                historial
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
-  return (
-    <textarea
-      autoFocus
-      value={texto}
-      rows={2}
-      maxLength={500}
-      onChange={(e) => setTexto(e.target.value)}
-      onBlur={() => { setEditando(false); onGuardar(texto); }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); }
-        if (e.key === "Escape") { setTexto(valor || ""); setEditando(false); }
-      }}
-      style={{
-        width: "100%", fontSize: 12, borderRadius: 8, border: "1px solid var(--border)",
-        padding: "5px 7px", resize: "vertical", fontFamily: "inherit",
-      }}
-    />
-  );
-}
-
-/* Histórico de observaciones de una OC. Cada edición deja una fila con autor
-   y hora; antes la observación se pisaba y no quedaba nada de la anterior. */
-function ModalHistorialObservaciones({ docId, numero, onCerrar }) {
-  const [filas, setFilas] = useState(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let vivo = true;
-    api.get(`/licitaciones/documentos/${docId}/observaciones`)
-      .then((r) => { if (vivo) setFilas(Array.isArray(r) ? r : []); })
-      .catch((e) => { if (vivo) { setError(e?.message || "No se pudo cargar el historial."); setFilas([]); } });
-    return () => { vivo = false; };
-  }, [docId]);
-
-  return createPortal(
-    <div
-      style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.45)", zIndex: 90, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}
-    >
-      <div style={{ background: "var(--surface, #fff)", borderRadius: 12, width: "min(560px, 96vw)", maxHeight: "80vh", display: "flex", flexDirection: "column", boxShadow: "0 18px 48px rgba(15,23,42,.28)" }}>
-        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border, #e2e8f0)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 800 }}>Historial de observaciones</div>
-            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>OC {numero || `#${docId}`}</div>
-          </div>
-          <button type="button" onClick={onCerrar} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)" }}>
-            <X size={18} />
-          </button>
-        </div>
-        <div style={{ padding: "12px 18px 18px", overflowY: "auto" }}>
-          {filas == null ? (
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Cargando…</div>
-          ) : error ? (
-            <div style={{ fontSize: 13, color: "#b91c1c" }}>{error}</div>
-          ) : filas.length === 0 ? (
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
-              Todavía no hay ediciones registradas. El histórico empieza a guardarse desde la migración 20260924.
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {filas.map((f) => (
-                <div key={f.id} style={{ borderLeft: "3px solid var(--primary)", paddingLeft: 10 }}>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    {new Date(f.created_at).toLocaleString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                    {f.usuario_email ? ` · ${String(f.usuario_email).split("@")[0]}` : ""}
-                  </div>
-                  <div style={{ fontSize: 13, lineHeight: 1.4, fontStyle: f.observacion ? "normal" : "italic", color: f.observacion ? "var(--text)" : "var(--text-muted)" }}>
-                    {f.observacion || "(se borró la observación)"}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-function SaldosOcTab({ pendientes, parciales, onGuardarObs }) {
-  // { docId, numero } de la OC cuyo histórico de observaciones se está viendo.
-  const [historialObs, setHistorialObs] = useState(null);
-  const fmtCLP = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
-  const fmtFecha = (iso) => {
-    const s = String(iso || "").slice(0, 10);
-    const [y, m, d] = s.split("-");
-    return y ? `${d}-${m}-${y}` : "—";
-  };
-  const chipDias = (dias) => {
-    if (dias == null) return null;
-    const color = dias > 7 ? { bg: "#fee2e2", fg: "#b91c1c" } : dias > 3 ? { bg: "#fef3c7", fg: "#b45309" } : { bg: "#f1f5f9", fg: "#475569" };
-    return (
-      <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 9px", borderRadius: 999, background: color.bg, color: color.fg, whiteSpace: "nowrap" }}>
-        {dias} día{dias === 1 ? "" : "s"}
-      </span>
-    );
-  };
-
-  const totalPendiente = pendientes.reduce((acc, f) => acc + f.saldo, 0);
-  const totalParcial = parciales.reduce((acc, f) => acc + f.saldo, 0);
-
-  const Tabla = ({ filas, mostrarDespachado }) => (
-    <div className="table-wrap" style={{ marginTop: 10 }}>
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th style={{ textAlign: "left" }}>Orden de Compra</th>
-            <th style={{ textAlign: "left" }}>Cotización / Cliente</th>
-            <th style={{ textAlign: "left", width: 110 }}>Fecha OC</th>
-            <th style={{ textAlign: "center", width: 90 }}>Antigüedad</th>
-            <th style={{ textAlign: "right", width: 120 }}>Monto OC</th>
-            {mostrarDespachado && <th style={{ textAlign: "right", width: 120 }}>Despachado</th>}
-            <th style={{ textAlign: "right", width: 130 }}>{mostrarDespachado ? "Saldo por consumir" : "Por despachar"}</th>
-            <th style={{ textAlign: "left", width: 220 }}>Observación</th>
-          </tr>
-        </thead>
-        <tbody>
-          {filas.length === 0 ? (
-            <tr>
-              <td colSpan={mostrarDespachado ? 8 : 7} style={{ textAlign: "center", padding: "36px 0", color: "var(--text-muted)" }}>
-                Nada pendiente en este grupo. 🎉
-              </td>
-            </tr>
-          ) : (
-            filas.map((f) => (
-              <tr key={f.oc.id}>
-                <td style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{f.oc.numero || "S/N"}</td>
-                <td>
-                  <Link to={`/detalle/${f.lic.id}`} className="table-link" style={{ fontWeight: 600 }}>
-                    #{f.lic.id}
-                  </Link>
-                  {f.lic.id_licitacion && (
-                    <span style={{ color: "var(--text-muted)", fontSize: 11, marginLeft: 6 }}>{f.lic.id_licitacion}</span>
-                  )}
-                  <div style={{ fontSize: 12, color: "#475569", marginTop: 1 }}>
-                    {f.lic.nombre_entidad || "—"}
-                    {f.lic.comuna ? <span style={{ color: "var(--text-muted)" }}> · {f.lic.comuna}</span> : null}
-                  </div>
-                </td>
-                <td style={{ whiteSpace: "nowrap", fontSize: 12.5 }}>{fmtFecha(f.fecha)}</td>
-                <td style={{ textAlign: "center" }}>{chipDias(f.dias)}</td>
-                <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmtCLP(f.oc.monto)}</td>
-                {mostrarDespachado && (
-                  <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "#15803d" }}>
-                    {fmtCLP(f.despachado)}
-                    <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{f.guias} guía{f.guias === 1 ? "" : "s"}</div>
-                  </td>
-                )}
-                <td style={{ textAlign: "right", fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "#b45309" }}>
-                  {fmtCLP(f.saldo)}
-                </td>
-                {/* En "saldo por consumir" la observación está siempre
-                    disponible; en "pendientes de envío" solo para las
-                    vencidas, que son las que hay que justificar. */}
-                <td>
-                  <CeldaObservacion
-                    valor={f.oc.observacion_despacho || ""}
-                    actualizadaAt={f.oc.observacion_actualizada_at}
-                    actualizadaPor={f.oc.observacion_actualizada_por}
-                    onVerHistorial={() => setHistorialObs({ docId: f.oc.id, numero: f.oc.numero })}
-                    onGuardar={(txt) => onGuardarObs(f.oc.id, txt)}
-                    deshabilitada={!mostrarDespachado && !(f.dias > DIAS_OC_VENCIDA)}
-                    motivoDeshabilitada={`Disponible cuando la OC lleva más de ${DIAS_OC_VENCIDA} días sin guía`}
-                  />
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-      {/* Resumen del grupo */}
-      <div className="stats-row" style={{ marginBottom: 0 }}>
-        <div className="stat-card">
-          <div className="stat-label">OC pendientes de envío</div>
-          <div className="stat-value" style={{ color: "#b91c1c" }}>{pendientes.length}</div>
-          <div className="stat-sub">sin ninguna guía emitida</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Monto pendiente de envío</div>
-          <div className="stat-value" style={{ color: "#b91c1c" }}>{fmtCLP(totalPendiente)}</div>
-          <div className="stat-sub">neto</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">OC con saldo por consumir</div>
-          <div className="stat-value" style={{ color: "#b45309" }}>{parciales.length}</div>
-          <div className="stat-sub">despachadas en parte</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Saldo por consumir</div>
-          <div className="stat-value" style={{ color: "#b45309" }}>{fmtCLP(totalParcial)}</div>
-          <div className="stat-sub">OC − guías · neto</div>
-        </div>
-      </div>
-
-      {/* Grupo 1: sin guía */}
-      <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ width: 10, height: 10, borderRadius: 5, background: "#b91c1c", display: "inline-block" }} />
-          <h3 style={{ fontSize: 14.5, fontWeight: 800, color: "var(--text)", margin: 0 }}>
-            OC pendientes de envío
-          </h3>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            — adjudicadas con orden de compra y ninguna guía de despacho todavía (las más antiguas primero) · la observación se habilita sobre los {DIAS_OC_VENCIDA} días
-          </span>
-        </div>
-        <Tabla filas={pendientes} mostrarDespachado={false} />
-      </div>
-
-      {/* Grupo 2: parciales */}
-      <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ width: 10, height: 10, borderRadius: 5, background: "#b45309", display: "inline-block" }} />
-          <h3 style={{ fontSize: 14.5, fontWeight: 800, color: "var(--text)", margin: 0 }}>
-            OC con saldo por consumir
-          </h3>
-          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            — con despachos parciales: aún queda saldo entre la OC y sus guías (sin los cierres forzados)
-          </span>
-        </div>
-        <Tabla filas={parciales} mostrarDespachado={true} />
-      </div>
-
-
-      {historialObs && (
-        <ModalHistorialObservaciones
-          docId={historialObs.docId}
-          numero={historialObs.numero}
-          onCerrar={() => setHistorialObs(null)}
-        />
-      )}
     </div>
   );
 }
@@ -1399,14 +1068,17 @@ function AutocompleteDireccion({ value, onChange, onPlace, placeholder }) {
 }
 
 /* ── Modal: asignar / editar viaje ──────────────────────────────────── */
-function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onError }) {
+function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, rutaFecha, onCerrar, onGuardado, onError }) {
   const editando = !!viaje;
   const fijarGuia = !editando && !!guiaInicial; // "Asignar chofer" a un despacho pendiente
   // En edición, un viaje vinculado a guía tiene numero_amso (no se cambia el vínculo).
   const esLibre = editando ? !viaje.numero_amso : false;
 
-  const [choferId, setChoferId] = useState(viaje?.chofer_id || "");
-  const [tipo, setTipo] = useState("guia"); // solo para creación: 'guia' | 'libre'
+  const [choferId, setChoferId] = useState(viaje?.chofer_id || choferInicial || "");
+  // Solo para creación: 'guia' | 'libre' | 'retiro' (2026-12-08: retiro a demanda).
+  const [tipo, setTipo] = useState(tipoInicial === "retiro" ? "retiro" : "guia");
+  const esRetiroViaje = editando ? viaje?.tipo === "retiro" : tipo === "retiro";
+  const [fechaRetiro, setFechaRetiro] = useState(rutaFecha || (viaje?.programado_para ? String(viaje.programado_para).slice(0, 10) : ""));
   const [guias, setGuias] = useState([]);
   const [docId, setDocId] = useState(guiaInicial?.documento_id || "");
   const [busca, setBusca] = useState("");
@@ -1433,8 +1105,8 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
   }, [guias, busca]);
 
   const numeroAmso = editando ? viaje.numero_amso : null;
-  const mostrarTitulo = editando || (!fijarGuia && tipo === "libre");
-  const mostrarEntrega = editando || fijarGuia || (!fijarGuia && tipo === "libre");
+  const mostrarTitulo = editando || (!fijarGuia && (tipo === "libre" || tipo === "retiro"));
+  const mostrarEntrega = editando || fijarGuia || (!fijarGuia && (tipo === "libre" || tipo === "retiro"));
 
   async function guardar() {
     if (!choferId) { onError("Selecciona un chofer."); return; }
@@ -1458,9 +1130,12 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
         });
       } else {
         if (!fijarGuia && tipo === "guia" && !docId) { onError("Selecciona una guía interna."); setGuardando(false); return; }
-        if (tipo === "libre" && !titulo.trim() && !direccion.trim()) { onError("Indica un título o dirección de destino."); setGuardando(false); return; }
+        if ((tipo === "libre" || tipo === "retiro") && !titulo.trim() && !direccion.trim()) { onError(tipo === "retiro" ? "Indica qué se retira o la dirección donde se retira." : "Indica un título o dirección de destino."); setGuardando(false); return; }
         await api.post("/choferes/viajes", {
           chofer_id: choferId,
+          tipo: !fijarGuia && tipo === "retiro" ? "retiro" : "despacho",
+          programado_para: !fijarGuia && tipo === "retiro" && fechaRetiro ? `${fechaRetiro}T12:00:00-03:00` : null,
+          ruta_fecha: rutaFecha || (!fijarGuia && tipo === "retiro" && fechaRetiro ? fechaRetiro : null),
           licitacion_documento_id: fijarGuia ? guiaInicial.documento_id : tipo === "guia" ? docId : null,
           titulo: titulo.trim() || null,
           destino_direccion: direccion.trim() || null,
@@ -1482,7 +1157,7 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
   }
 
   return (
-    <ModalShell titulo={editando ? "Editar viaje" : fijarGuia ? "Asignar chofer al despacho" : "Asignar viaje"} onCerrar={onCerrar} ancho={560}>
+    <ModalShell titulo={editando ? (esRetiroViaje ? "Editar retiro" : "Editar viaje") : fijarGuia ? "Asignar chofer al despacho" : tipo === "retiro" ? "Nuevo retiro" : "Asignar viaje"} onCerrar={onCerrar} ancho={560}>
       {fijarGuia && (
         <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px", marginBottom: 14, background: "#fffbeb" }}>
           <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".04em", color: "#b45309", marginBottom: 4 }}>Despacho a asignar</div>
@@ -1507,7 +1182,7 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
 
       {!editando && !fijarGuia && (
         <div style={{ display: "flex", gap: 8, margin: "4px 0 12px" }}>
-          {[{ id: "guia", label: "Vincular guía interna" }, { id: "libre", label: "Viaje libre" }].map((op) => (
+          {[{ id: "guia", label: "Vincular guía interna" }, { id: "libre", label: "Viaje libre" }, { id: "retiro", label: "Retiro" }].map((op) => (
             <button key={op.id} type="button" onClick={() => setTipo(op.id)} style={{
               flex: 1, padding: "9px 12px", borderRadius: 8, cursor: "pointer", fontWeight: 700, fontSize: 13,
               border: `1.5px solid ${tipo === op.id ? "var(--primary)" : "var(--border)"}`,
@@ -1548,12 +1223,17 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
       )}
 
       {mostrarTitulo && (
-        <Campo label="Título del viaje"><input className="input" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ej: Retiro en bodega central" /></Campo>
+        <Campo label={esRetiroViaje ? "Qué se retira" : "Título del viaje"}><input className="input" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={esRetiroViaje ? "Ej: Devolución de equipo en Clínica Dental Sur" : "Ej: Entrega de muestras"} /></Campo>
+      )}
+      {!editando && !fijarGuia && tipo === "retiro" && (
+        <Campo label="Día del retiro (opcional)">
+          <DateFilter value={fechaRetiro} onChange={setFechaRetiro} placeholder="Cuándo" minDate={new Date(`${hoyChile()}T00:00:00`)} />
+        </Campo>
       )}
 
       {mostrarEntrega && (
         <>
-          <Campo label={fijarGuia || numeroAmso ? "Dirección de entrega (opcional)" : "Dirección de destino"}>
+          <Campo label={esRetiroViaje ? "Dirección donde se retira" : fijarGuia || numeroAmso ? "Dirección de entrega (opcional)" : "Dirección de destino"}>
             <AutocompleteDireccion
               value={direccion}
               placeholder="Busca la dirección en Google Maps…"
@@ -1581,7 +1261,7 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
       {/* Carga a entregar */}
       <div style={{ borderTop: "1px dashed var(--border)", margin: "4px 0 14px", paddingTop: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--primary-dark)", marginBottom: 10 }}>
-          <Package size={14} /> Carga a entregar
+          <Package size={14} /> {esRetiroViaje ? "Carga a retirar" : "Carga a entregar"}
         </div>
         <div style={{ display: "flex", gap: 10 }}>
           <div style={{ width: 130 }}>
@@ -1596,7 +1276,7 @@ function ModalViaje({ choferes, guiaInicial, viaje, onCerrar, onGuardado, onErro
 
       <FooterModal onCerrar={onCerrar}>
         <button className="btn btn-primary" onClick={guardar} disabled={guardando}>
-          {guardando ? "Guardando…" : editando ? "Guardar cambios" : "Asignar viaje"}
+          {guardando ? "Guardando…" : editando ? "Guardar cambios" : tipo === "retiro" && !fijarGuia ? "Crear retiro" : "Asignar viaje"}
         </button>
       </FooterModal>
     </ModalShell>

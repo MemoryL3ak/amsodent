@@ -5,7 +5,7 @@ import ConfirmModal from "./ConfirmModal";
 import DetalleCampana from "./flujo-campana/DetalleCampana";
 import FormularioCampana from "./flujo-campana/FormularioCampana";
 import { Aviso, EstilosFlujo } from "./flujo-campana/Piezas";
-import { PASOS, fechaHora, num, usuarioCorto } from "./flujo-campana/comun";
+import { fechaHora, nombreRuta, num, pasoDe, pasosDe, usuarioCorto } from "./flujo-campana/comun";
 
 /* ── Flujo de campaña: Mailing → WhatsApp → Llamada (2026-12-03) ─────────────
    Pedido de Ariel: «Generar flujo de campaña tomando como punto de partida el
@@ -32,10 +32,10 @@ import { PASOS, fechaHora, num, usuarioCorto } from "./flujo-campana/comun";
 const POR_PAGINA = 12;
 const ICONOS = { mailing: Mail, whatsapp: MessageCircle, llamada: Phone };
 
-function MiniEmbudo({ embudo }) {
+function MiniEmbudo({ embudo, campana }) {
   return (
-    <span className="fc-mini" aria-label="Contactos en curso por paso">
-      {PASOS.map((p, i) => {
+    <span className="fc-mini" aria-label="Contactos en curso por paso" title={`Ruta: ${nombreRuta(pasosDe(campana))}`}>
+      {pasosDe(campana).map(pasoDe).map((p, i) => {
         const Icono = ICONOS[p.clave];
         const n = embudo?.pasos?.[p.clave]?.en_curso || 0;
         return [
@@ -206,7 +206,7 @@ export default function FlujoCampana({ setToast, pedido = null, onPedidoAtendido
                     {e.cerrados > 0 ? <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{num(e.cerrados)} cerrado{e.cerrados === 1 ? "" : "s"}</div> : null}
                   </td>
                   <td>
-                    <MiniEmbudo embudo={e} />
+                    <MiniEmbudo embudo={e} campana={c} />
                     {e.whatsapp_por_escribir > 0 && c.estado !== "cerrada" ? (
                       c.whatsapp_auto
                         ? <div style={{ fontSize: 11, color: "#15803d", fontWeight: 600, marginTop: 2 }} title="La plataforma les escribe sola desde el número de campañas">{num(e.whatsapp_por_escribir)} por enviar (automático)</div>

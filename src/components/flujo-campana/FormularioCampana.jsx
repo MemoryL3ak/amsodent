@@ -3,7 +3,7 @@ import { Loader2, Workflow } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import { Aviso, Ventana } from "./Piezas";
-import { DIAS_MAX, MENSAJE_MAX, MENSAJE_SUGERIDO, fechaHora, num, personalizar } from "./comun";
+import { DIAS_MAX, MENSAJE_MAX, MENSAJE_SUGERIDO, RUTAS, RUTA_OMISION, fechaHora, nombreRuta, num, pasoDe, pasosDe, personalizar, siguientePaso } from "./comun";
 
 /* ── Nueva campaña / editar campaña (2026-12-03) ─────────────────────────────
    Al crear se elige el mailing de origen (uno ya enviado desde Comunidad y
@@ -23,6 +23,14 @@ export default function FormularioCampana({ campana = null, envios = [], envioIn
   const [mensaje, setMensaje] = useState(() => (editando ? campana.mensaje_whatsapp || "" : MENSAJE_SUGERIDO));
   const [diasMailing, setDiasMailing] = useState(() => String(editando ? campana.dias_mailing : 3));
   const [diasWhatsapp, setDiasWhatsapp] = useState(() => String(editando ? campana.dias_whatsapp : 2));
+  // (2026-12-08) Ruta de la campaña: se elige al crearla y no cambia después.
+  const [ruta, setRuta] = useState(() => (editando ? pasosDe(campana) : RUTA_OMISION).join(","));
+  const pasos = ruta.split(",");
+  const usa = (p) => pasos.includes(p);
+  const despues = (p) => {
+    const s = siguientePaso(p, pasos);
+    return s ? <>pasa a <b>{pasoDe(s).nombre}</b></> : <>queda <b>cerrada sin respuesta</b> (es el último paso)</>;
+  };
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
 
@@ -49,13 +57,13 @@ export default function FormularioCampana({ campana = null, envios = [], envioIn
     try {
       const r = editando
         ? await api.put(`/comunidad/campanas/${campana.id}`, cuerpo)
-        : await api.post("/comunidad/campanas", { ...cuerpo, envio_id: Number(envioId) });
+        : await api.post("/comunidad/campanas", { ...cuerpo, envio_id: Number(envioId), pasos });
       if (r?.listo === false) throw new Error(r.mensaje || "Falta aplicar la migración del flujo de campaña.");
       if (editando) setToast?.({ type: "success", message: "Campaña actualizada." });
       else {
         const s = r?.resumen || {};
         const extras = [
-          s.fallidos ? `${num(s.fallidos)} con el correo no entregado (quedan cerrados)` : null,
+          s.fallidos ? `${num(s.fallidos)} con el correo no entregado${pasos[0] === "mailing" ? " (quedan cerrados)" : ""}` : null,
           s.de_baja ? `${num(s.de_baja)} dado(s) de baja fuera` : null,
           s.sin_telefono ? `${num(s.sin_telefono)} sin teléfono para WhatsApp` : null,
         ].filter(Boolean);
@@ -74,7 +82,7 @@ export default function FormularioCampana({ campana = null, envios = [], envioIn
 
   return (
     <Ventana
-      titulo={editando ? `Editar la campaña «${campana.nombre}»` : "Nueva campaña: Mailing → WhatsApp → Llamada"}
+      titulo={editando ? `Editar la campaña «${campana.nombre}»` : "Nueva campaña de seguimiento"}
       Icono={Workflow}
       ancho={640}
       onCerrar={onCerrar}
@@ -108,24 +116,52 @@ export default function FormularioCampana({ campana = null, envios = [], envioIn
         </div>
       )}
 
+      <div>
+        <span style={etiqueta}>Ruta de la campaña</span>
+        {editando ? (
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{nombreRuta(pasos)} <span style={{ ...suave, fontWeight: 400 }}>· la ruta no se cambia después de crearla</span></div>
+        ) : (
+          <>
+            <DropdownSelect
+              value={ruta}
+              onChange={setRuta}
+              options={RUTAS.map((r) => ({ value: r.join(","), label: nombreRuta(r), detalle: r[0] === "mailing" ? "Parte esperando la respuesta del correo" : `Parte directo en ${pasoDe(r[0]).nombre}; el mailing solo da la lista` }))}
+              minWidth={300}
+              style={{ width: "100%" }}
+              disabled={guardando}
+            />
+            <span style={{ ...suave, display: "block", marginTop: 4 }}>
+              Elige qué pasos usa y en qué orden. El Mailing, si está, va primero (es el correo que ya salió).
+            </span>
+          </>
+        )}
+      </div>
+
       <label>
         <span style={etiqueta}>Nombre de la campaña</span>
         <input className="input" value={nombre} onChange={(e) => setNombre(e.target.value.slice(0, 120))} placeholder="Ej.: Seguimiento workshop de diciembre" disabled={guardando} style={{ width: "100%" }} />
       </label>
 
+      {(usa("mailing") || usa("whatsapp")) && (
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        {usa("mailing") && (
         <label style={{ flex: "1 1 220px", minWidth: 0 }}>
           <span style={etiqueta}>Días esperando la respuesta del correo</span>
           <input className="input" type="number" min={0} max={DIAS_MAX} step={1} inputMode="numeric" value={diasMailing} onChange={(e) => setDiasMailing(e.target.value)} disabled={guardando} style={{ width: "100%" }} />
-          <span style={{ ...suave, display: "block", marginTop: 4 }}>Cuentan desde que salió el correo. Sin respuesta, la persona pasa a <b>WhatsApp</b>.</span>
+          <span style={{ ...suave, display: "block", marginTop: 4 }}>Cuentan desde que salió el correo. Sin respuesta, la persona {despues("mailing")}.</span>
         </label>
+        )}
+        {usa("whatsapp") && (
         <label style={{ flex: "1 1 220px", minWidth: 0 }}>
           <span style={etiqueta}>Días esperando la respuesta del WhatsApp</span>
           <input className="input" type="number" min={0} max={DIAS_MAX} step={1} inputMode="numeric" value={diasWhatsapp} onChange={(e) => setDiasWhatsapp(e.target.value)} disabled={guardando} style={{ width: "100%" }} />
-          <span style={{ ...suave, display: "block", marginTop: 4 }}>Cuentan desde que se le escribió. Sin interacción, pasa a <b>Llamada</b>.</span>
+          <span style={{ ...suave, display: "block", marginTop: 4 }}>Cuentan desde que se le escribió. Sin interacción, {despues("whatsapp")}.</span>
         </label>
+        )}
       </div>
+      )}
 
+      {usa("whatsapp") && (<>
       <label>
         <span style={etiqueta}>Mensaje de WhatsApp</span>
         <textarea className="input" rows={4} value={mensaje} onChange={(e) => setMensaje(e.target.value)} disabled={guardando} placeholder="Lo que se le escribe a cada persona por WhatsApp." style={{ width: "100%", resize: "vertical", minHeight: 92, fontSize: 13.5, lineHeight: 1.5 }} />
@@ -140,6 +176,7 @@ export default function FormularioCampana({ campana = null, envios = [], envioIn
           <div style={{ background: "#dcfce7", border: "1px solid #bbf7d0", borderRadius: "10px 10px 10px 2px", padding: "8px 11px", color: "#14532d", whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.5 }}>{ejemplo}</div>
         </div>
       )}
+      </>)}
     </Ventana>
   );
 }

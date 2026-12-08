@@ -2,6 +2,7 @@ import {
   ACCIONES,
   CATEGORIAS,
   ESTADOS,
+  categoriasPortal,
   LIMITE_PORTAL_24H,
   correoValido,
   destinoAvance,
@@ -45,9 +46,14 @@ describe('Postventa: catálogos', () => {
       'Cambio a petición del cliente',
       'Cambio de producto',
       'Gestión de apelación de multa',
+      'Cierre forzado',
       'Otros',
     ]);
     expect(esCategoria('cambio_producto')).toBe(true);
+    // (2026-12-08) «Cierre forzado» es interna: el portal no la ofrece.
+    expect(esCategoria('cierre_forzado')).toBe(true);
+    expect(categoriasPortal().some((c) => c.clave === 'cierre_forzado')).toBe(false);
+    expect(categoriasPortal().length).toBe(CATEGORIAS.length - 1);
     // «Otros» queda siempre al final.
     expect(CATEGORIAS[CATEGORIAS.length - 1].clave).toBe('otros');
   });

@@ -13,6 +13,7 @@ import useAuth from "../hooks/useAuth";
 import ProductoPickerModal from "../components/ProductoPickerModal";
 import { Plus, Trash2, FileDown, Save, ArrowLeft, Search } from "lucide-react";
 import { generarPDFOrdenCompra } from "../components/OrdenCompraDocument";
+import CampoFecha from "../components/ui/CampoFecha";
 
 const hoyISO = () => {
   const d = new Date();
@@ -227,7 +228,7 @@ export default function CrearOrdenCompra() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
               <div className="field">
                 <label className="field-label">Fecha de emisión</label>
-                <input type="date" className={inputCls} value={fechaEmision} onChange={(e) => setFechaEmision(e.target.value)} />
+                <CampoFecha type="date" className={inputCls} value={fechaEmision} onChange={(e) => setFechaEmision(e.target.value)} />
               </div>
             </div>
 

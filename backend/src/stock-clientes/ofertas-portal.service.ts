@@ -183,8 +183,11 @@ export class OfertasPortalService {
   // ── Vitrina del portal ──────────────────────────────────────────────────
 
   /* Lo que ve el cliente: las ofertas vigentes y los productos en oferta, cada
-     producto una sola vez (con su mejor descuento). Solo productos con stock
-     (2026-12-03); una campaña cuyos productos están todos agotados no sale. */
+     producto una sola vez (con su mejor descuento).
+     (2026-12-08) Ariel no veía la oferta de American Burrs: sus 393 productos
+     tienen stock 0 y desde el 2026-12-03 la vitrina ocultaba lo agotado. Ahora
+     sale todo, con `sin_stock` (el portal lo marca «A pedido») y lo que tiene
+     stock primero. */
   async vitrina() {
     const ofertas = await this.vigentes();
     if (!ofertas.length) return { ofertas: [], items: [], total: 0 };
@@ -193,8 +196,6 @@ export class OfertasPortalService {
     const filas: any[] = [];
     const porOferta = new Map<number, number>();
     for (const p of productos) {
-      // (2026-12-03) Solo productos con stock: lo agotado no se ofrece.
-      if (!tieneStock(p)) continue;
       const o = mejorOferta(p, ofertas);
       if (!o) continue;
       const normal = precioClientePortal(p);
@@ -217,14 +218,15 @@ export class OfertasPortalService {
         oferta_nombre: o.nombre,
         hasta: String(o.hasta).slice(0, 10),
         stock: Number(p.stock) || 0,
+        sin_stock: !tieneStock(p),
       });
     }
 
     const urls = await firmarImagenesProductos(this.client, filas.map((f) => f.imagen));
     for (const f of filas) f.imagen = f.imagen ? urls.get(String(f.imagen).trim()) || null : null;
 
-    // Primero lo que más descuento tiene; a igual descuento, por nombre.
-    filas.sort((a, b) => b.descuento_pct - a.descuento_pct || String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    // Primero lo que tiene stock; luego lo que más descuento tiene; a igual descuento, por nombre.
+    filas.sort((a, b) => Number(a.sin_stock) - Number(b.sin_stock) || b.descuento_pct - a.descuento_pct || String(a.nombre).localeCompare(String(b.nombre), 'es'));
 
     return {
       ofertas: ofertas

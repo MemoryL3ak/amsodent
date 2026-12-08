@@ -27,7 +27,39 @@ export const ESTADOS_ABIERTOS = ['En espera', 'Pendiente Aprobación', 'Pendient
 const ESTADOS_APLICABLES = ['Adjudicada', 'Perdida', 'Descartada'];
 const RE_BASE = /^\s*(\d{3,}-\d{1,6}-[A-Z]{2,3}\d{2})/i;
 
-export type CambioEstadoMp = { id: number; estado: string; fecha?: string | null; motivo?: string | null };
+export type CambioEstadoMp = {
+  id: number;
+  estado: string;
+  fecha?: string | null;
+  motivo?: string | null;
+  // (2026-12-08) Motivo de pérdida automático (lista de licitaciones.motivo_perdida).
+  motivo_perdida?: string | null;
+  motivo_perdida_otro?: string | null;
+};
+
+/* Valores aceptados por el CHECK de licitaciones.motivo_perdida
+   (20260515_giro_motivo_perdida_cancelada.sql). */
+export const MOTIVOS_PERDIDA = ['Precio', 'Especificación técnica', 'Documentación', 'Plazo de entrega', 'Otro'];
+
+const clp = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
+
+/* (2026-12-08) Motivo de pérdida a partir de lo que publica Mercado Público:
+   con los dos montos (Compra Ágil) y la oferta elegida más barata → «Precio»;
+   en cualquier otro caso → «Otro», con a quién se adjudicó y los montos que se
+   conozcan. Nunca inventa «Especificación técnica» ni «Plazo»: MP no lo dice. */
+export function motivoPerdidaMp(info: { adjudicatario?: string | null; monto_nuestro?: number | null; monto_ganador?: number | null; postulamos?: boolean | null }) {
+  const quien = String(info?.adjudicatario || '').trim() || 'otro proveedor';
+  const nuestro = Number(info?.monto_nuestro) || 0;
+  const ganador = Number(info?.monto_ganador) || 0;
+  if (nuestro > 0 && ganador > 0 && ganador < nuestro) {
+    return { motivo_perdida: 'Precio', motivo_perdida_otro: null as string | null, detalle_perdida: `Mercado Público eligió a ${quien} por ${clp(ganador)} frente a nuestra oferta de ${clp(nuestro)}.` };
+  }
+  const montos = nuestro > 0 && ganador > 0 ? ` (oferta elegida ${clp(ganador)}; la nuestra ${clp(nuestro)})` : '';
+  const texto = info?.postulamos === false
+    ? `Adjudicada a ${quien} según Mercado Público; no figura nuestra oferta.`
+    : `Adjudicada a ${quien} según Mercado Público${montos}.`;
+  return { motivo_perdida: 'Otro', motivo_perdida_otro: texto.slice(0, 300), detalle_perdida: texto };
+}
 
 /** Código base del proceso (sin sufijo de versión), en mayúsculas, o null. */
 export function baseDeCodigo(codigo: unknown): string | null {
@@ -67,6 +99,8 @@ export class MpAdjudicacionesService {
         // sin ella se usa hoy, que es cuando se descubrió el desenlace.
         fecha: /^\d{4}-\d{2}-\d{2}$/.test(String(c?.fecha || '')) ? String(c.fecha) : null,
         motivo: String(c?.motivo || '').trim() || null,
+        motivo_perdida: MOTIVOS_PERDIDA.includes(String(c?.motivo_perdida || '')) ? String(c.motivo_perdida) : null,
+        motivo_perdida_otro: String(c?.motivo_perdida_otro || '').trim().slice(0, 300) || null,
       }))
       .filter((c) => Number.isFinite(c.id) && ESTADOS_APLICABLES.includes(c.estado));
     if (!cambios.length) throw new BadRequestException('No hay cambios válidos que aplicar.');
@@ -82,6 +116,13 @@ export class MpAdjudicacionesService {
           ...(c.estado === 'Adjudicada' ? { fecha_adjudicada: c.fecha || hoyIso() } : {}),
           // El motivo del descarte se ve en la ficha de la cotización.
           ...(c.estado === 'Descartada' && c.motivo ? { motivo_descarte: c.motivo.slice(0, 300) } : {}),
+          // (2026-12-08) Perdida: el motivo de pérdida queda elegido solo. Sin uno
+          // explícito (p. ej. desde el diagnóstico manual), «Otro» con el detalle.
+          ...(c.estado === 'Perdida'
+            ? c.motivo_perdida
+              ? { motivo_perdida: c.motivo_perdida, motivo_perdida_otro: c.motivo_perdida === 'Otro' ? c.motivo_perdida_otro || c.motivo || 'Adjudicada a otro proveedor según Mercado Público.' : null }
+              : { motivo_perdida: 'Otro', motivo_perdida_otro: (c.motivo_perdida_otro || c.motivo || 'Adjudicada a otro proveedor según Mercado Público.').slice(0, 300) }
+            : {}),
         })
         .eq('id', c.id);
       if (error) {

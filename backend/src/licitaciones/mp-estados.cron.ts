@@ -333,7 +333,8 @@ export class MpEstadosCron implements OnModuleInit, OnModuleDestroy {
     if (!aplicables.length) return 0;
 
     const r = await this.licitaciones.aplicarEstadoMp(
-      { cambios: aplicables.map((f: any) => ({ id: f.id, estado: f.sugerencia })) },
+      // (2026-12-08) Con el motivo de pérdida que propone el diagnóstico.
+      { cambios: aplicables.map((f: any) => ({ id: f.id, estado: f.sugerencia, motivo: f.detalle_perdida || f.motivo || null, motivo_perdida: f.motivo_perdida || null, motivo_perdida_otro: f.motivo_perdida_otro || null })) },
       'automático (Mercado Público)',
     );
     if (r.errores.length) this.log.warn(`Errores al aplicar: ${r.errores.join(' · ')}`);
