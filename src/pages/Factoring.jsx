@@ -99,6 +99,8 @@ export default function Factoring() {
   const [filtroEmpresa, setFiltroEmpresa] = useState("");
   const [filtroEntidad, setFiltroEntidad] = useState("");
   const [filtroPlazo, setFiltroPlazo] = useState("todas");
+  const [filtroFactura, setFiltroFactura] = useState("");
+  const [filtroRut, setFiltroRut] = useState("");
 
   useEffect(() => {
     if (cargando || !puedeVer) {
@@ -111,7 +113,7 @@ export default function Factoring() {
       setLoading(true);
       try {
         const lics = await api.get(
-          "/licitaciones/with-fields?fields=id,id_licitacion,nombre_entidad,total_con_iva,comuna,tipo_compra,tipo_cliente,condicion_venta,estado"
+          "/licitaciones/with-fields?fields=id,id_licitacion,nombre_entidad,rut_entidad,total_con_iva,comuna,tipo_compra,tipo_cliente,condicion_venta,estado"
         );
         const rows = (lics || []).filter((l) => l.estado === "Adjudicada");
         const mapa = {};
@@ -241,9 +243,14 @@ export default function Factoring() {
      no tiene plazo. Se ordena por la fecha GUARDADA, no por la que se está
      escribiendo, para que la fila no salte mientras se edita. */
   const facturasFiltradas = useMemo(() => {
+    // RUT: solo dígitos y K, para que «12.345.678-9», «12345678-9» y «123456» encuentren lo mismo (igual que Seguimiento de Pagos).
+    const rutBuscado = filtroRut.replace(/[^0-9kK]/g, "").toLowerCase();
+    const facturaBuscada = filtroFactura.trim().toLowerCase();
     return facturas
       .filter((f) => {
         const lic = licMap[f.licitacion_id] || {};
+        if (facturaBuscada && !String(f.numero || "").toLowerCase().includes(facturaBuscada)) return false;
+        if (rutBuscado && !String(lic.rut_entidad || "").replace(/[^0-9kK]/g, "").toLowerCase().includes(rutBuscado)) return false;
         if (filtroEntidad && !(lic.nombre_entidad || "").toLowerCase().includes(filtroEntidad.toLowerCase())) return false;
         if (filtroEmpresa && (f.factoring_empresa || "") !== filtroEmpresa) return false;
         if (filtroPlazo !== "todas" && estadoPlazo(diasHasta(f.factoring_vencimiento)) !== filtroPlazo) return false;
@@ -255,7 +262,7 @@ export default function Factoring() {
         if (da == null || db == null) return (da == null) - (db == null);
         return da - db;
       });
-  }, [facturas, licMap, filtroEntidad, filtroEmpresa, filtroPlazo]);
+  }, [facturas, licMap, filtroEntidad, filtroEmpresa, filtroPlazo, filtroFactura, filtroRut]);
 
   const stats = useMemo(() => {
     let count = 0, monto = 0, comision = 0;
@@ -295,10 +302,12 @@ export default function Factoring() {
 
 
   /* (2026-09-24) Volver a ver todo sin ir borrando filtro por filtro. */
-  const hayFiltros = filtroEmpresa !== "" || filtroEntidad !== "" || filtroPlazo !== "todas";
+  const hayFiltros = filtroEmpresa !== "" || filtroEntidad !== "" || filtroPlazo !== "todas" || filtroFactura !== "" || filtroRut !== "";
   function limpiarFiltros() {
     setFiltroEmpresa("");
     setFiltroEntidad("");
+    setFiltroFactura("");
+    setFiltroRut("");
     setFiltroPlazo("todas");
   }
 
@@ -342,6 +351,27 @@ export default function Factoring() {
 
       {/* Filtros */}
       <div className="filter-bar">
+        <div className="filter-field">
+          <label className="filter-label">Factura</label>
+          <input
+            type="text"
+            className="input"
+            inputMode="numeric"
+            placeholder="N° de factura..."
+            value={filtroFactura}
+            onChange={(e) => setFiltroFactura(e.target.value)}
+          />
+        </div>
+        <div className="filter-field">
+          <label className="filter-label">RUT Cliente</label>
+          <input
+            type="text"
+            className="input"
+            placeholder="Ej: 12.345.678-9"
+            value={filtroRut}
+            onChange={(e) => setFiltroRut(e.target.value)}
+          />
+        </div>
         <div className="filter-field">
           <label className="filter-label">Entidad</label>
           <input
@@ -475,6 +505,9 @@ export default function Factoring() {
                         <div style={{ fontWeight: 500, fontSize: "13px", color: "#1f2937", marginTop: 2, whiteSpace: "normal", maxWidth: 260 }}>
                           {lic.nombre_entidad || "—"}
                         </div>
+                        {lic.rut_entidad && (
+                          <div style={{ color: "var(--text-muted)", fontSize: "11px", marginTop: 1 }}>RUT {lic.rut_entidad}</div>
+                        )}
                         <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
                           <span style={{
                             display: "inline-block", padding: "1px 8px", borderRadius: "999px",
