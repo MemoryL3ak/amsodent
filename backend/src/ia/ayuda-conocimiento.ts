@@ -1088,6 +1088,8 @@ Facturas cedidas a factoring: empresa, margen (% y $), plazo. El margen y el
 plazo llegan desde Seguimiento de Pagos (se piden al registrar el pago por
 factoring); aquí se completa lo que falte. Con empresa, margen y plazo
 cargados, la fila queda bloqueada salvo para administración.
+MONTO ENTREGADO: lo que paga la empresa de factoring = Monto (con IVA) −
+Margen $. Sin margen cargado se muestra «—».
 FILTROS: N° de factura, RUT del cliente (con o sin puntos y guion), entidad,
 empresa de factoring y plazo. El RUT se ve bajo el nombre del cliente.
 SEMÁFORO DEL PLAZO (según la fecha de vencimiento del factoring): verde si

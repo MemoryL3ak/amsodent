@@ -457,7 +457,8 @@ export default function Factoring() {
         <div className="table-scroll" style={{ maxHeight: "calc(100vh - 400px)" }}>
           {/* (2026-10-07) minWidth 1080 → 920 y celdas compactas: en un notebook de
               13" la tabla obligaba a desplazarse de lado. */}
-          <table className="data-table tabla-compacta" style={{ minWidth: "920px" }}>
+          {/* (2026-12-09) Con «Monto entregado» los títulos parten línea (cabecera-flexible) para no desplazarse de lado en 13". */}
+          <table className="data-table tabla-compacta cabecera-flexible" style={{ minWidth: "920px" }}>
             <thead>
               <tr>
                 <th style={{ textAlign: "left" }}>Cotización / Cliente</th>
@@ -465,7 +466,8 @@ export default function Factoring() {
                 <th style={{ textAlign: "right" }}>Monto</th>
                 <th style={{ textAlign: "left" }}>Empresa factoring</th>
                 <th style={{ textAlign: "right" }} title="Porcentaje que cobra la empresa de factoring sobre el monto de la factura">Margen %</th>
-                <th style={{ textAlign: "right" }}>Margen $</th>
+                <th style={{ textAlign: "right", whiteSpace: "nowrap" }}>Margen $</th>
+                <th style={{ textAlign: "right" }} title="Lo que entrega la empresa de factoring: Monto − Margen $">Monto entregado</th>
                 <th style={{ textAlign: "left" }}>Plazo (vencimiento)</th>
                 <th style={{ textAlign: "right" }}>Acción</th>
               </tr>
@@ -473,7 +475,7 @@ export default function Factoring() {
             <tbody>
               {facturasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: "center", padding: "60px 0", color: "var(--text-muted)" }}>
+                  <td colSpan="9" style={{ textAlign: "center", padding: "60px 0", color: "var(--text-muted)" }}>
                     No hay facturas pagadas por factoring. Llegan aquí al registrar un pago con forma «Factoring» en Seguimiento de Pagos, con su margen y su plazo.
                   </td>
                 </tr>
@@ -484,9 +486,8 @@ export default function Factoring() {
                   const d = draftMap[f.id] || {};
                   const monto = montoFactura(f);
                   const pctNum = Number(d.comision);
-                  const comisionMonto = Number.isFinite(pctNum) && d.comision !== ""
-                    ? Math.round((monto * pctNum) / 100)
-                    : 0;
+                  const conMargen = Number.isFinite(pctNum) && d.comision !== "" && d.comision != null;
+                  const comisionMonto = conMargen ? Math.round((monto * pctNum) / 100) : 0;
                   const dias = diasHasta(d.vencimiento);
                   const sem = semaforoPlazo(dias);
                   const bloqueada = filaBloqueada(f);
@@ -546,7 +547,7 @@ export default function Factoring() {
                             placeholder="Empresa…"
                             value={d.empresa || ""}
                             onChange={(e) => setDraft(f.id, "empresa", e.target.value)}
-                            style={{ width: "100%", minWidth: 140 }}
+                            style={{ width: "100%", minWidth: 108 }}
                           />
                         )}
                       </td>
@@ -561,12 +562,16 @@ export default function Factoring() {
                             placeholder="0"
                             value={d.comision ?? ""}
                             onChange={(e) => setDraft(f.id, "comision", e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))}
-                            style={{ width: 80, textAlign: "right" }}
+                            style={{ width: 56, textAlign: "right" }}
                           />
                         )}
                       </td>
                       <td style={{ verticalAlign: "middle", textAlign: "right", color: "#b45309", fontWeight: 600, whiteSpace: "nowrap" }}>
                         {comisionMonto > 0 ? fmtCLP(comisionMonto) : "—"}
+                      </td>
+                      {/* (2026-12-09) Monto entregado = Monto − Margen $. Sin margen cargado no se sabe: «—». */}
+                      <td style={{ verticalAlign: "middle", textAlign: "right", color: "#15803d", fontWeight: 600, whiteSpace: "nowrap" }}>
+                        {conMargen ? fmtCLP(monto - comisionMonto) : "—"}
                       </td>
                       <td style={{ verticalAlign: "middle" }}>
                         <div style={{ minWidth: 150 }}>
@@ -579,7 +584,8 @@ export default function Factoring() {
                               placeholder="Vencimiento"
                             />
                           )}
-                          <div style={{ marginTop: 4 }}>
+                          {/* Parte línea si no cabe: la fecha repetida no debe ensanchar la columna. */}
+                          <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px", whiteSpace: "normal" }}>
                             <span style={{
                               display: "inline-flex", alignItems: "center", gap: 5,
                               padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: 600,
@@ -589,7 +595,7 @@ export default function Factoring() {
                               {sem.label}
                             </span>
                             {!bloqueada && d.vencimiento && (
-                              <span style={{ marginLeft: 6, fontSize: 11, color: "var(--text-muted)" }}>
+                              <span style={{ fontSize: 11, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
                                 {fmtDateCL(d.vencimiento)}
                               </span>
                             )}
