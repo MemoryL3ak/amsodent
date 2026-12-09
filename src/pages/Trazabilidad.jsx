@@ -2150,7 +2150,12 @@ export default function Trazabilidad() {
 
   /* ── Open doc ──────────────────────────────────────────────── */
   async function abrirDocumento(doc) {
-    if (!doc?.bucket || !doc?.storage_path) return;
+    if (!doc?.bucket || !doc?.storage_path) {
+      // (2026-12-09) Emitido en Bsale pero sin PDF guardado: se abre el de Bsale en vez de no hacer nada.
+      if (doc?.bsale_url) window.open(doc.bsale_url, "_blank", "noopener,noreferrer");
+      else setToast({ type: "error", message: "Este documento no tiene archivo adjunto." });
+      return;
+    }
     try {
       const data = await api.get(`/licitaciones/storage/signed-url?bucket=${encodeURIComponent(doc.bucket)}&path=${encodeURIComponent(doc.storage_path)}`);
 

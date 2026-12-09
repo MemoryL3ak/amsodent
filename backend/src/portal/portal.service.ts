@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
+import { repararPdfBsaleVacio } from '../bsale/pdf-bsale';
 import * as crypto from 'crypto';
 
 const PORTAL_BUCKET_DEFAULT = 'portal-cliente';
@@ -239,6 +240,9 @@ export class PortalService {
     if (!doc.bucket || !doc.storage_path) {
       throw new BadRequestException('Documento sin archivo asociado.');
     }
+    // (2026-12-09) PDF de Bsale guardado vacío: se baja de nuevo; si Bsale aún no lo tiene, se abre su enlace.
+    const reparacion = await repararPdfBsaleVacio(client, doc.bucket, doc.storage_path);
+    if (reparacion.estado === 'bsale') return { signedUrl: reparacion.url };
     const { data: signed, error: e2 } = await client
       .storage.from(doc.bucket)
       .createSignedUrl(doc.storage_path, expiresIn);

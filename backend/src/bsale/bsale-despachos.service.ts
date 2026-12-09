@@ -7,6 +7,7 @@ import { BsaleClientesService } from './bsale-clientes.service';
 import { LotesService, notaConLotes } from '../inventario/lotes.service';
 import { ACTIVITY_MAX, mismoGiro, opcionesDeGiro, textoDeGiros } from './bsale-giros';
 import { documentoDelIntento, planIncierta } from './emision-incierta';
+import { bajarPdfBsale } from './pdf-bsale';
 import {
   BsaleFacturacionService,
   epochAFecha,
@@ -1059,17 +1060,12 @@ export class BsaleDespachosService {
     }
     let pdf: { path: string; size: number } | null = null;
     if (!p.sinPdf && emitida.url_pdf) {
-      for (let intento = 0; intento < 4 && !pdf; intento++) {
-        try {
-          const r = await fetch(String(emitida.url_pdf));
-          if (r.ok && /pdf/i.test(r.headers.get('content-type') || '')) {
-            const buf = Buffer.from(await r.arrayBuffer());
-            const path = `${p.licitacionId || 'libre'}/${Date.now()}-bsale-${p.tipo}-${emitida.numero || emitida.bsale_id}.pdf`;
-            const { error } = await db.storage.from(p.bucket || 'guia-despacho').upload(path, buf, { contentType: 'application/pdf', upsert: false });
-            if (!error) pdf = { path, size: buf.length };
-          }
-        } catch { /* se reintenta */ }
-        if (!pdf) await new Promise((r) => setTimeout(r, 2000));
+      // (2026-12-09) Puede llegar 200 con el cuerpo vacío: bajarPdfBsale exige un PDF real.
+      const buf = await bajarPdfBsale(emitida.url_pdf);
+      if (buf) {
+        const path = `${p.licitacionId || 'libre'}/${Date.now()}-bsale-${p.tipo}-${emitida.numero || emitida.bsale_id}.pdf`;
+        const { error } = await db.storage.from(p.bucket || 'guia-despacho').upload(path, buf, { contentType: 'application/pdf', upsert: false });
+        if (!error) pdf = { path, size: buf.length };
       }
       if (!pdf) avisos.push('No se pudo guardar el PDF en el sistema; se puede ver desde Bsale.');
     }

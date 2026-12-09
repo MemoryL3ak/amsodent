@@ -9,6 +9,7 @@ import { mpLimitador } from '../mercadopublico/mp-limitador';
 import { plantillaOcCargada } from '../correos/correos.templates';
 import { TIPO_OC_CARGADA, avisoOcCargada, clp as clpAviso, fechaCorta } from './oc-cargada-aviso';
 import { decidirAvisoGuia } from './aviso-guia-reemplazo';
+import { repararPdfBsaleVacio } from '../bsale/pdf-bsale';
 import { TIPO_RECEPCION_CONFORME, motivoRecepcionNoValida, nombreRecepcionConforme } from './recepcion-conforme';
 import {
   CotizacionInterna,
@@ -4254,6 +4255,9 @@ export class LicitacionesService {
 
   async getSignedUrl(bucketIn: string, pathIn: string, expiresIn = 3600) {
     const { bucket, path } = this.validarBucketPath(bucketIn, pathIn);
+    // (2026-12-09) PDF de Bsale guardado vacío: se baja de nuevo; si Bsale aún no lo tiene, se abre su enlace.
+    const reparacion = await repararPdfBsaleVacio(this.supabase.getClient(), bucket, path, this.logger);
+    if (reparacion.estado === 'bsale') return { signedUrl: reparacion.url };
     const { data, error } = await this.supabase.getClient()
       .storage.from(bucket)
       .createSignedUrl(path, expiresIn);

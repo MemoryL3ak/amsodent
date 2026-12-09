@@ -13,6 +13,7 @@ import { CorreosService } from '../correos/correos.service';
 import { LicitacionesService } from '../licitaciones/licitaciones.service';
 import { permisosEfectivos } from '../auth/permisos';
 import { ACTIVITY_MAX, girosEnActividad, leerGiros, mismoGiro, textoDeGiros, variantesRutFicha } from './bsale-giros';
+import { bajarPdfBsale } from './pdf-bsale';
 
 /* ── Emisión de facturas en Bsale desde el sistema (2026-10-02) ──────────────
    La factura se arma A PARTIR DE LA GUÍA DE DESPACHO que ya existe en Bsale,
@@ -2289,22 +2290,12 @@ export class BsaleFacturacionService {
 
     // PDF: Bsale puede tardar unos segundos en tenerlo listo.
     let archivo: { path: string; size: number } | null = null;
-    if (emision.url_pdf) {
-      for (let intento = 0; intento < 4 && !archivo; intento++) {
-        try {
-          const r = await fetch(String(emision.url_pdf));
-          const tipo = r.headers.get('content-type') || '';
-          if (r.ok && /pdf/i.test(tipo)) {
-            const buf = Buffer.from(await r.arrayBuffer());
-            const path = `${licId}/${Date.now()}-bsale-factura-${numero || emision.bsale_id}.pdf`;
-            const { error } = await db.storage.from('factura').upload(path, buf, { contentType: 'application/pdf', upsert: false });
-            if (!error) archivo = { path, size: buf.length };
-          }
-        } catch {
-          /* se reintenta */
-        }
-        if (!archivo) await new Promise((r) => setTimeout(r, 2000));
-      }
+    // (2026-12-09) Puede llegar 200 con el cuerpo vacío: bajarPdfBsale exige un PDF real.
+    const buf = await bajarPdfBsale(emision.url_pdf);
+    if (buf) {
+      const path = `${licId}/${Date.now()}-bsale-factura-${numero || emision.bsale_id}.pdf`;
+      const { error } = await db.storage.from('factura').upload(path, buf, { contentType: 'application/pdf', upsert: false });
+      if (!error) archivo = { path, size: buf.length };
     }
     if (!archivo) avisos.push('No se pudo guardar el PDF en el sistema; se puede ver desde Bsale.');
 
