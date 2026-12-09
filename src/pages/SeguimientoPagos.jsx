@@ -107,6 +107,21 @@ function diasEntreFechas(desdeIso, hastaIso) {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
+/* (2026-12-09) Margen en pesos ↔ margen en %. Se guarda solo el %, con 6
+   decimales: así el módulo Factoring, que recalcula los pesos desde el %,
+   vuelve a mostrar el mismo monto que se digitó (error bajo $1 aun en
+   facturas de decenas de millones). 4 decimales perdían hasta $5. */
+function pctDesdeMonto(monto, base) {
+  const m = Number(monto);
+  if (!(base > 0) || !Number.isFinite(m)) return "";
+  return String(Math.round((m / base) * 100 * 1e6) / 1e6);
+}
+function montoDesdePct(pct, base) {
+  const p = Number(String(pct ?? "").replace(",", "."));
+  if (!(base > 0) || String(pct ?? "").trim() === "" || !Number.isFinite(p)) return "";
+  return String(Math.round((base * p) / 100));
+}
+
 // Revisa lo digitado y devuelve { error } o { datos } listos para guardar.
 function datosFactoring({ fechaPago, empresa, margen, vence }) {
   const texto = String(margen ?? "").trim().replace(",", ".");
@@ -325,6 +340,7 @@ export default function SeguimientoPagos() {
   // o eligiendo la fecha; cada uno calcula al otro desde la fecha de pago.
   const [factEmpresa, setFactEmpresa] = useState("");
   const [factMargen, setFactMargen] = useState("");
+  const [factMargenMonto, setFactMargenMonto] = useState(""); // pesos, solo dígitos
   const [factPlazo, setFactPlazo] = useState("");
   const [factVence, setFactVence] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -1208,7 +1224,9 @@ export default function SeguimientoPagos() {
     const vence = f.factoring_vencimiento ? String(f.factoring_vencimiento).slice(0, 10) : "";
     const plazo = vence ? diasEntreFechas(f.fecha_pago || new Date().toISOString().slice(0, 10), vence) : null;
     setFactEmpresa(f.factoring_empresa || "");
-    setFactMargen(f.factoring_comision_pct != null ? String(f.factoring_comision_pct) : "");
+    const pctGuardado = f.factoring_comision_pct != null ? String(f.factoring_comision_pct) : "";
+    setFactMargen(pctGuardado);
+    setFactMargenMonto(montoDesdePct(pctGuardado, montoBaseFactura(f)));
     setFactVence(vence);
     setFactPlazo(plazo != null && plazo >= 0 ? String(plazo) : "");
   }
@@ -1222,6 +1240,17 @@ export default function SeguimientoPagos() {
     const dias = String(v).replace(/[^\d]/g, "").slice(0, 3);
     setFactPlazo(dias);
     setFactVence(dias !== "" && fechaPago ? sumarDias(fechaPago, dias) : "");
+  }
+  // Margen en % y en pesos van amarrados (sobre el monto con IVA de la factura).
+  function cambiarMargenPct(v) {
+    const pct = v.replace(/[^\d.,]/g, "").replace(",", ".");
+    setFactMargen(pct);
+    setFactMargenMonto(montoDesdePct(pct, montoBaseFactura(facturaPago)));
+  }
+  function cambiarMargenMonto(v) {
+    const pesos = String(v).replace(/[^\d]/g, "");
+    setFactMargenMonto(pesos);
+    setFactMargen(pesos === "" ? "" : pctDesdeMonto(pesos, montoBaseFactura(facturaPago)));
   }
   function cambiarVenceFactoring(v) {
     setFactVence(v);
@@ -1239,6 +1268,7 @@ export default function SeguimientoPagos() {
     setCuotasPago("1");
     setFactEmpresa("");
     setFactMargen("");
+    setFactMargenMonto("");
     setFactPlazo("");
     setFactVence("");
   }
@@ -2795,19 +2825,34 @@ export default function SeguimientoPagos() {
                       {empresasFactoring.map((e) => <option key={e} value={e} />)}
                     </datalist>
                   </label>
+                  {/* (2026-12-09) Margen en % o en pesos: al escribir uno se calcula el otro. */}
                   <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 100px", minWidth: 0 }} title="Porcentaje que cobra la empresa de factoring sobre el monto de la factura">
+                    <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 120px", minWidth: 0 }} title="Porcentaje que cobra la empresa de factoring sobre el monto de la factura">
                       Margen (%)
                       <input
                         className="input"
                         inputMode="decimal"
                         placeholder="0"
                         value={factMargen}
-                        onChange={(e) => setFactMargen(e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))}
+                        onChange={(e) => cambiarMargenPct(e.target.value)}
                         disabled={guardando}
                         style={{ marginTop: 4, width: "100%" }}
                       />
                     </label>
+                    <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 120px", minWidth: 0 }} title="Monto que cobra la empresa de factoring; el % se calcula solo sobre el monto con IVA de la factura">
+                      Margen ($)
+                      <input
+                        className="input"
+                        inputMode="numeric"
+                        placeholder="$0"
+                        value={factMargenMonto ? `$${Number(factMargenMonto).toLocaleString("es-CL")}` : ""}
+                        onChange={(e) => cambiarMargenMonto(e.target.value)}
+                        disabled={guardando || !(montoBaseFactura(facturaPago) > 0)}
+                        style={{ marginTop: 4, width: "100%" }}
+                      />
+                    </label>
+                  </div>
+                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                     <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 100px", minWidth: 0 }} title="Días desde la fecha de pago hasta el vencimiento del factoring">
                       Plazo (días)
                       <input
@@ -2828,15 +2873,9 @@ export default function SeguimientoPagos() {
                     </div>
                   </div>
                   <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                    El margen y el plazo son obligatorios. Escribe el plazo en días o elige la fecha: uno calcula al
-                    otro desde la fecha de pago.
-                    {(() => {
-                      const pct = Number(factMargen);
-                      const base = montoBaseFactura(facturaPago);
-                      return factMargen !== "" && Number.isFinite(pct) && base > 0
-                        ? ` El margen equivale a ${fmtCLP(Math.round((base * pct) / 100))} sobre la factura.`
-                        : "";
-                    })()}
+                    El margen y el plazo son obligatorios. Escribe el margen en % o en pesos, y el plazo en días o con
+                    la fecha: cada par se calcula solo
+                    {montoBaseFactura(facturaPago) > 0 ? ` (el margen, sobre los ${fmtCLP(montoBaseFactura(facturaPago))} con IVA de la factura)` : ""}.
                     {" "}Estos datos quedan en el módulo Factoring.
                   </div>
                 </div>

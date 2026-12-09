@@ -1048,9 +1048,10 @@ corregir (lápiz) o eliminar (basurero). Cuando los pagos cubren la factura,
 2/6" y la fila muestra una barra de avance.
 PAGO DE ENTIDAD PÚBLICA: Registrar pago (abre una ventana; monto bruto →
 guarda neto), forma de pago, días de atraso. Si la forma de pago es FACTORING, la ventana pide además el
-margen (%) y el plazo (en días o con la fecha de vencimiento; uno calcula al
-otro desde la fecha de pago), ambos obligatorios, y la empresa de factoring
-(opcional). Esos datos quedan en el módulo Factoring.
+margen (en % o en pesos: al escribir uno se calcula el otro, sobre el monto con
+IVA de la factura) y el plazo (en días o con la fecha de vencimiento; uno
+calcula al otro desde la fecha de pago), ambos obligatorios, y la empresa de
+factoring (opcional). Esos datos quedan en el módulo Factoring.
 CADA FACTURA LLEVA SU PROPIA CUENTA: saldo por pagar = bruto de esa factura −
 sus notas de crédito − sus multas − los pagos de esa factura. Lo que una orden
 de compra todavía tiene SIN FACTURAR es otra cifra, aparte: se muestra como
