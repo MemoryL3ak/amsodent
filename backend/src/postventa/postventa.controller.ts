@@ -42,6 +42,12 @@ export class PostventaController {
     return this.postventa.asociarDocumento(id, await this.postventa.usuario(req), body || {});
   }
 
+  /* (2026-12-10) Contador del menú lateral (novedades + acciones pendientes). */
+  @Get('marcas')
+  async marcas(@Req() req: any) {
+    return this.postventa.marcas(await this.postventa.usuario(req));
+  }
+
   @Get()
   async listar(@Req() req: any) {
     return this.postventa.listar(await this.postventa.usuario(req));

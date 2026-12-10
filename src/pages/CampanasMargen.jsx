@@ -22,8 +22,11 @@ import {
   rigeEnPlataforma,
   rigeEnPortal,
   precioPortalDe,
+  MODOS_STOCK,
+  modoStockDe,
+  campanaAplicaConStock,
 } from "../lib/campanasMargen";
-import { AlertTriangle, ListChecks, Megaphone, Pause, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, ListChecks, Megaphone, Pause, Pencil, Play, Plus, Search, Trash2, X } from "lucide-react";
 
 /* ── Campañas de margen por marca y categoría (2026-10-01) ─────────────────
    Las campañas de siempre fijan un precio producto por producto. Acá se define
@@ -70,23 +73,40 @@ const fechaCorta = (d) => {
 
 /* Qué le hace una regla al catálogo: a cuántos productos alcanza y con qué
    margen quedan tras el descuento (2026-10-07: el % es un descuento sobre el
-   precio de lista). */
+   precio de lista).
+   (2026-12-10) Pedido de Ariel: «al crear una nueva campaña de margen, se debe
+   desplegar los SKUs correspondientes a la selección». La lista sale aunque
+   todavía no se indique el descuento (sin precio de campaña), y cada fila
+   trae su stock: con «hasta agotar stock» el producto sin stock no recibe el
+   descuento (`aplica` = false) hasta que llegue. */
 function simular(productos, regla) {
   const filas = [];
+  const d = Number(regla.margen_pct);
+  const conDescuento = Number.isFinite(d) && d >= 0 && d < 95;
   for (const p of productos) {
     if (!campanaAlcanza(p, regla)) continue;
     // (2026-11-05) Una campaña solo del portal descuenta sobre el precio del
     // cliente del portal (lista 2 y, si no tiene, lista 1), no sobre una lista elegida.
     const lista = regla.canal === "portal" ? precioPortalDe(p) : precioListaDe(p, regla.lista_precios);
-    const campana = precioConDescuento(lista, regla.margen_pct);
-    if (!(campana > 0)) continue;
-    const margenQueda = Number(p.costo) > 0 ? margenDePrecio(p.costo, campana) : null;
-    filas.push({ p, lista, campana, dif: lista > 0 ? ((campana - lista) / lista) * 100 : null, margenQueda });
+    if (!(lista > 0)) continue; // sin precio de lista no entra (el descuento sale de él)
+    const campana = conDescuento ? precioConDescuento(lista, d) : null;
+    if (conDescuento && !(campana > 0)) continue;
+    const margenQueda = campana && Number(p.costo) > 0 ? margenDePrecio(p.costo, campana) : null;
+    const stock = p && "stock" in p ? Number(p.stock) || 0 : null;
+    filas.push({ p, lista, campana, dif: campana ? ((campana - lista) / lista) * 100 : null, margenQueda, stock, aplica: campanaAplicaConStock(p, regla) });
   }
   const bajoCosto = filas.filter((f) => f.margenQueda !== null && f.margenQueda < 0).length;
   const bajo20 = filas.filter((f) => f.margenQueda !== null && f.margenQueda >= 0 && f.margenQueda < 20).length;
-  return { filas, total: filas.length, bajoCosto, bajo20, sinCosto: filas.filter((f) => f.margenQueda === null).length };
+  return { filas, total: filas.length, aplican: filas.filter((f) => f.aplica).length, bajoCosto, bajo20, sinCosto: filas.filter((f) => f.margenQueda === null).length };
 }
+
+// (2026-12-10) Cómo se ve el modo de stock en el listado de campañas.
+const STOCK_CHIP = {
+  hasta_agotar_stock: "Hasta agotar stock",
+  limite_fijo: "Aunque no haya stock, con tope",
+  vender_sin_stock: "Aunque no haya stock",
+};
+const POR_PAGINA = 50;
 
 // Dos vigencias se cruzan si ninguna termina antes de que empiece la otra.
 const seCruzan = (a, b) => !(String(a.hasta) < String(b.desde) || String(b.hasta) < String(a.desde));
@@ -152,7 +172,8 @@ export default function CampanasMargen() {
   // Por campaña: a cuántos productos alcanza hoy.
   const alcance = useMemo(() => {
     const m = {};
-    for (const c of lista) m[c.id] = simular(productos, c).total;
+    // (2026-12-10) Con «hasta agotar stock» solo cuentan los que tienen stock.
+    for (const c of lista) m[c.id] = simular(productos, c).aplican;
     return m;
   }, [lista, productos]);
 
@@ -160,7 +181,7 @@ export default function CampanasMargen() {
   const programadas = lista.filter((c) => estadoCampanaMargen(c, hoy) === "programada");
   const productosEnCampana = useMemo(() => {
     if (!vigentes.length) return 0;
-    return productos.reduce((acc, p) => acc + (vigentes.some((c) => campanaAlcanza(p, c)) ? 1 : 0), 0);
+    return productos.reduce((acc, p) => acc + (vigentes.some((c) => campanaAlcanza(p, c) && campanaAplicaConStock(p, c)) ? 1 : 0), 0);
   }, [productos, vigentes]);
 
   function nueva(prellenado = {}) {
@@ -168,6 +189,9 @@ export default function CampanasMargen() {
       id: null, nombre: "", descripcion: "", lista_precios: "1", margen_pct: "",
       marcas: [], categorias: [], skus: [], skus_excluidos: [], desde: hoy, hasta: "", activa: true,
       canal: "plataforma", limite_unidades: "",
+      // (2026-12-10) Una campaña nueva parte «hasta agotar stock»: ofertar sin
+      // stock se activa con la casilla «Ofertar aunque no haya stock».
+      modo_stock: "hasta_agotar_stock",
       ...prellenado,
     });
   }
@@ -187,6 +211,7 @@ export default function CampanasMargen() {
       activa: c.activa !== false,
       canal: canalCampana(c),
       limite_unidades: c.limite_unidades ? String(c.limite_unidades) : "",
+      modo_stock: modoStockDe(c),
       // Para mostrar en el formulario cuánto lleva vendido.
       unidades_vendidas: Number(c.unidades_vendidas) || 0,
       skus_agotados: Array.isArray(c.skus_agotados) ? c.skus_agotados : [],
@@ -349,10 +374,14 @@ export default function CampanasMargen() {
                   </td>
                   <td style={{ whiteSpace: "nowrap", fontWeight: 700 }}>{Number(c.margen_pct).toLocaleString("es-CL")} %</td>
                   <td style={{ whiteSpace: "nowrap" }}>{fechaCorta(c.desde)} → {fechaCorta(c.hasta)}</td>
-                  <td>
+                  <td style={{ maxWidth: 170, whiteSpace: "normal" }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: est.color, background: est.bg, border: `1px solid ${est.borde}`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap" }}>
                       {est.texto}
                     </span>
+                    {/* (2026-12-10) Qué hace con los productos sin stock. */}
+                    <div className="campana-modo-stock" style={{ marginTop: 4, fontSize: 11, color: modoStockDe(c) === "hasta_agotar_stock" ? "#0f766e" : "var(--text-muted)", lineHeight: 1.3 }} title={MODOS_STOCK.find((m) => m.value === modoStockDe(c))?.detalle}>
+                      {STOCK_CHIP[modoStockDe(c)]}
+                    </div>
                     {/* (2026-11-05) Unidades vendidas. (2026-12-08) El cupo es POR PRODUCTO. */}
                     {(cupo !== null || vendidas > 0) && (
                       <div className="cupo-campana" style={{ marginTop: 5, minWidth: 96 }} title={cupo !== null ? `Cupo de ${cupo.toLocaleString("es-CL")} unidades por producto. ${vendidas.toLocaleString("es-CL")} unidades vendidas en total (cotizaciones adjudicadas con esta campaña).${(c.skus_agotados || []).length ? ` Con el cupo completo: ${c.skus_agotados.join(", ")}.` : ""}` : "Unidades vendidas con esta campaña (cotizaciones adjudicadas). Sin cupo: no se agota."}>
@@ -392,8 +421,9 @@ export default function CampanasMargen() {
 
       <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 10, lineHeight: 1.5 }}>
         El precio de campaña se calcula al cotizar: precio de lista menos el descuento de la campaña. Si dos campañas alcanzan al mismo producto en la misma
-        lista, en la plataforma manda la más nueva; en el portal del cliente, la de mayor descuento (sobre el precio del cliente del portal). Una campaña con
-        cupo termina antes de su fecha cuando las cotizaciones adjudicadas con ella completan sus unidades.
+        lista, en la plataforma manda la más nueva; en el portal del cliente, la de mayor descuento (sobre el precio del cliente del portal). Con «Número fijo
+        límite», cada producto deja de tener el descuento cuando las cotizaciones adjudicadas con la campaña completan su tope de unidades. Con «Hasta agotar
+        stock», un producto sin stock vuelve a su precio de lista hasta que llegue stock.
       </p>
       </>
       )}
@@ -443,16 +473,27 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
 
   const margen = f.margen_pct === "" ? NaN : Number(String(f.margen_pct).replace(",", "."));
   const margenValido = Number.isFinite(margen) && margen >= 0 && margen < 95;
+  // (2026-12-10) Stock de la oferta: hasta agotar stock / número fijo límite / vender aunque no tenga stock.
+  const modoStock = modoStockDe(f);
+  const ofertaSinStock = modoStock !== "hasta_agotar_stock";
+  /* (2026-12-10) La lista de productos de la selección sale siempre, también
+     antes de indicar el descuento (entonces sin precio de campaña). */
   const sim = useMemo(
-    () => (margenValido ? simular(productos, { marcas: f.marcas, categorias: f.categorias, skus: f.skus, lista_precios: f.lista_precios, margen_pct: margen, canal: f.canal }) : null),
-    [productos, f.marcas, f.categorias, f.skus, f.lista_precios, margen, margenValido, f.canal],
+    () => simular(productos, { marcas: f.marcas, categorias: f.categorias, skus: f.skus, lista_precios: f.lista_precios, margen_pct: margenValido ? margen : NaN, canal: f.canal, modo_stock: modoStock }),
+    [productos, f.marcas, f.categorias, f.skus, f.lista_precios, margen, margenValido, f.canal, modoStock],
   );
   // (2026-11-05) Canal y cupo.
   const soloPortal = f.canal === "portal";
   const nombreLista = soloPortal ? "precio del portal" : `Lista ${f.lista_precios}`;
   const limiteTexto = String(f.limite_unidades ?? "").trim();
-  const limite = limiteTexto === "" ? null : Number(limiteTexto);
-  const limiteValido = limite === null || (Number.isInteger(limite) && limite >= 1);
+  // (2026-12-10) El cupo por producto es el «Número fijo límite»: en los otros modos no rige.
+  const limite = modoStock !== "limite_fijo" || limiteTexto === "" ? null : Number(limiteTexto);
+  const limiteValido = modoStock === "limite_fijo" ? limite !== null && Number.isInteger(limite) && limite >= 1 : true;
+  // La casilla y las tres opciones van juntas: marcarla elige un modo que ofrece sin stock.
+  function cambiarOfertaSinStock(si) {
+    if (!si) set("modo_stock")("hasta_agotar_stock");
+    else set("modo_stock")(limiteTexto ? "limite_fijo" : "vender_sin_stock");
+  }
 
   /* SKUs: se pegan tal cual vienen de un Excel o un correo (separados por
      coma, punto y coma, espacio o salto de línea). Se avisa cuáles no están en
@@ -494,7 +535,33 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
     total: marcados.length,
     bajoCosto: marcados.filter((r) => r.margenQueda !== null && r.margenQueda < 0).length,
     bajo20: marcados.filter((r) => r.margenQueda !== null && r.margenQueda >= 0 && r.margenQueda < 20).length,
+    // (2026-12-10) Stock de los marcados.
+    conStock: marcados.filter((r) => r.stock !== null && r.stock > 0).length,
+    sinStock: marcados.filter((r) => r.stock !== null && !(r.stock > 0)).length,
+    sinDato: marcados.filter((r) => r.stock === null).length,
   }), [marcados]);
+
+  /* (2026-12-10) La lista de la selección se puede revisar antes de guardar:
+     buscador por SKU o nombre, filtro por stock y páginas de 50 (una campaña
+     de todo el catálogo son miles de filas). */
+  const [buscar, setBuscar] = useState("");
+  const [filtroStock, setFiltroStock] = useState("todos");
+  const [pagina, setPagina] = useState(0);
+  const visibles = useMemo(() => {
+    const q = norm(buscar);
+    return ejemplos.filter((r) => {
+      if (filtroStock === "con" && !(r.stock > 0)) return false;
+      if (filtroStock === "sin" && (r.stock === null || r.stock > 0)) return false;
+      if (filtroStock === "desmarcados" && estaMarcado(r.p)) return false;
+      if (!q) return true;
+      return norm(r.p?.sku).includes(q) || norm(r.p?.nombre).includes(q) || norm(r.p?.marca).includes(q);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ejemplos, buscar, filtroStock, excluidos]);
+  const paginas = Math.max(1, Math.ceil(visibles.length / POR_PAGINA));
+  const paginaActual = Math.min(pagina, paginas - 1);
+  const filasPagina = visibles.slice(paginaActual * POR_PAGINA, (paginaActual + 1) * POR_PAGINA);
+  useEffect(() => { setPagina(0); }, [buscar, filtroStock, f.marcas, f.categorias, f.skus, f.canal, f.lista_precios]);
 
   // Otras campañas de la misma lista cuya vigencia se cruza y que alcanzan a
   // alguno de los mismos productos.
@@ -520,7 +587,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
     if (!f.desde || !f.hasta) { setError("Indica las fechas de inicio y término."); return; }
     if (f.hasta < f.desde) { setError("La fecha de término no puede ser anterior al inicio."); return; }
     if (sim && sim.total > 0 && marcados.length === 0) { setError("Desmarcaste todos los productos: la campaña no tendría efecto."); return; }
-    if (!limiteValido) { setError("El límite de unidades debe ser un número entero de 1 o más (o déjalo vacío para no limitar)."); return; }
+    if (!limiteValido) { setError("Con «Número fijo límite» indica cuántas unidades de cada producto se pueden vender con la oferta (un número entero de 1 o más)."); return; }
     if (f.canal !== "plataforma" && !(margen > 0)) { setError("Una campaña del portal del cliente necesita un descuento mayor que 0 %."); return; }
     setError("");
     setGuardando(true);
@@ -540,6 +607,8 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
       // (2026-11-05) Dónde rige y su cupo de unidades (vacío = sin límite).
       canal: f.canal || "plataforma",
       limite_unidades: limite,
+      // (2026-12-10) Qué pasa con los productos sin stock.
+      modo_stock: modoStock,
     };
     try {
       if (f.id) await api.put(`/campanas-margen/${f.id}`, payload);
@@ -563,7 +632,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
       onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}
       style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.55)", zIndex: 11000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
     >
-      <form onSubmit={guardar} style={{ width: 680, maxWidth: "100%", maxHeight: "90vh", overflow: "auto", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-lg)" }}>
+      <form onSubmit={guardar} style={{ width: 760, maxWidth: "100%", maxHeight: "90vh", overflow: "auto", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-lg)" }}>
         <div style={{ padding: "12px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", position: "sticky", top: 0, background: "var(--surface)", zIndex: 2 }}>
           <strong style={{ fontSize: 15 }}>{f.id ? "Editar campaña" : "Nueva campaña"}</strong>
           <button type="button" onClick={onCerrar} className="btn btn-ghost" style={{ padding: 6 }}><X size={18} /></button>
@@ -575,28 +644,69 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
             <input className="input" value={f.nombre} onChange={(e) => set("nombre")(e.target.value)} placeholder="Ej: Octubre Curaprox" maxLength={120} />
           </div>
 
-          {/* (2026-11-05) Dónde rige la campaña y su cupo de unidades. */}
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-            <div className="field campo-canal" style={{ flex: "2 1 240px", minWidth: 0 }}>
-              <label className="field-label">Dónde aplica <span style={{ color: "var(--danger)" }}>*</span></label>
-              <DropdownSelect value={f.canal || "plataforma"} onChange={set("canal")} options={CANALES_CAMPANA} minWidth={280} />
-            </div>
-            <div className="field campo-limite" style={{ flex: "1 1 170px", minWidth: 0 }}>
-              <label className="field-label">Límite de unidades por producto <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(opcional)</span></label>
-              <input
-                className="input"
-                inputMode="numeric"
-                value={f.limite_unidades ?? ""}
-                onChange={(e) => set("limite_unidades")(e.target.value.replace(/[^\d]/g, ""))}
-                placeholder="Sin límite"
-                title="Cupo de unidades de CADA producto. Cada cotización adjudicada con el precio de campaña suma a su producto; el producto que llega al límite deja de tener el descuento y los demás siguen."
-              />
-            </div>
+          {/* (2026-11-05) Dónde rige la campaña. */}
+          <div className="field campo-canal">
+            <label className="field-label">Dónde aplica <span style={{ color: "var(--danger)" }}>*</span></label>
+            <DropdownSelect value={f.canal || "plataforma"} onChange={set("canal")} options={CANALES_CAMPANA} minWidth={280} />
           </div>
-          <div className="field-hint" style={{ marginTop: -6 }}>
-            {limite !== null && limiteValido
-              ? `Cada producto tiene el descuento hasta venderse ${limite.toLocaleString("es-CL")} unidades de él (cotizaciones adjudicadas); la campaña sigue con los demás hasta el ${f.hasta ? fechaCorta(f.hasta) : "día de término"}.${f.id ? ` Lleva ${Number(f.unidades_vendidas || 0).toLocaleString("es-CL")} vendidas${(f.skus_agotados || []).length ? ` y ${f.skus_agotados.length} producto${f.skus_agotados.length === 1 ? "" : "s"} con el cupo completo` : ""}.` : ""}`
-              : "Sin límite de unidades: la campaña termina solo por fecha."}
+
+          {/* (2026-12-10) Pedido de Ariel: «permitir que se pueda ofertar
+              independiente de que tenga stock o no (check activable) … Hasta
+              agotar stock, número fijo límite, vender aunque no tenga stock».
+              La casilla y las tres opciones van sincronizadas. El «número fijo
+              límite» es el cupo por producto de 2026-12-08. */}
+          <div className="field campo-stock-oferta">
+            <label className="field-label">Stock de la oferta</label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", width: "fit-content" }}>
+              <input type="checkbox" checked={ofertaSinStock} onChange={(e) => cambiarOfertaSinStock(e.target.checked)} />
+              Ofertar aunque no haya stock
+            </label>
+            <div role="radiogroup" aria-label="Qué pasa con el stock" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+              {MODOS_STOCK.map((m) => {
+                const elegido = modoStock === m.value;
+                return (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={elegido}
+                    onClick={() => set("modo_stock")(m.value)}
+                    style={{
+                      flex: "1 1 180px", minWidth: 0, textAlign: "left", cursor: "pointer", font: "inherit",
+                      display: "flex", flexDirection: "column", gap: 2, padding: "8px 10px", borderRadius: 8,
+                      border: elegido ? "2px solid var(--primary)" : "1px solid var(--border)",
+                      background: elegido ? "var(--primary-light, #eff6ff)" : "var(--surface)",
+                      color: "var(--text)",
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, fontSize: 13 }}>{m.label}</span>
+                    <span style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.35 }}>{m.detalle}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {modoStock === "limite_fijo" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                <label className="field-label" style={{ margin: 0 }} htmlFor="campana-limite">Unidades por producto <span style={{ color: "var(--danger)" }}>*</span></label>
+                <input
+                  id="campana-limite"
+                  className="input campo-limite"
+                  inputMode="numeric"
+                  value={f.limite_unidades ?? ""}
+                  onChange={(e) => set("limite_unidades")(e.target.value.replace(/[^\d]/g, ""))}
+                  placeholder="Ej: 50"
+                  style={{ width: 120 }}
+                  title="Tope de unidades de CADA producto. Cada cotización adjudicada con el precio de campaña suma a su producto; el producto que llega al tope deja de tener el descuento y los demás siguen."
+                />
+              </div>
+            )}
+            <div className="field-hint">
+              {modoStock === "hasta_agotar_stock" && "Cada producto tiene el descuento mientras tenga stock; sin stock vuelve a su precio de lista (y no sale en las Ofertas del portal por esta campaña) hasta que llegue."}
+              {modoStock === "vender_sin_stock" && "El descuento vale aunque el producto no tenga stock y sin tope de unidades: la campaña termina solo por fecha."}
+              {modoStock === "limite_fijo" && (limite !== null && limiteValido
+                ? `Aunque no haya stock, cada producto tiene el descuento hasta venderse ${limite.toLocaleString("es-CL")} unidades de él (cotizaciones adjudicadas); la campaña sigue con los demás hasta el ${f.hasta ? fechaCorta(f.hasta) : "día de término"}.${f.id ? ` Lleva ${Number(f.unidades_vendidas || 0).toLocaleString("es-CL")} vendidas${(f.skus_agotados || []).length ? ` y ${f.skus_agotados.length} producto${f.skus_agotados.length === 1 ? "" : "s"} con el tope completo` : ""}.` : ""}`
+                : "Indica el tope de unidades de cada producto.")}
+            </div>
           </div>
 
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -678,34 +788,70 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
             <input className="input" value={f.descripcion} onChange={(e) => set("descripcion")(e.target.value)} maxLength={400} />
           </div>
 
-          {/* Simulación: qué le hace esta regla al catálogo, antes de guardar. */}
-          <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, background: "var(--bg)", display: "flex", flexDirection: "column", gap: 10 }}>
-            <strong style={{ fontSize: 13 }}>Qué va a pasar</strong>
-            {!sim && <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Indica el descuento para ver a qué productos alcanza y con qué margen quedan.</div>}
+          {/* Simulación: qué le hace esta regla al catálogo, antes de guardar.
+              (2026-12-10) Muestra los SKUs de la selección (SKU, nombre, stock,
+              precio de lista y precio con la campaña) aunque aún no se indique
+              el descuento, con buscador, filtro por stock y páginas. */}
+          <div className="campana-productos-seleccion" style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, background: "var(--bg)", display: "flex", flexDirection: "column", gap: 10 }}>
+            <strong style={{ fontSize: 13 }}>Productos de la selección</strong>
             {sim && (
               <>
                 <div style={{ fontSize: 13, color: "var(--text)", lineHeight: 1.5 }}>
-                  Alcanza a <strong>{resumenMarcados.total.toLocaleString("es-CL")} producto{resumenMarcados.total === 1 ? "" : "s"}</strong>{sim.total !== resumenMarcados.total ? ` (${(sim.total - resumenMarcados.total).toLocaleString("es-CL")} desmarcado${sim.total - resumenMarcados.total === 1 ? "" : "s"})` : ""} {soloPortal ? "en el portal del cliente" : `en Lista ${f.lista_precios}`}, con {Number(margen).toLocaleString("es-CL")} % de descuento sobre su {soloPortal ? "precio del portal" : "precio de lista"}.
+                  Alcanza a <strong>{resumenMarcados.total.toLocaleString("es-CL")} producto{resumenMarcados.total === 1 ? "" : "s"}</strong>{sim.total !== resumenMarcados.total ? ` (${(sim.total - resumenMarcados.total).toLocaleString("es-CL")} desmarcado${sim.total - resumenMarcados.total === 1 ? "" : "s"})` : ""} {soloPortal ? "en el portal del cliente" : `en Lista ${f.lista_precios}`}
+                  {margenValido
+                    ? `, con ${Number(margen).toLocaleString("es-CL")} % de descuento sobre su ${soloPortal ? "precio del portal" : "precio de lista"}.`
+                    : ". Indica el descuento para ver el precio con la campaña y con qué margen quedan."}
+                  {(resumenMarcados.conStock > 0 || resumenMarcados.sinStock > 0) && (
+                    <span style={{ color: "var(--text-muted)" }}>
+                      {" "}{resumenMarcados.conStock.toLocaleString("es-CL")} con stock y {resumenMarcados.sinStock.toLocaleString("es-CL")} sin stock
+                      {modoStock === "hasta_agotar_stock" && resumenMarcados.sinStock > 0 ? " (los sin stock no tienen el descuento hasta que llegue)" : ""}.
+                    </span>
+                  )}
                   {f.canal === "ambos" && <span style={{ color: "var(--text-muted)" }}> En el portal del cliente el mismo descuento se aplica sobre el precio del portal (lista 2).</span>}
                   {resumenMarcados.bajoCosto > 0 && <span style={{ color: "#b91c1c", fontWeight: 600 }}> {resumenMarcados.bajoCosto.toLocaleString("es-CL")} quedarían bajo su costo.</span>}
                   {resumenMarcados.bajo20 > 0 && <span style={{ color: "#b45309", fontWeight: 600 }}> {resumenMarcados.bajo20.toLocaleString("es-CL")} quedan con menos de 20 % de margen.</span>}
                 </div>
                 {ejemplos.length > 0 && (
-                  <div className="table-wrap" style={{ margin: 0, maxHeight: 360, overflow: "auto" }}>
-                    <table className="data-table tabla-productos-campana" style={{ minWidth: 520, fontSize: 12.5 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <div style={{ position: "relative", flex: "1 1 220px", minWidth: 0 }}>
+                      <Search size={14} style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
+                      <input className="input" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por SKU, nombre o marca" style={{ paddingLeft: 30 }} aria-label="Buscar en los productos de la selección" />
+                    </div>
+                    <div style={{ flex: "0 1 200px", minWidth: 0 }}>
+                      <DropdownSelect
+                        value={filtroStock}
+                        onChange={setFiltroStock}
+                        options={[
+                          { value: "todos", label: "Todos" },
+                          { value: "con", label: "Con stock" },
+                          { value: "sin", label: "Sin stock" },
+                          { value: "desmarcados", label: "Desmarcados" },
+                        ]}
+                        minWidth={180}
+                      />
+                    </div>
+                  </div>
+                )}
+                {ejemplos.length > 0 && (
+                  <div className="table-wrap" style={{ margin: 0, maxHeight: 380, overflow: "auto" }}>
+                    <table className="data-table tabla-productos-campana" style={{ minWidth: 620, fontSize: 12.5 }}>
                       <thead>
                         <tr>
-                          <th style={{ width: 34 }} title="Marcados = reciben el descuento">
+                          <th style={{ width: 34 }} title="Marcados = reciben el descuento (marca o desmarca todos los de la selección, no solo esta página)">
                             <input type="checkbox" className="marcar-todos" checked={ejemplos.length > 0 && marcados.length === ejemplos.length} onChange={(e) => marcarTodos(e.target.checked)} aria-label="Marcar o desmarcar todos" />
                           </th>
-                          <th>Producto</th>
+                          <th>SKU · Producto</th>
+                          <th style={{ textAlign: "right" }}>Stock</th>
                           <th>Costo</th>
                           <th>{soloPortal ? "Precio portal hoy" : `Lista ${f.lista_precios} hoy`}</th>
-                          <th style={{ textAlign: "left" }}>En campaña · margen</th>
+                          <th style={{ textAlign: "left" }}>Con la campaña · margen</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {ejemplos.map(({ p, lista, campana, dif, margenQueda }) => {
+                        {filasPagina.length === 0 && (
+                          <tr><td colSpan={6} style={{ textAlign: "center", padding: "18px 0", color: "var(--text-muted)" }}>Ningún producto calza con la búsqueda.</td></tr>
+                        )}
+                        {filasPagina.map(({ p, lista, campana, dif, margenQueda, stock, aplica }) => {
                           const mHoy = margenDePrecio(p.costo, lista);
                           const marcado = estaMarcado(p);
                           return (
@@ -713,9 +859,18 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                               <td>
                                 <input type="checkbox" checked={marcado} disabled={!p.sku} onChange={(e) => marcar(p, e.target.checked)} title={p.sku ? (marcado ? "Quitar de la campaña" : "Volver a incluir") : "Sin SKU no se puede desmarcar"} aria-label={`Incluir ${p.nombre}`} />
                               </td>
-                              <td style={{ maxWidth: 220 }}>
+                              <td style={{ maxWidth: 240 }}>
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text)" }}>{p.sku || "sin SKU"}</div>
                                 <div className="truncar" title={p.nombre}>{p.nombre}</div>
-                                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{p.sku || "sin SKU"} · {p.marca || "—"}</div>
+                                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{p.marca || "—"}</div>
+                              </td>
+                              <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                                {stock === null ? (
+                                  <span style={{ color: "var(--text-muted)" }} title="Sin dato de stock">—</span>
+                                ) : (
+                                  <span style={{ fontWeight: 600, color: stock > 0 ? "var(--text)" : "#b45309" }}>{stock.toLocaleString("es-CL", { maximumFractionDigits: 1 })}</span>
+                                )}
+                                {!aplica && <div style={{ fontSize: 10.5, color: "#b45309", fontWeight: 600 }} title="Con «Hasta agotar stock» este producto no tiene el descuento hasta que llegue stock">sin descuento hoy</div>}
                               </td>
                               <td style={{ whiteSpace: "nowrap" }}>{pesos(p.costo)}</td>
                               <td style={{ whiteSpace: "nowrap" }}>
@@ -723,7 +878,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                                 {mHoy !== null && <span style={{ color: "var(--text-muted)" }}> · {mHoy.toFixed(1)}%</span>}
                               </td>
                               <td style={{ whiteSpace: "nowrap", textAlign: "left", fontWeight: 700 }}>
-                                {pesos(campana)}
+                                {campana ? pesos(campana) : <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>—</span>}
                                 {dif !== null && (
                                   <span style={{ fontWeight: 600, color: "var(--text-muted)" }}>
                                     {" "}({dif > 0 ? "+" : ""}{dif.toFixed(1)}%)
@@ -742,9 +897,23 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                     </table>
                   </div>
                 )}
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{ejemplos.length.toLocaleString("es-CL")} producto{ejemplos.length === 1 ? "" : "s"}, del menor margen al mayor. Todos marcados: desmarca los que no entran en la campaña.</div>
+                {ejemplos.length > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      {visibles.length !== ejemplos.length ? `${visibles.length.toLocaleString("es-CL")} de ` : ""}{ejemplos.length.toLocaleString("es-CL")} producto{ejemplos.length === 1 ? "" : "s"}{margenValido ? ", del menor margen al mayor" : ""}. Todos marcados: desmarca los que no entran en la campaña.
+                    </span>
+                    {paginas > 1 && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <button type="button" className="btn btn-ghost btn-sm" disabled={paginaActual === 0} onClick={() => setPagina(paginaActual - 1)} aria-label="Página anterior"><ChevronLeft size={14} /></button>
+                        <span style={{ fontSize: 12, whiteSpace: "nowrap" }}>Página {paginaActual + 1} de {paginas}</span>
+                        <button type="button" className="btn btn-ghost btn-sm" disabled={paginaActual >= paginas - 1} onClick={() => setPagina(paginaActual + 1)} aria-label="Página siguiente"><ChevronRight size={14} /></button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             )}
+            {sim && modoStock === "hasta_agotar_stock" && resumenMarcados.total > 0 && resumenMarcados.conStock === 0 && resumenMarcados.sinStock > 0 && aviso("Ninguno de los productos marcados tiene stock hoy: con «Hasta agotar stock» la campaña no tendrá efecto hasta que llegue stock. Si quieres ofertarlos igual, marca «Ofertar aunque no haya stock».")}
             {sim && sim.total === 0 && aviso(`Ningún producto con ${nombreLista} cumple esta combinación de marcas, categorías y SKUs: la campaña no tendría efecto.`)}
             {sim && todoElCatalogo && sim.total > 0 && aviso("Sin marcas, categorías ni SKUs, la campaña aplica a TODO el catálogo.")}
             {sim && resumenMarcados.bajo20 + resumenMarcados.bajoCosto > 0 && aviso("Los productos que quedan con menos de 20 % de margen dejan la cotización «Pendiente Aprobación»: alguien tiene que aprobarla.")}

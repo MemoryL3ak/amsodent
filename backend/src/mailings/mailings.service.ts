@@ -14,6 +14,17 @@ import {
 const sinColumna = (e: any) => /^(42703|PGRST204)$/.test(String(e?.code || '')) || /does not exist|schema cache|could not find/i.test(String(e?.message || ''));
 const SEGUNDOS_ENTRE_REVISIONES_AVISO = 30;
 
+/* (2026-12-10) Toda campaña o mailing masivo sale SIEMPRE desde la casilla de
+   contacto, sin importar qué cuenta SMTP esté configurada. Si SMTP_USER fuese
+   otra cuenta de Google, contacto@ debe estar agregada como alias («Enviar
+   como») en esa cuenta o Gmail reescribe el remitente. CAMPANAS_REMITENTE
+   solo existe para cambiarla en una emergencia. */
+export const REMITENTE_CAMPANAS = 'contacto@amsodentmedical.cl';
+export function remitenteCampanas(): string {
+  const v = String(process.env.CAMPANAS_REMITENTE || '').trim().toLowerCase();
+  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v) ? v : REMITENTE_CAMPANAS;
+}
+
 const BATCH_SIZE = 500; // Gmail/Workspace permite hasta 500 destinatarios por mensaje (modo BCC)
 const DELAY_BETWEEN_BATCHES_MS = 1500;
 
@@ -162,7 +173,7 @@ export class MailingsService {
   // ── Envío rápido en BCC (sin tracking por persona) ──────────────────
   private async sendByBatchesBCC(opts: SendBulkOptions, unicos: string[]): Promise<SendBulkResult> {
     const transporter = this.getTransporter();
-    const from = this.buildFrom(opts);
+    const from = this.buildFrom(opts, true);
 
     const lotes: string[][] = [];
     for (let i = 0; i < unicos.length; i += BATCH_SIZE) {
@@ -216,7 +227,7 @@ export class MailingsService {
     unicos: string[],
   ): Promise<SendBulkResult> {
     const transporter = this.getTransporter();
-    const from = this.buildFrom(opts);
+    const from = this.buildFrom(opts, true);
     const allAttachments = this.buildAttachments(opts);
     const baseUrl = this.getApiBaseUrl();
 
@@ -355,7 +366,7 @@ export class MailingsService {
     if (!unicos.length) throw new BadRequestException('No hay destinatarios válidos.');
     if (!opts.asunto?.trim()) throw new BadRequestException('Falta el asunto del correo.');
     const transporter = this.getTransporter(); // sin SMTP configurado falla aquí, antes de registrar nada
-    const from = this.buildFrom({ remitenteNombre: opts.remitenteNombre } as SendBulkOptions);
+    const from = this.buildFrom({ remitenteNombre: opts.remitenteNombre } as SendBulkOptions, true);
     const client = this.supabase.getClient();
 
     const base = { asunto: opts.asunto.trim(), total: unicos.length, enviados: 0, fallidos: 0, con_flyer: (opts.inlineAttachments?.length || 0) > 0, creado_por: opts.creadoPor || null };
@@ -437,6 +448,8 @@ export class MailingsService {
     cuerpoTexto?: string;
     replyTo?: string;
     remitenteNombre?: string;
+    /** Prueba de una campaña: sale desde la casilla de campañas (contacto@), igual que el envío real. */
+    deCampana?: boolean;
     cc?: string[];
     // `cid` permite referenciar el adjunto como imagen inline (src="cid:...").
     attachments?: Array<{ filename: string; content: Buffer; contentType?: string; cid?: string }>;
@@ -457,7 +470,7 @@ export class MailingsService {
       .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
 
     const transporter = this.getTransporter();
-    const from = this.buildFrom({ remitenteNombre: opts.remitenteNombre } as SendBulkOptions);
+    const from = this.buildFrom({ remitenteNombre: opts.remitenteNombre } as SendBulkOptions, !!opts.deCampana);
 
     let info: any;
     try {
@@ -499,8 +512,9 @@ export class MailingsService {
     return { enviado: true, messageId: info?.messageId };
   }
 
-  private buildFrom(opts: SendBulkOptions): string {
-    const fromUser = process.env.SMTP_USER!;
+  /** `campana`: mailings masivos y campañas, que salen siempre desde contacto@ (ver remitenteCampanas). */
+  private buildFrom(opts: SendBulkOptions, campana = false): string {
+    const fromUser = campana ? remitenteCampanas() : process.env.SMTP_USER!;
     const fromName = (opts.remitenteNombre || process.env.SMTP_FROM_NAME || 'AMSODENT').replace(
       /[<>]/g,
       '',

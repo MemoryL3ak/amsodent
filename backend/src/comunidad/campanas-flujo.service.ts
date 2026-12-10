@@ -3,6 +3,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { ComunidadService } from './comunidad.service';
 import { ComunidadMailingService } from './comunidad-mailing.service';
+import { CampanasCorreoService } from './campanas-correo.service';
 import {
   ContactoFlujo,
   DestinatarioEnvio,
@@ -56,6 +57,7 @@ export class CampanasFlujoService {
     private mailings: MailingsService,
     private comunidad: ComunidadService,
     private mailing: ComunidadMailingService,
+    private respuestasCorreo: CampanasCorreoService,
   ) {}
 
   private get db() {
@@ -252,6 +254,8 @@ export class CampanasFlujoService {
       throw new BadRequestException(error.message);
     }
     if (!camp) throw new NotFoundException('Esa campaña no existe.');
+    // (2026-12-10) Antes de leer los contactos, quien respondió el correo en contacto@ queda «Respondió».
+    if (camp.estado !== 'cerrada') await this.respuestasCorreo.alAbrir(Number(camp.id));
     const reglas = this.reglas(camp);
     const [filas, bajas, envios, correos] = await Promise.all([
       this.contactosDe([Number(camp.id)]),

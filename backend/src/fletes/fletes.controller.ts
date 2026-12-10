@@ -114,6 +114,28 @@ export class FletesController {
     return this.fletesService.eliminarCobros(empresa);
   }
 
+  /* (2026-12-10) Eliminar un cobro suelto y quitar / restaurar filas de la Conciliación. */
+  @Delete('cobros/:id')
+  eliminarCobro(@Param('id') id: string) {
+    return this.fletesService.eliminarCobro(Number(id));
+  }
+
+  @Get('quitadas')
+  listarQuitadas() {
+    return this.fletesService.listarQuitadas();
+  }
+
+  @Post('quitadas')
+  quitarFila(@Body() body: any, @Req() req: any) {
+    const email = (req?.user?.email || '').toLowerCase();
+    return this.fletesService.quitarFila(body, email);
+  }
+
+  @Delete('quitadas/:licitacionId')
+  restaurarFila(@Param('licitacionId') licitacionId: string) {
+    return this.fletesService.restaurarFila(Number(licitacionId));
+  }
+
   @Get('cierres')
   listarCierres() {
     return this.fletesService.listarCierres();

@@ -123,26 +123,29 @@ function TrackingEnvioContenido({ empresa, nSeguimiento }) {
             onClick={() => {
               if (navigator?.clipboard) navigator.clipboard.writeText(cod).catch(() => {});
             }}
+            // (2026-12-10) Pedido de Ariel: el botón con el N° de envío completo, en una sola línea.
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 4,
+              gap: 3,
               marginTop: 3,
-              padding: "3px 8px",
+              padding: "3px 6px",
               borderRadius: 6,
               backgroundColor: "#ea580c",
               color: "#fff",
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 600,
               textDecoration: "none",
               lineHeight: 1,
+              whiteSpace: "nowrap",
+              fontVariantNumeric: "tabular-nums",
             }}
             title={`Abrir tracking ${empresaTxt} (${cod})`}
           >
-            <Truck size={12} /> {cod}
+            <Truck size={11} style={{ flexShrink: 0 }} /> {cod}
           </a>
         ) : (
-          <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 2 }}>{cod}</div>
+          <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 2, whiteSpace: "nowrap" }}>{cod}</div>
         )
       )}
     </div>
@@ -2972,9 +2975,9 @@ export default function Trazabilidad() {
                   </span>
                 </th>
                 {esSoloClienteParticular && (
-                  <th style={{ width: "14%", textAlign: "left" }}>Comprobante</th>
+                  <th style={{ width: esSoloClienteParticular ? "14%" : "12%", textAlign: "left" }}>Comprobante</th>
                 )}
-                <th style={{ width: esSoloClienteParticular ? "12%" : "9%", textAlign: "left" }}>Tracking Envío</th>
+                <th style={{ width: esSoloClienteParticular ? "12%" : "11%", textAlign: "left" }}>Tracking Envío</th>
                 {/* (2026-11-26) Observaciones internas de la OC, las guías y las facturas de la cotización. */}
                 <th style={{ width: esSoloClienteParticular ? "13%" : "12%", textAlign: "left", whiteSpace: "nowrap" }} title="Observaciones internas de los documentos de la cotización (no van a Bsale ni al cliente)">Observación</th>
                 <th style={{ textAlign: "right", width: esSoloClienteParticular ? "15%" : "15%" }}>Acción</th>
@@ -3367,7 +3370,7 @@ export default function Trazabilidad() {
                             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 5 }}>
                               <span className="badge badge-warning">Pendiente</span>
                               {/* Emitir la factura en Bsale a partir de la guía (quien pueda).
-                                  (2026-12-08) Cliente particular: solo «Emitir boleta / factura». */}
+                                  (2026-12-08) Cliente particular: solo «Emitir Boleta / Factura». */}
                               {puedeEmitirBsale && !soloLectura && !esParticular(lic) && guia?.id && guia?.numero && (
                                 <button
                                   type="button"
@@ -3404,7 +3407,7 @@ export default function Trazabilidad() {
                                   style={{ height: "auto", minHeight: 26, padding: "3px 8px", fontSize: 11.5, whiteSpace: "normal", textAlign: "left", lineHeight: 1.2 }}
                                   title="Emitir en Bsale la boleta o factura de esta cotización: se arma con su cliente y sus productos, y queda registrada aquí"
                                 >
-                                  <FileCheck size={12} style={{ flexShrink: 0 }} /> Emitir boleta / factura
+                                  <FileCheck size={12} style={{ flexShrink: 0 }} /> Emitir Boleta / Factura
                                 </button>
                               )}
                             </div>

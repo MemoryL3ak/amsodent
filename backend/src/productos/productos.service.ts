@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, Logger, Optional } 
 import { SupabaseService } from '../supabase/supabase.service';
 import { BsaleProductosService } from '../bsale/bsale-productos.service';
 import { CambioPrecio, cambiosDePrecio, PreciosCambiosService } from './precios-cambios.service';
-import { motivoFilaNoCargable } from './carga-productos';
+import { limpiarFilaCarga, motivoFilaNoCargable, simularCargaProductos } from './carga-productos';
 
 @Injectable()
 export class ProductosService {
@@ -178,6 +178,9 @@ export class ProductosService {
       'lista2',
       'lista3',
       'precio_actualizado_at',
+      // (2026-12-10) Stock: las campañas de margen «hasta agotar stock» no
+      // descuentan un producto sin stock (src/lib/campanasMargen.js).
+      'stock',
       // Datos de flete: la grilla filtra por productos con/sin peso y medidas.
       'peso',
       'largo',
@@ -221,6 +224,7 @@ export class ProductosService {
       lista2: p.lista2,
       lista3: p.lista3,
       precio_actualizado_at: p.precio_actualizado_at,
+      stock: Number(p.stock) || 0,
       peso: p.peso,
       largo: p.largo,
       ancho: p.ancho,
@@ -394,6 +398,28 @@ export class ProductosService {
     );
   }
 
+  /* (2026-12-10) «Simular» de la carga masiva (punto 17 del lote del
+     2026-12-10): las mismas revisiones que bulkUpsert, fila por fila, sin
+     escribir nada. Busca el catálogo igual que la carga real (SKU exacto) y
+     además en mayúsculas, para avisar de un SKU que ya existe escrito de otra
+     forma. Ver simularCargaProductos en carga-productos.ts. */
+  async simularCarga(rows: Record<string, any>[]) {
+    const lista = Array.isArray(rows) ? rows.slice(0, 20000) : [];
+    const skus = [...new Set(lista.map((r) => (typeof r?.sku === 'string' ? r.sku.trim() : '')).filter(Boolean))];
+    const buscar = [...new Set([...skus, ...skus.map((s) => s.toUpperCase()), ...skus.map((s) => s.toLowerCase())])];
+    const existentes = new Map<string, Record<string, any>>();
+    const porMayusculas = new Map<string, Record<string, any>>();
+    for (let i = 0; i < buscar.length; i += 200) {
+      const { data, error } = await this.supabase.getClient().from('productos').select('*').in('sku', buscar.slice(i, i + 200));
+      if (error) throw new BadRequestException(error.message);
+      for (const p of (data || []) as any[]) {
+        existentes.set(String(p.sku), p);
+        porMayusculas.set(String(p.sku).trim().toUpperCase(), p);
+      }
+    }
+    return simularCargaProductos(lista, existentes, porMayusculas);
+  }
+
   // Carga masiva: upsert por SKU. Solo aplica para filas con sku no vacío. Los campos
   // ausentes (null/undefined) no sobrescriben los valores existentes — el frontend filtra
   // las celdas vacías antes de mandar para no pisar datos por error.
@@ -465,12 +491,8 @@ export class ProductosService {
         const sku = row.sku.trim();
         const id = mapaSkuId.get(sku);
         // Limpiamos campos vacíos/null para no sobrescribir.
-        const limpio: Record<string, any> = {};
-        for (const [k, v] of Object.entries(row)) {
-          if (v === undefined || v === null) continue;
-          if (typeof v === 'string' && v.trim() === '') continue;
-          limpio[k] = v;
-        }
+        // (2026-12-10) La misma limpieza que usa «Simular» (carga-productos.ts).
+        const limpio = limpiarFilaCarga(row);
         // (2026-12-02) Estado que no existe (columnas corridas) o producto
         // nuevo sin nombre: la fila se salta con su motivo, sin tumbar el lote.
         const motivo = motivoFilaNoCargable(limpio, !!id);

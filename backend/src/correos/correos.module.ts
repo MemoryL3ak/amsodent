@@ -9,6 +9,7 @@ import { MailingsModule } from '../mailings/mailings.module';
   imports: [MailingsModule],
   controllers: [CorreosController],
   providers: [CorreosService, GmailApiService, FirmasService],
-  exports: [CorreosService, FirmasService],
+  // GmailApiService: también lo usan las campañas de Comunidad para leer las respuestas en contacto@.
+  exports: [CorreosService, FirmasService, GmailApiService],
 })
 export class CorreosModule {}

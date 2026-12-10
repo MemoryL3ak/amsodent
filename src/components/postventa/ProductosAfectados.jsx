@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { nuevoUid, numero, soloNumero } from "./postventaComun";
 
@@ -13,9 +13,28 @@ import { nuevoUid, numero, soloNumero } from "./postventaComun";
 
 const aNumero = (v) => Number(String(v ?? "").replace(",", ".")) || 0;
 
-export default function ProductosAfectados({ sugeridos = [], onCambiar, disabled = false, claseInput = "input", estiloInput = null }) {
+export default function ProductosAfectados({ sugeridos = [], onCambiar, disabled = false, claseInput = "input", estiloInput = null, preMarcados = null }) {
   const [marcados, setMarcados] = useState({}); // índice del sugerido → cantidad (texto)
   const [libres, setLibres] = useState([]); // { uid, sku, nombre, cantidad }
+
+  /* (2026-12-10) `preMarcados` = [{ sku, nombre, cantidad }]: productos que
+     llegan ya marcados (el ticket desde «Por comprar»). Se aplican una vez,
+     cuando llegan los productos de la cotización. */
+  const aplicado = useRef(false);
+  useEffect(() => {
+    if (aplicado.current || !preMarcados?.length || !sugeridos.length) return;
+    aplicado.current = true;
+    const norm = (t) => String(t || "").trim().toLowerCase();
+    const m = {};
+    for (const pm of preMarcados) {
+      const i = sugeridos.findIndex((p, k) => !(k in m) && ((pm.sku && norm(p.sku) === norm(pm.sku)) || (!pm.sku && norm(p.nombre) === norm(pm.nombre))));
+      if (i >= 0) m[i] = pm.cantidad != null ? String(pm.cantidad) : sugeridos[i]?.cantidad != null ? String(sugeridos[i].cantidad) : "1";
+    }
+    if (!Object.keys(m).length) return;
+    setMarcados(m);
+    avisar(m, libres);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugeridos, preMarcados]);
 
   function avisar(m, l) {
     const lista = [

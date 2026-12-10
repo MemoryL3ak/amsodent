@@ -4160,6 +4160,13 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 /* (2026-12-08) Ticket de postventa en cada fila y PDF de solicitud de compra del consolidado. */
 .gestion-compras .gc-btn-ticket-fila { display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; padding: 2px 8px; min-height: 0; height: auto; font-size: 11.5px; white-space: nowrap; }
 .gestion-compras .gc-col-solicitud { width: 1%; white-space: nowrap; }
+/* (2026-12-10) Ticket por producto en «Por comprar» y una fila por pedido en el Consolidado. */
+.gestion-compras .gc-btn-ticket-producto { display: flex; align-items: center; gap: 4px; margin-top: 5px; padding: 2px 8px; min-height: 0; height: auto; font-size: 11.5px; white-space: normal; text-align: left; line-height: 1.2; max-width: 100%; }
+.gestion-compras .gc-pedido-acciones { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.gestion-compras .gc-pedido-acciones .btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; min-height: 0; height: auto; font-size: 11.5px; white-space: nowrap; }
+.gestion-compras .gc-fila-gestionada td { background: #f0fdf4; }
+.gestion-compras .gc-fila-gestionada .gc-producto-link, .gestion-compras .gc-fila-gestionada .gc-falta { opacity: .7; }
+.gestion-compras .gc-gestionado-nota { font-size: 11px; color: #15803d; margin-top: 3px; white-space: normal; text-align: right; }
 .gestion-compras .gc-btn-solicitud { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .gestion-compras .gc-etiqueta-quiebre { color: #b91c1c; background: #fef2f2; border-color: #fecaca; text-transform: none; }
 .gestion-compras .gc-col-proveedores { width: 210px; min-width: 170px; max-width: 240px; }
@@ -4262,6 +4269,13 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .ruta-chofer-extra .btn { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .ruta-chofer-pendientes { max-height: 260px; overflow-y: auto; }
 @media (max-width: 900px) { .ruta-chofer-mapa-caja { position: static; } .ruta-chofer-mapa { height: 340px; } }
+/* (2026-12-10) Nota de la parada, marca «Post Venta» y proveedor (punto 10 y 14). */
+.ruta-chofer-nota { display: flex; gap: 5px; align-items: flex-start; margin-top: 3px; font-size: 12px; color: #713f12; background: #fefce8; border: 1px solid #fde68a; border-radius: 7px; padding: 3px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.data-table .ruta-chofer-nota { max-width: 340px; }
+.ruta-chofer-nota-corta { color: #92400e; }
+.ruta-chofer-postventa { font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; color: #9d174d; background: #fce7f3; white-space: nowrap; }
+.despachos-extra-fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.despachos-extra-proveedor { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: var(--bg, #f8fafc); }
 
 /* (2026-12-08) CampoFecha: calendario propio en lugar del nativo (fecha, hora, mes). */
 .campo-fecha { display: block; min-width: 0; }
@@ -4269,3 +4283,37 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 #campo-fecha-capa .react-datepicker-popper { z-index: 13000 !important; }
 .react-datepicker__time-container .react-datepicker__time .react-datepicker__time-box ul.react-datepicker__time-list li.react-datepicker__time-list-item--selected { background-color: #1e9295 !important; }
 .react-datepicker__month-text--keyboard-selected, .react-datepicker__month-text--selected { background-color: #1e9295 !important; color: #fff !important; }
+
+/* (2026-12-10) Carga masiva de productos: resultado de «Simular» (Productos.jsx). */
+.cmp-sim { margin-top: 12px; padding: 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; background: var(--surface, #fff); font-size: 13px; }
+.cmp-sim-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.cmp-sim-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmp-sim-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cmp-sim-nota { margin: 8px 0 0; font-size: 12.5px; color: var(--text-muted, #64748b); }
+.cmp-sim-filtro { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+.cmp-sim-tabla { margin-top: 8px; max-height: 340px; overflow: auto; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; }
+.cmp-sim-tabla table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cmp-sim-tabla th { position: sticky; top: 0; background: var(--bg, #f8fafc); text-align: left; padding: 6px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: #64748b; z-index: 1; }
+.cmp-sim-tabla td { padding: 6px 8px; border-top: 1px solid var(--border, #e2e8f0); vertical-align: top; overflow-wrap: anywhere; }
+.cmp-sim-num { color: #64748b; white-space: nowrap; }
+.cmp-sim-sku { font-family: Consolas, "SFMono-Regular", monospace; white-space: nowrap; }
+.cmp-sim-aviso { color: #92400e; }
+
+/* (2026-12-10) Actualización de precios → cotizaciones abiertas (ActualizacionPrecios.jsx). */
+.pcot-aviso { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; margin: 0 0 12px; border: 1px solid #bae6fd; background: #f0f9ff; border-radius: 10px; font-size: 13px; color: #0c4a6e; }
+.pcot-aviso-texto { flex: 1 1 320px; min-width: 0; }
+.pcot-aviso-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+.pcot-controles { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.pcot-lista { display: flex; flex-direction: column; gap: 8px; }
+.pcot-cot { border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: 10px 12px; background: var(--surface, #fff); }
+.pcot-cot.pcot-apagada { background: var(--bg, #f8fafc); }
+.pcot-cot-cabeza { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.pcot-cot-titulo { flex: 1 1 260px; min-width: 0; }
+.pcot-cot-montos { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #475569; }
+.pcot-lineas { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+.pcot-lineas th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: #64748b; padding: 4px 6px; }
+.pcot-lineas td { padding: 4px 6px; border-top: 1px solid var(--border, #e2e8f0); vertical-align: top; overflow-wrap: anywhere; }
+.pcot-omitida { color: #64748b; }
+.pcot-excluidas { margin-top: 12px; font-size: 12.5px; color: #475569; }
+.pcot-excluidas li { margin-bottom: 3px; }
+.pcot-alerta { color: #b45309; font-weight: 600; }

@@ -620,6 +620,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
               </div>
               <div>
                 <span style={etiqueta}>Vista previa · así lo recibe {datosSim.ejemplo?.nombre || datosSim.ejemplo?.correo}</span>
+                <div style={{ fontSize: 12.5, marginBottom: 2 }}><span style={{ color: "var(--text-muted)" }}>Sale desde:</span> <b>{datosSim.remitente || "contacto@amsodentmedical.cl"}</b> <span style={{ color: "var(--text-muted)" }}>· las respuestas también llegan ahí (y la campaña las marca como «Respondió»)</span></div>
                 <div style={{ fontSize: 12.5, marginBottom: 6 }}><span style={{ color: "var(--text-muted)" }}>Asunto:</span> <b>{datosSim.asunto}</b></div>
                 <iframe title="Vista previa del correo" className="vista-previa-mailing" sandbox="" srcDoc={vistaPrevia} style={{ width: "100%", height: 460, border: "1px solid var(--border)", borderRadius: 10, background: "#eef2f6" }} />
               </div>

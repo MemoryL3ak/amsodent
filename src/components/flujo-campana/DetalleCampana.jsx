@@ -50,6 +50,9 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
   const [wspAbierto, setWspAbierto] = useState(null); // contacto cuyo chat se acaba de abrir
   const [editando, setEditando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
+  // (2026-12-10) Lectura de las respuestas por correo en contacto@: resultado de la última revisión a mano.
+  const [revisando, setRevisando] = useState(false);
+  const [revision, setRevision] = useState(null);
   // (2026-12-03) WhatsApp automático: estado del número y de la cola; ventana Simular → Enviar/Activar.
   const [wsp, setWsp] = useState(null);
   const [cargandoWsp, setCargandoWsp] = useState(false);
@@ -84,6 +87,31 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       setCargando(false);
     }
   }, [id, setToast, onCambio]);
+
+  /* Lee ya el buzón de contacto@ (y el de quien envió el mailing) y marca «Respondió»
+     a quien contestó el correo. La plataforma también lo hace sola cada 10 minutos. */
+  const revisarRespuestas = useCallback(async () => {
+    setRevisando(true);
+    try {
+      const r = await api.post(`/comunidad/campanas/${id}/revisar-respuestas`, {});
+      setRevision(r);
+      const n = r?.marcados?.length || 0;
+      const fallaron = (r?.buzones || []).filter((b) => !b.ok);
+      if (r?.configurado === false || (fallaron.length && fallaron.length === (r?.buzones || []).length)) {
+        setToast?.({ type: "error", message: "No se pudo leer el buzón: mira el aviso sobre la tabla." });
+      } else {
+        setToast?.({ type: "success", message: n > 0 ? `${num(n)} contacto(s) respondieron el correo: quedan como «Respondió».` : "Nadie más respondió el correo por ahora." });
+      }
+      if (n > 0) {
+        await cargar();
+        onCambio?.();
+      }
+    } catch (e) {
+      setToast?.({ type: "error", message: e?.message || "No se pudieron revisar las respuestas." });
+    } finally {
+      setRevisando(false);
+    }
+  }, [id, setToast, cargar, onCambio]);
 
   useEffect(() => {
     // Recién creada, la campaña viene leída: la primera lectura se ahorra.
@@ -315,6 +343,11 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => cargar(true)} disabled={cargando || ocupado} title="Aplica el avance automático ahora: quien venció su plazo pasa al paso siguiente" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             {cargando ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} Actualizar
           </button>
+          {!cerrada && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={revisarRespuestas} disabled={revisando || cargando || ocupado} title="Revisa ahora el correo contacto@ y marca «Respondió» a quienes contestaron el mailing (la plataforma también lo revisa sola cada 10 minutos)" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              {revisando ? <Loader2 size={14} className="spin" /> : <Reply size={14} />} Revisar respuestas
+            </button>
+          )}
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditando(true)} disabled={ocupado} title="Cambiar el nombre, el mensaje de WhatsApp o los días de espera" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <Pencil size={14} /> Editar
           </button>
@@ -328,6 +361,16 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       </div>
 
       {error && <div style={{ marginBottom: 10 }}><Aviso tipo="error">{error}</Aviso></div>}
+      {revision && (revision.configurado === false || (revision.buzones || []).some((b) => !b.ok)) && (
+        <div style={{ marginBottom: 10 }}>
+          <Aviso tipo={revision.configurado === false || (revision.buzones || []).every((b) => !b.ok) ? "error" : "alerta"}>
+            {revision.mensaje && <div>{revision.mensaje}</div>}
+            {(revision.buzones || []).map((b) => (
+              <div key={b.email}>{b.ok ? `${b.email}: leído (${num(b.correos)} correo${b.correos === 1 ? "" : "s"} de contactos de la campaña).` : b.error}</div>
+            ))}
+          </Aviso>
+        </div>
+      )}
       {cerrada && <div style={{ marginBottom: 10 }}><Aviso>La campaña está cerrada: los contactos no avanzan y no se pueden registrar gestiones. «Reabrir campaña» la reactiva.</Aviso></div>}
 
       <PanelWhatsapp

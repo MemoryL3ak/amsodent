@@ -15,6 +15,7 @@ export const TIPOS_ALERTA = {
   mailing_apertura: "Aperturas de un mailing",
   campana_whatsapp_respuesta: "Respuesta al WhatsApp de una campaña",
   campana_whatsapp_numero: "Número de WhatsApp de campañas detenido",
+  campana_correo_respuesta: "Respuesta al correo de una campaña",
   postventa_solicitud: "Solicitud de postventa",
   postventa_asignada: "Solicitud de postventa asignada",
   postventa_avance: "Avance de una solicitud de postventa que levantaste",

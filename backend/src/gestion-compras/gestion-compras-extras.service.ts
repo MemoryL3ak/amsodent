@@ -170,6 +170,68 @@ export class GestionComprasExtrasService {
     return { clave, proveedor_ids: pedidos };
   }
 
+  /* ------------------------------------------------- pedidos gestionados */
+  /* (2026-12-10) Consolidado con una fila por pedido (cotización × producto) y
+     el botón «Pedido Gestionado». `listo: false` = falta la migración
+     20261210_gestion_compras_pedidos_gestionados.sql. */
+  async pedidosGestionados(): Promise<{ listo: boolean; pedidos: { licitacion_id: number; clave: string; proveedor_id: number | null; usuario_email: string | null; created_at: string | null }[] }> {
+    const { data, error } = await this.db
+      .from('gestion_compras_pedidos_gestionados')
+      .select('licitacion_id, clave, proveedor_id, usuario_email, created_at')
+      .order('id', { ascending: true })
+      .range(0, 9999);
+    if (error) {
+      if (!this.sinTabla(error)) this.logger.warn(`Gestión de compras: no se pudieron leer los pedidos gestionados: ${error.message}`);
+      return { listo: false, pedidos: [] };
+    }
+    return {
+      listo: true,
+      pedidos: ((data || []) as any[]).map((f) => ({
+        licitacion_id: Number(f.licitacion_id),
+        clave: String(f.clave || ''),
+        proveedor_id: f.proveedor_id != null ? Number(f.proveedor_id) : null,
+        usuario_email: f.usuario_email || null,
+        created_at: f.created_at || null,
+      })),
+    };
+  }
+
+  /* Marca (o desmarca) un pedido como gestionado. */
+  async marcarPedidoGestionado(body: any, email: string) {
+    const licId = Number(body?.licitacion_id);
+    const clave = texto(body?.clave, 300);
+    if (!Number.isInteger(licId) || licId <= 0 || !clave) throw new BadRequestException('Falta el pedido (cotización y producto).');
+    const gestionado = body?.gestionado !== false;
+    const tabla = this.db.from('gestion_compras_pedidos_gestionados');
+    const sinMigracion = (error: any) => {
+      if (this.sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql en Supabase.');
+      throw new BadRequestException(String(error?.message || 'No se pudo guardar.'));
+    };
+    if (!gestionado) {
+      const { error } = await tabla.delete().eq('licitacion_id', licId).eq('clave', clave);
+      if (error) sinMigracion(error);
+      return { licitacion_id: licId, clave, gestionado: false };
+    }
+    const proveedorId = Number(body?.proveedor_id) > 0 ? Number(body.proveedor_id) : null;
+    const cantidad = Number(body?.cantidad);
+    const fila = {
+      licitacion_id: licId,
+      clave,
+      sku: texto(body?.sku, 80) || null,
+      producto: texto(body?.producto, 300) || null,
+      proveedor_id: proveedorId,
+      cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : null,
+      usuario_email: email || null,
+    };
+    const { data, error } = await this.db
+      .from('gestion_compras_pedidos_gestionados')
+      .upsert(fila, { onConflict: 'licitacion_id,clave' })
+      .select('licitacion_id, clave, proveedor_id, usuario_email, created_at')
+      .single();
+    if (error) sinMigracion(error);
+    return { ...(data as any), gestionado: true };
+  }
+
   /* Alta rápida de un proveedor desde Gestión de compras (solo lo esencial; el resto se completa en Proveedores). */
   async crearProveedor(body: any, email: string) {
     const razon = texto(body?.razon_social, 160);

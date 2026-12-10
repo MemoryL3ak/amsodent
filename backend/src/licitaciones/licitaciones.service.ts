@@ -3,7 +3,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { ChatService } from '../chat/chat.service';
 import { fueSeleccionado } from '../mercadopublico/seleccion';
-import { MpAdjudicacionesService, motivoPerdidaMp } from './mp-adjudicaciones.service';
+import { MpAdjudicacionesService, codigoMpParaConsultar, compararEstadoMp } from './mp-adjudicaciones.service';
 import { MpColaService } from '../mercadopublico/mp-cola.service';
 import { mpLimitador } from '../mercadopublico/mp-limitador';
 import { plantillaOcCargada } from '../correos/correos.templates';
@@ -553,11 +553,19 @@ export class LicitacionesService {
          y "peticiones simultáneas" (código 10500), que pasa incluso con
          consultas seguidas de a una. El segundo se arregla esperando unos
          segundos; se marca en el error para que quien llama pueda reintentar. */
-      const simultaneas = /simult/i.test(String(json?.Mensaje || ''));
+      /* (2026-12-10) La v2 (Compra Ágil, api2) no trae `Mensaje`: su texto va en
+         errors[0].mensaje. Leyendo solo `Mensaje`, CADA 429 de la v2 se tomaba
+         por «cuota agotada» y el robot se pausaba hasta la medianoche. El
+         2026-12-10 se pausó a las 09:01 tras 27 consultas y a las 16:30 la API
+         respondía normal con el mismo ticket: no era la cuota. En la v2 un 429
+         es «bajar el ritmo» salvo que su texto hable de cuota. */
+      const textoMp = String(json?.Mensaje || json?.errors?.[0]?.mensaje || json?.message || '').trim();
+      const esV2 = /api2\.mercadopublico\.cl/i.test(url);
+      const simultaneas = /simult/i.test(textoMp) || (esV2 && !/cuota|diari|quota/i.test(textoMp));
       const err: any = new BadRequestException(
         simultaneas
-          ? 'Mercado Público rechazó la consulta por peticiones simultáneas; vuelve a intentarlo en unos segundos.'
-          : 'Se agotó la cuota diaria del ticket de Mercado Público; se restablece al día siguiente.',
+          ? `Mercado Público rechazó la consulta por peticiones simultáneas (429${textoMp ? `: ${textoMp.slice(0, 80)}` : ''}); vuelve a intentarlo en unos segundos.`
+          : `Se agotó la cuota diaria del ticket de Mercado Público; se restablece al día siguiente.${textoMp ? ` (MP: ${textoMp.slice(0, 80)})` : ''}`,
       );
       err.mpSimultaneas = simultaneas;
       throw err;
@@ -682,16 +690,24 @@ export class LicitacionesService {
       };
     }
     const ganadora = cotizantes.find(fueSeleccionado) || null;
+    /* (2026-12-10) Amsodent suele mandar VARIAS ofertas a la misma Compra Ágil
+       (una por versión de la cotización). Antes solo se miraba la primera: si
+       la elegida era la segunda, «nos_seleccionaron» daba false y el proceso
+       se habría marcado Perdida «adjudicada a AMSODENT». */
+    const nuestras = cotizantes.filter((c) => norm(c?.rut_proveedor) === rutEmpresa);
+    const nuestraElegida = nuestras.find(fueSeleccionado) || null;
     return {
       postulamos: !!nuestra,
       monto: nuestra ? Number(nuestra.monto_total) || null : null,
+      montos_nuestros: nuestras.map((c) => Number(c?.monto_total) || 0).filter((n) => n > 0),
+      monto_elegido_nuestro: nuestraElegida ? Number(nuestraElegida.monto_total) || null : null,
       ofertas: cotizantes.length,
       estado_mp: p?.estado?.glosa || null,
       estado_codigo: estadoCodigo,
       // Desenlace de la Compra Ágil. El flag viene plano en cada cotizante
       // (ver fueSeleccionado): leerlo anidado dejaba a TODAS sin resolver.
       hay_seleccionado: !!ganadora,
-      nos_seleccionaron: !!nuestra && fueSeleccionado(nuestra),
+      nos_seleccionaron: !!nuestraElegida,
       seleccionado_por: ganadora ? String(ganadora.razon_social || '').slice(0, 120) || null : null,
       // (2026-12-08) Monto de la oferta elegida: con el nuestro dice si se perdió por precio.
       monto_ganador: ganadora ? Number(ganadora.monto_total) || null : null,
@@ -3388,8 +3404,9 @@ export class LicitacionesService {
     // Solo códigos con forma de proceso de Mercado Público; el resto son
     // cotizaciones particulares y no tienen nada que consultar. El tipo va
     // de 2 a 3 letras: LE/LP/LQ/LR/SE… y COT (Compra Ágil, que es el grueso).
-    const esCodigoMp = (c: string) => /^\d{3,}-\d{1,6}-[A-Z]{2,3}\d{2}$/i.test(String(c || '').trim());
-    const candidatas = (data || []).filter((l: any) => esCodigoMp(l.id_licitacion));
+    // (2026-12-10) También las versiones («…-COT26-1», «…-COT26 1»): se
+    // consulta el código del proceso. Ver codigoMpParaConsultar.
+    const candidatas = (data || []).filter((l: any) => !!codigoMpParaConsultar(l.id_licitacion));
 
     /* Solo la lista de candidatas, sin gastar una sola consulta a Mercado
        Público. El cron la pide primero y después recorre ESOS ids en tandas:
@@ -3430,9 +3447,11 @@ export class LicitacionesService {
     const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
     for (const lic of aRevisar) {
       const codigo = String(lic.id_licitacion).trim();
+      const codigoMp = codigoMpParaConsultar(codigo) || codigo;
       const base = {
         id: lic.id,
         id_licitacion: codigo,
+        codigo_mp: codigoMp,
         cliente: lic.nombre_entidad,
         estado_actual: lic.estado,
         total: lic.total_con_iva,
@@ -3441,7 +3460,7 @@ export class LicitacionesService {
       let error: string | null = null;
       for (let intento = 0; intento < 2; intento++) {
         try {
-          info = await this.estadoMpDeCodigo(codigo, ticket, rutNuestro);
+          info = await this.estadoMpDeCodigoCompartido(codigoMp, ticket, rutNuestro);
           error = null;
           break;
         } catch (e: any) {
@@ -3450,7 +3469,7 @@ export class LicitacionesService {
           await pausa(3000);
         }
       }
-      filas.push(info ? { ...base, ...info, ...this.compararEstadoMp(lic.estado, info) } : { ...base, error });
+      filas.push(info ? { ...base, ...info, ...compararEstadoMp(lic.estado, info, { codigo, total: lic.total_con_iva }) } : { ...base, error });
       await pausa(350);
     }
 
@@ -3489,6 +3508,10 @@ export class LicitacionesService {
           adjudicatario: post.nos_seleccionaron ? null : post.seleccionado_por || null,
           monto_nuestro: post.monto ?? null,
           monto_ganador: post.monto_ganador ?? null,
+          // (2026-12-10) Todas nuestras ofertas y la elegida: cada versión se
+          // resuelve con la suya (compararEstadoMp en mp-adjudicaciones).
+          montos_nuestros: post.montos_nuestros || [],
+          monto_elegido_nuestro: post.monto_elegido_nuestro ?? null,
           nota: `Mercado Público la marca como "${glosa || 'resuelta'}".`,
         };
       }
@@ -3619,36 +3642,28 @@ export class LicitacionesService {
 
   /* (2026-12-08) Pedido de Ariel: «revisar lectura de cotizaciones adjudicadas
      y perdidas desde Mercado Público; cambiar el estado y seleccionar motivo de
-     pérdida automático». El motivo sale de lo que publica MP: si la oferta
-     elegida costaba menos que la nuestra, «Precio»; si no se sabe, «Otro» con
-     a quién se adjudicó. Ver motivoPerdidaMp (mp-adjudicaciones.service.ts). */
-  /* Compara lo que dice Mercado Público con el estado guardado y propone qué
-     hacer. Solo marca discrepancia cuando MP es concluyente. */
-  private compararEstadoMp(estadoActual: string, info: any) {
-    const actual = String(estadoActual || '');
-    if (info.estado_mp === 'Adjudicada' && info.adjudicada_a_nosotros === true && actual !== 'Adjudicada') {
-      return {
-        discrepancia: true,
-        sugerencia: 'Adjudicada',
-        motivo: `Mercado Público la adjudicó a Amsodent y acá figura como "${actual}".`,
-      };
+     pérdida automático». (2026-12-10) La comparación —qué estado y qué motivo
+     de pérdida— vive en compararEstadoMp (mp-adjudicaciones.service.ts), con
+     pruebas, y ahora resuelve cada versión de la cotización con su oferta. */
+
+  /* (2026-12-10) Un proceso con varias versiones abiertas (código, -1, -3…)
+     se consulta UNA vez: el robot toma hasta 12 trabajos a la vez y las
+     versiones del mismo proceso suelen ir juntas. Se reutiliza la consulta en
+     curso y la respuesta buena por 20 minutos; los errores no se guardan. */
+  private consultasMp = new Map<string, { at: number; promesa: Promise<any> }>();
+  private static readonly CONSULTA_MP_MS = 20 * 60_000;
+
+  private estadoMpDeCodigoCompartido(codigo: string, ticket: string, rutNuestro: string) {
+    const clave = codigo.toUpperCase();
+    const previa = this.consultasMp.get(clave);
+    if (previa && Date.now() - previa.at < LicitacionesService.CONSULTA_MP_MS) return previa.promesa;
+    if (this.consultasMp.size > 500) {
+      for (const [k, v] of this.consultasMp) if (Date.now() - v.at >= LicitacionesService.CONSULTA_MP_MS) this.consultasMp.delete(k);
     }
-    if (info.estado_mp === 'Adjudicada' && info.adjudicada_a_nosotros === false && !['Perdida', 'Descartada'].includes(actual)) {
-      return {
-        discrepancia: true,
-        sugerencia: 'Perdida',
-        motivo: `Se adjudicó a ${info.adjudicatario || 'otro proveedor'} y acá figura como "${actual}".`,
-        ...motivoPerdidaMp(info),
-      };
-    }
-    if (['Desierta', 'Revocada', 'Cancelada'].includes(info.estado_mp) && !['Perdida', 'Descartada', 'Cancelada', 'Desierta'].includes(actual)) {
-      return {
-        discrepancia: true,
-        sugerencia: 'Descartada',
-        motivo: `El proceso quedó ${String(info.estado_mp).toLowerCase()} en Mercado Público.`,
-      };
-    }
-    return { discrepancia: false, sugerencia: null, motivo: null };
+    const promesa = this.estadoMpDeCodigo(codigo, ticket, rutNuestro);
+    this.consultasMp.set(clave, { at: Date.now(), promesa });
+    promesa.catch(() => this.consultasMp.delete(clave));
+    return promesa;
   }
 
   /* Aplica el estado sugerido a las cotizaciones elegidas. Va aparte del

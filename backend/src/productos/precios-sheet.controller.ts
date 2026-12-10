@@ -4,6 +4,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { PreciosSheetService } from './precios-sheet.service';
 import { PreciosCambiosService } from './precios-cambios.service';
+import { PreciosCotizacionesService } from './precios-cotizaciones.service';
 
 // (2026-11-12) Actualización de precios y envío al Google Sheet «Lista de
 // Precios»: entra el admin o quien tenga «actualizar_precios» en su perfil.
@@ -16,6 +17,7 @@ export class PreciosSheetController {
     private precios: PreciosSheetService,
     private preciosCambios: PreciosCambiosService,
     private costos: CostosRecepcionService,
+    private cotizaciones: PreciosCotizacionesService,
   ) {}
 
   private verCostos(req: any) {
@@ -84,5 +86,18 @@ export class PreciosSheetController {
   async resolverCostoRecepcion(@Body() body: any, @Req() req: any) {
     if (!(await this.verCostos(req))) throw new ForbiddenException('Tu perfil no permite cambiar el costo (falta «Ver el costo de los productos»).');
     return this.costos.resolver(body, this.usuario(req));
+  }
+
+  /* (2026-12-10) Punto 16: llevar los cambios de precio y costo a las
+     cotizaciones abiertas que tienen esos productos. Simular no escribe nada;
+     Actualizar aplica solo las cotizaciones elegidas (con su huella). */
+  @Post('cotizaciones/simular')
+  async simularCotizaciones(@Body() body: any, @Req() req: any) {
+    return this.cotizaciones.simular(body?.cambios, body?.dias, await this.verCostos(req));
+  }
+
+  @Post('cotizaciones/aplicar')
+  async aplicarCotizaciones(@Body() body: any, @Req() req: any) {
+    return this.cotizaciones.aplicar(body?.cambios, body?.dias, body?.seleccion, this.usuario(req), await this.verCostos(req), 'Actualización de precios');
   }
 }

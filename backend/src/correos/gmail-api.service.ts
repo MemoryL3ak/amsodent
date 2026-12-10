@@ -599,6 +599,61 @@ export class GmailApiService {
     return Buffer.from(String(r.data?.data || ''), 'base64url');
   }
 
+  // Correos recibidos que calzan con una búsqueda de Gmail, con las cabeceras
+  // que sirven para reconocer respuestas automáticas. Lo usan las campañas de
+  // Comunidad para saber quién respondió el mailing (campanas-correo.service.ts).
+  // `fecha` es cuándo llegó al buzón (internalDate), no la que dice el remitente.
+  async buscarRecibidos(
+    creds: GmailCreds | string,
+    q: string,
+    max = 200,
+  ): Promise<Array<{ id: string; from: string; asunto: string; fecha: string; snippet: string; cabeceras: Record<string, string> }>> {
+    const gmail = this.clienteGmail(creds);
+    const ids: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const lista = await gmail.users.messages.list({
+        userId: 'me',
+        q,
+        maxResults: Math.min(100, max - ids.length),
+        pageToken,
+        includeSpamTrash: false,
+      });
+      for (const m of lista.data.messages || []) if (m.id) ids.push(m.id);
+      pageToken = lista.data.nextPageToken || undefined;
+    } while (pageToken && ids.length < max);
+
+    const salida: Array<{ id: string; from: string; asunto: string; fecha: string; snippet: string; cabeceras: Record<string, string> }> = [];
+    // De a 10 en paralelo: Gmail limita las consultas por segundo de cada buzón.
+    for (let i = 0; i < ids.length; i += 10) {
+      const lote = await Promise.all(
+        ids.slice(i, i + 10).map(async (id) => {
+          const r = await gmail.users.messages.get({
+            userId: 'me',
+            id,
+            format: 'metadata',
+            metadataHeaders: ['From', 'Subject', 'Auto-Submitted', 'X-Autoreply', 'X-Autorespond', 'X-Autoresponse', 'Precedence'],
+          });
+          const cabeceras: Record<string, string> = {};
+          for (const h of (r.data.payload?.headers || []) as Array<{ name?: string | null; value?: string | null }>) {
+            if (h?.name) cabeceras[h.name.toLowerCase()] = String(h.value || '');
+          }
+          const ms = Number(r.data.internalDate);
+          return {
+            id,
+            from: cabeceras['from'] || '',
+            asunto: cabeceras['subject'] || '',
+            fecha: new Date(Number.isFinite(ms) ? ms : Date.now()).toISOString(),
+            snippet: String(r.data.snippet || ''),
+            cabeceras,
+          };
+        }),
+      );
+      salida.push(...lote);
+    }
+    return salida;
+  }
+
   // Destinatarios recientes: a quiénes ha escrito el usuario últimamente
   // (extraídos del header `To` de los últimos correos enviados).
   async destinatariosRecientes(creds: GmailCreds | string): Promise<Array<{ email: string; nombre: string }>> {

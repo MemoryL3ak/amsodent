@@ -81,16 +81,48 @@ export function campanaAlcanza(prod, campana) {
   return true;
 }
 
+/* ── Stock de la oferta (2026-12-10) ───────────────────────────────────────
+   Pedido de Ariel: «permitir que se pueda ofertar independiente de que tenga
+   stock o no (…) Hasta agotar stock, número fijo límite, vender aunque no
+   tenga stock». Misma regla que el servidor (campanas-margen.service.ts →
+   modoStockDe / aplicaConStock):
+     · hasta_agotar_stock — el descuento vale solo mientras haya stock;
+     · limite_fijo        — aunque no haya stock, hasta el cupo por producto;
+     · vender_sin_stock   — aunque no haya stock, sin tope.
+   Las campañas anteriores no traen el dato: con cupo, «límite fijo»; sin
+   cupo, «vender aunque no tenga stock» (lo que hacían hasta hoy). */
+export const MODOS_STOCK = [
+  { value: "hasta_agotar_stock", label: "Hasta agotar stock", detalle: "El descuento vale mientras el producto tenga stock; sin stock vuelve a su precio de lista." },
+  { value: "limite_fijo", label: "Número fijo límite", detalle: "Se ofrece aunque no haya stock, hasta un tope de unidades por producto." },
+  { value: "vender_sin_stock", label: "Vender aunque no tenga stock", detalle: "Se ofrece aunque no haya stock, sin tope de unidades." },
+];
+
+export function modoStockDe(campana) {
+  const m = String(campana?.modo_stock || "").trim().toLowerCase();
+  if (MODOS_STOCK.some((x) => x.value === m)) return m;
+  return Number(campana?.limite_unidades) > 0 ? "limite_fijo" : "vender_sin_stock";
+}
+
+/* ¿La campaña le puede dar el descuento a este producto según su stock? Un
+   producto que no trae el dato no se bloquea (se desconoce, no es cero). */
+export function campanaAplicaConStock(prod, campana) {
+  if (modoStockDe(campana) !== "hasta_agotar_stock") return true;
+  if (!prod || !("stock" in prod)) return true;
+  return (Number(prod.stock) || 0) > 0;
+}
+
 /* Precio de campaña de margen para un producto en una lista ("1" | "2" | "3").
    `campanas` son las VIGENTES, de la más nueva a la más antigua: si dos
    alcanzan al mismo producto en la misma lista, manda la más nueva.
-   Devuelve { precio, campana } o null si ninguna aplica. */
+   Devuelve { precio, campana } o null si ninguna aplica.
+   (2026-12-10) Una campaña «hasta agotar stock» no aplica a un producto sin stock. */
 export function precioCampanaMargen(prod, listado, campanas) {
   if (!prod || !Array.isArray(campanas) || campanas.length === 0) return null;
   const lista = String(listado ?? "").replace(/\D/g, "");
   for (const c of campanas) {
     if (String(c.lista_precios) !== lista) continue;
     if (!campanaAlcanza(prod, c)) continue;
+    if (!campanaAplicaConStock(prod, c)) continue;
     const precio = precioConDescuento(precioListaDe(prod, lista), c.margen_pct);
     if (precio > 0) return { precio, campana: c };
   }

@@ -1254,11 +1254,27 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
   const [parsing, setParsing] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [resumen, setResumen] = useState(null);
+  /* (2026-12-10) Punto 17: «Simular» antes de cargar. El servidor revisa fila
+     por fila con las mismas reglas de la carga real, sin escribir nada. Solo
+     con la simulación vigente del MISMO archivo se habilita «Cargar». */
+  const [sim, setSim] = useState(null); // { clave, datos }
+  const [simulando, setSimulando] = useState(false);
+  const [numerosFila, setNumerosFila] = useState([]);
+  const [valoresIgnorados, setValoresIgnorados] = useState([]);
+  const [verSim, setVerSim] = useState("problemas");
+  const claveSim = useMemo(
+    () => (archivo ? `${archivo.name}|${archivo.size}|${archivo.lastModified}|${JSON.stringify(filas)}` : ""),
+    [archivo, filas],
+  );
+  const simVigente = !!sim && !!claveSim && sim.clave === claveSim;
 
   async function manejarArchivo(file) {
     if (!file) return;
     setArchivo(file);
     setResumen(null);
+    setSim(null);
+    setNumerosFila([]);
+    setValoresIgnorados([]);
     setDuplicados([]);
     setRevision(REVISION_VACIA);
     setAceptaBajoCosto(false);
@@ -1276,6 +1292,8 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
       setFilas(leida.filas);
       setDuplicados(leida.duplicados);
       setRevision(leida);
+      setNumerosFila(leida.numerosFila || []);
+      setValoresIgnorados(leida.valoresIgnorados || []);
     } catch (e) {
       console.error(e);
       onToast?.({ type: "error", message: "No se pudo leer el archivo. ¿Es un .xlsx, .xls o .csv válido?" });
@@ -1310,8 +1328,28 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
     }
   }
 
+  async function simularCarga() {
+    if (filas.length === 0) return;
+    setSimulando(true);
+    try {
+      const datos = await api.post("/productos/bulk-upsert/simular", { rows: filas });
+      setSim({ clave: claveSim, datos });
+      const r = datos?.resumen || {};
+      setVerSim(r.error || r.con_avisos || valoresIgnorados.length ? "problemas" : "todo");
+    } catch (e) {
+      console.error(e);
+      onToast?.({ type: "error", message: e?.message || "No se pudo simular la carga." });
+    } finally {
+      setSimulando(false);
+    }
+  }
+
   async function importar() {
     if (filas.length === 0) return;
+    if (!simVigente) {
+      onToast?.({ type: "error", message: "Primero simula la carga de este archivo." });
+      return;
+    }
     if (duplicados.length > 0) {
       onToast?.({ type: "error", message: "Hay SKU duplicados en el archivo. Corrígelos antes de importar." });
       return;
@@ -1365,7 +1403,7 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
           background: "var(--surface, #fff)",
           borderRadius: 12,
           padding: "22px 24px",
-          width: "min(640px, 100%)",
+          width: sim ? "min(900px, 100%)" : "min(640px, 100%)",
           boxShadow: "0 20px 50px rgba(0,0,0,0.25)",
         }}
       >
@@ -1377,7 +1415,8 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
         </div>
         <p style={{ fontSize: 13, color: "var(--text-muted, #64748b)", marginTop: 2, marginBottom: 16 }}>
           Sube un archivo .xlsx o .csv. El match es por <strong>SKU</strong>: si existe se actualiza, si no se crea.
-          Las celdas vacías no sobrescriben los valores actuales.
+          Las celdas vacías no sobrescriben los valores actuales. Primero <strong>Simular</strong> (no guarda nada: muestra
+          duplicados, errores y qué se crea o actualiza) y después <strong>Cargar</strong>.
         </p>
 
         <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
@@ -1401,9 +1440,9 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
           <input
             type="file"
             accept=".xlsx,.xls,.csv"
-            onChange={(e) => manejarArchivo(e.target.files?.[0])}
+            onChange={(e) => { manejarArchivo(e.target.files?.[0]); e.target.value = ""; }}
             style={{ display: "none" }}
-            disabled={enviando}
+            disabled={enviando || simulando}
           />
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
             <Upload size={22} color="var(--primary, #28aeb1)" />
@@ -1499,6 +1538,18 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
           </div>
         )}
 
+        {sim && simVigente && !resumen && (
+          <SimulacionCargaProductos
+            datos={sim.datos}
+            numerosFila={numerosFila}
+            valoresIgnorados={valoresIgnorados}
+            ver={verSim}
+            setVer={setVerSim}
+            archivo={archivo?.name || ""}
+            onToast={onToast}
+          />
+        )}
+
         {resumen && (
           <div style={{ marginTop: 14, padding: "10px 12px", background: "#f1f5f9", borderRadius: 8, fontSize: 13 }}>
             <div>✅ Creados: <strong>{resumen.creados}</strong></div>
@@ -1517,19 +1568,35 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={enviando}>
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, marginTop: 18, flexWrap: "wrap" }}>
+          {!resumen && archivo && filas.length > 0 && !simVigente && (
+            <span style={{ fontSize: 12, color: "var(--text-muted, #64748b)", marginRight: "auto" }}>
+              Simula primero: la carga se habilita con la simulación de este archivo.
+            </span>
+          )}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={enviando || simulando}>
             {resumen ? "Cerrar" : "Cancelar"}
           </button>
           {!resumen && (
             <button
               type="button"
+              className={simVigente ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
+              onClick={simularCarga}
+              disabled={filas.length === 0 || enviando || simulando || parsing}
+              title="Revisa el archivo contra el catálogo sin guardar nada: duplicados, errores y qué se crea o actualiza"
+            >
+              {simulando ? "Simulando…" : simVigente ? "Volver a simular" : "Simular"}
+            </button>
+          )}
+          {!resumen && (
+            <button
+              type="button"
               className="btn btn-primary btn-sm"
               onClick={importar}
-              disabled={filas.length === 0 || enviando || duplicados.length > 0 || !!bloqueoCarga}
-              title={duplicados.length > 0 ? "Corrige los SKU duplicados antes de importar" : bloqueoCarga || undefined}
+              disabled={filas.length === 0 || enviando || simulando || !simVigente || duplicados.length > 0 || !!bloqueoCarga}
+              title={!simVigente ? "Primero simula la carga de este archivo" : duplicados.length > 0 ? "Corrige los SKU duplicados antes de importar" : bloqueoCarga || undefined}
             >
-              {enviando ? "Importando…" : `Importar ${filas.length || ""}`}
+              {enviando ? "Cargando…" : `Cargar ${filas.length || ""}`}
             </button>
           )}
           {resumen && (
@@ -1539,6 +1606,148 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/* (2026-12-10) Resultado de «Simular» en la carga masiva (punto 17 del lote
+   del 2026-12-10): resumen y tabla fila por fila. Nada de esto está guardado. */
+const ACCION_SIM = {
+  crear: { texto: "Se crea", fondo: "#ecfdf5", color: "#047857" },
+  actualizar: { texto: "Se actualiza", fondo: "#eff6ff", color: "#1d4ed8" },
+  sin_cambios: { texto: "Queda igual", fondo: "#f1f5f9", color: "#475569" },
+  error: { texto: "No se carga", fondo: "#fef2f2", color: "#b91c1c" },
+  ignorada: { texto: "Se ignora", fondo: "#f1f5f9", color: "#64748b" },
+};
+const MAX_FILAS_SIM = 200;
+const valorSim = (campo, v) => (v == null || v === "" ? "vacío" : ["costo", "lista1", "lista2"].includes(campo) && Number.isFinite(Number(v)) ? `$${Number(v).toLocaleString("es-CL")}` : String(v));
+
+function SimulacionCargaProductos({ datos, numerosFila, valoresIgnorados, ver, setVer, archivo, onToast }) {
+  const r = datos?.resumen || {};
+  const filas = useMemo(() => {
+    // Las celdas que el navegador no pudo leer como número (no viajan al servidor) se suman como aviso de su fila.
+    const ignoradosPorSku = new Map();
+    for (const v of valoresIgnorados || []) {
+      const k = String(v.sku).trim().toUpperCase();
+      ignoradosPorSku.set(k, [...(ignoradosPorSku.get(k) || []), `${NOMBRE_COLUMNA_CARGA[v.columna] || v.columna} «${v.valor}» no es un número: no se carga`]);
+    }
+    return (datos?.filas || []).map((f) => {
+      const extra = ignoradosPorSku.get(String(f.sku).trim().toUpperCase()) || [];
+      return { ...f, fila: numerosFila?.[f.posicion] ?? f.posicion + 2, avisos: [...(f.avisos || []), ...extra] };
+    });
+  }, [datos, numerosFila, valoresIgnorados]);
+  const conProblema = (f) => f.accion === "error" || f.avisos.length > 0;
+  const visibles = filas.filter((f) => (ver === "problemas" ? conProblema(f) : ver === "todo" ? true : f.accion === ver));
+  const problemas = filas.filter(conProblema).length;
+
+  const detalleDe = (f) => {
+    const partes = [];
+    if (f.motivo) partes.push(f.motivo);
+    if (f.accion === "actualizar") partes.push(f.cambios.map((c) => `${NOMBRE_COLUMNA_CARGA[c.campo] || c.campo}: ${valorSim(c.campo, c.antes)} → ${valorSim(c.campo, c.despues)}`).join(" · "));
+    return partes;
+  };
+
+  async function descargarExcel() {
+    try {
+      const XLSX = await import("xlsx");
+      const filasExcel = filas.map((f) => ({
+        Fila: f.fila,
+        SKU: f.sku,
+        Producto: f.nombre,
+        Resultado: ACCION_SIM[f.accion]?.texto || f.accion,
+        Detalle: detalleDe(f).join(" · "),
+        Avisos: f.avisos.join(" · "),
+      }));
+      const ws = XLSX.utils.json_to_sheet(filasExcel);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Simulación");
+      XLSX.writeFile(wb, `simulacion_carga_${String(archivo || "productos").replace(/\.[^.]+$/, "")}.xlsx`);
+    } catch (e) {
+      console.error(e);
+      onToast?.({ type: "error", message: "No se pudo generar el Excel de la simulación." });
+    }
+  }
+
+  const chip = (texto, n, estilo) => (
+    <span className="cmp-sim-chip" style={{ background: estilo.fondo, color: estilo.color }}>
+      <b>{Number(n || 0).toLocaleString("es-CL")}</b> {texto}
+    </span>
+  );
+
+  return (
+    <div className="cmp-sim">
+      <div className="cmp-sim-cabeza">
+        <strong>Simulación (no se ha guardado nada)</strong>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={descargarExcel} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Download size={14} /> Excel del detalle
+        </button>
+      </div>
+      <div className="cmp-sim-chips">
+        {chip("se crean", r.crear, ACCION_SIM.crear)}
+        {chip("se actualizan", r.actualizar, ACCION_SIM.actualizar)}
+        {chip("quedan igual", r.sin_cambios, ACCION_SIM.sin_cambios)}
+        {chip("no se cargan", r.error, ACCION_SIM.error)}
+        {r.con_avisos > 0 || valoresIgnorados?.length ? chip("con avisos", filas.filter((f) => f.avisos.length > 0).length, { fondo: "#fffbeb", color: "#92400e" }) : null}
+        {r.duplicados > 0 ? chip(r.duplicados === 1 ? "SKU repetido" : "SKU repetidos", r.duplicados, ACCION_SIM.error) : null}
+      </div>
+      {r.error > 0 && (
+        <p className="cmp-sim-nota">
+          Las filas que «no se cargan» se saltan al cargar (las demás sí se cargan). Si prefieres, corrige el archivo, vuelve a subirlo y simula de nuevo.
+        </p>
+      )}
+      <div className="cmp-sim-filtro">
+        <DropdownSelect
+          value={ver}
+          onChange={setVer}
+          minWidth={240}
+          style={{ width: 260, maxWidth: "100%" }}
+          options={[
+            { value: "problemas", label: `Errores y avisos (${problemas})` },
+            { value: "todo", label: `Todas las filas (${filas.length})` },
+            { value: "crear", label: `Se crean (${r.crear || 0})` },
+            { value: "actualizar", label: `Se actualizan (${r.actualizar || 0})` },
+            { value: "sin_cambios", label: `Quedan igual (${r.sin_cambios || 0})` },
+            { value: "error", label: `No se cargan (${r.error || 0})` },
+          ]}
+        />
+      </div>
+      {visibles.length === 0 ? (
+        <p className="cmp-sim-nota">{ver === "problemas" ? "Sin errores ni avisos: el archivo se ve bien." : "No hay filas en este grupo."}</p>
+      ) : (
+        <div className="cmp-sim-tabla">
+          <table>
+            <thead>
+              <tr>
+                <th>Fila</th>
+                <th>SKU</th>
+                <th>Producto</th>
+                <th>Resultado</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibles.slice(0, MAX_FILAS_SIM).map((f) => {
+                const a = ACCION_SIM[f.accion] || ACCION_SIM.ignorada;
+                return (
+                  <tr key={f.posicion}>
+                    <td className="cmp-sim-num">{f.fila}</td>
+                    <td className="cmp-sim-sku">{f.sku || "—"}</td>
+                    <td>{f.nombre || "—"}</td>
+                    <td><span className="cmp-sim-chip" style={{ background: a.fondo, color: a.color }}>{a.texto}</span></td>
+                    <td>
+                      {detalleDe(f).map((t, i) => <div key={i}>{t}</div>)}
+                      {f.avisos.map((t, i) => <div key={`a${i}`} className="cmp-sim-aviso">{t}</div>)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {visibles.length > MAX_FILAS_SIM && (
+            <p className="cmp-sim-nota">Se muestran {MAX_FILAS_SIM} de {visibles.length.toLocaleString("es-CL")} filas: el detalle completo está en el Excel.</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

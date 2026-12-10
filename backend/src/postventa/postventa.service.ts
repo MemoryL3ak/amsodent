@@ -45,6 +45,7 @@ import {
   veTodas,
   vendedorAlCrear,
   vendedorPropuesto,
+  accionPendiente,
 } from './postventa.reglas';
 
 /* ============================================================================
@@ -221,12 +222,66 @@ export class PostventaService {
       throw new BadRequestException(error.message);
     }
     const filas = (data || []) as any[];
-    const [acciones, novedades] = await Promise.all([this.accionesDe(filas.map((s) => Number(s.id))), this.novedadesDe(u.email)]);
+    const ids = filas.map((s) => Number(s.id));
+    const abiertas = filas.filter((s) => esAbierta(s.estado)).map((s) => Number(s.id));
+    const [acciones, novedades, ultimas] = await Promise.all([this.accionesDe(ids), this.novedadesDe(u.email), this.ultimasGestiones(abiertas)]);
     return {
       listo: true,
       mensaje: null,
-      solicitudes: filas.map((s) => ({ ...this.fila(s, acciones.get(Number(s.id)) || []), novedad: novedades.get(Number(s.id)) || null })),
+      solicitudes: filas.map((s) => ({
+        ...this.fila(s, acciones.get(Number(s.id)) || []),
+        novedad: novedades.get(Number(s.id)) || null,
+        pendiente: accionPendiente(s, ultimas.get(Number(s.id)), u.email),
+      })),
     };
+  }
+
+  /* (2026-12-10) Lo último que pasó en cada solicitud (autor y tipo), para la acción pendiente. */
+  private async ultimasGestiones(ids: number[]): Promise<Map<number, { tipo: string; usuario_email: string | null }>> {
+    const mapa = new Map<number, { tipo: string; usuario_email: string | null }>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await this.db
+        .from(T_GES)
+        .select('solicitud_id, tipo, usuario_email')
+        .in('solicitud_id', ids.slice(i, i + 200))
+        .order('id', { ascending: false })
+        .limit(5000);
+      if (error) break;
+      for (const g of (data || []) as any[]) {
+        const k = Number(g.solicitud_id);
+        if (!mapa.has(k)) mapa.set(k, { tipo: String(g.tipo), usuario_email: g.usuario_email || null });
+      }
+    }
+    return mapa;
+  }
+
+  /* (2026-12-10) Marca del menú lateral: cuántas solicitudes abiertas tienen
+     algo para esta persona (novedad sin ver o acción pendiente). Solo mira las
+     abiertas donde es responsable o creador (no «todas», aunque pueda verlas). */
+  async marcas(u: UsuarioCtx) {
+    const yo = correoValido(u.email);
+    if (!yo) return { total: 0, novedades: 0, pendientes: 0 };
+    const { data, error } = await this.db
+      .from(T_SOL)
+      .select('id, estado, vendedor_email, creada_por, origen')
+      .in('estado', ['ingresada', 'en_gestion'])
+      .or(`vendedor_email.eq."${yo}",and(creada_por.eq."${yo}",origen.eq.plataforma)`)
+      .order('id', { ascending: false })
+      .limit(300);
+    if (error) return { total: 0, novedades: 0, pendientes: 0 };
+    const filas = (data || []) as any[];
+    const [novedades, ultimas] = await Promise.all([this.novedadesDe(u.email), this.ultimasGestiones(filas.map((s) => Number(s.id)))]);
+    let conNovedad = 0;
+    let conPendiente = 0;
+    let total = 0;
+    for (const s of filas) {
+      const n = !!novedades.get(Number(s.id));
+      const p = !!accionPendiente(s, ultimas.get(Number(s.id)), u.email);
+      if (n) conNovedad++;
+      if (p) conPendiente++;
+      if (n || p) total++;
+    }
+    return { total, novedades: conNovedad, pendientes: conPendiente };
   }
 
   /* Acciones registradas (NC, factura, guía) de varias solicitudes, para la tabla. */
@@ -309,6 +364,7 @@ export class PostventaService {
       created_at: l.created_at || null,
       vendedor: correoValido(l.vendedor_correo) || correoValido(l.creado_por),
       vendedor_nombre: l.vendedor_nombre || null,
+      creador: correoValido(l.creado_por),
     };
   }
 
@@ -494,7 +550,12 @@ export class PostventaService {
       nombre = String(((data || []) as any[])[0]?.nombre || '').trim();
     }
 
-    const propuesto = vendedorPropuesto({
+    /* (2026-12-10) Pedido de Ariel: el ticket levantado desde Gestión de compras
+       → «Por comprar» queda a cargo, automáticamente, de quien CREÓ la
+       cotización (no de su vendedor). Si la cotización no tiene creador, rige
+       la propuesta de siempre. */
+    const creadorCot = body?.responsable === 'creador_cotizacion' ? correoValido(ref.lic?.creado_por) : null;
+    const propuesto = creadorCot || vendedorPropuesto({
       vendedorCotizacion: ref.lic?.vendedor_correo,
       creadorCotizacion: ref.lic?.creado_por,
       vendedorCartera: await vendedorDeCartera(this.db as any, rut).catch(() => null),

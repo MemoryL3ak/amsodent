@@ -80,6 +80,8 @@ export const NOMBRE_ACCION = {
   whatsapp_sin_cuenta: "Sin WhatsApp",
   whatsapp_leido: "Leyó el WhatsApp",
   respuesta_whatsapp: "Respondió por WhatsApp",
+  // (2026-12-10) La plataforma lo leyó en contacto@ (campanas-correo.service.ts).
+  respuesta_correo: "Respondió el correo",
 };
 
 /* Estado del envío automático de una fila (2026-12-03). */

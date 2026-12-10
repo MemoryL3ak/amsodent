@@ -1413,7 +1413,7 @@ logo de Amsodent. 3) «SIMULAR» muestra a cuántos llega, a quiénes no y por
 qué, y la vista previa, sin enviar nada; «Enviarme una prueba» lo manda solo a
 quien redacta; con la simulación a la vista se habilita «ENVIAR» (pide
 confirmar). Sale uno por persona desde el servidor y las respuestas llegan a
-quien lo envió. «Envíos» muestra cada mailing con su avance, aperturas y
+contacto@amsodentmedical.cl. «Envíos» muestra cada mailing con su avance, aperturas y
 fallidos (se despliega para ver cada destinatario). Cada correo lleva el
 enlace «date de baja»: quien lo usa queda en «Dados de baja» y no recibe más
 mailings (ahí se anota una baja a mano o se reactiva). Gmail limita los
@@ -2035,6 +2035,72 @@ girasol 🌻). Hoy ayuda en:
     factura) ya no recarga todo el portal, solo ese módulo.
   · CLIENTES: al crear un cliente el giro es obligatorio, de 6 caracteres o
     más.
+- LOTE DEL 10-12-2026 (lo que cambió):
+  · CLIENTES: al crear Y al editar un cliente el giro es obligatorio y cada
+    giro debe tener 10 caracteres o más (un giro antiguo más corto hay que
+    reemplazarlo para poder guardar).
+  · MAILING / CAMPAÑAS: todo mailing y campaña (y su prueba) sale siempre
+    desde contacto@amsodentmedical.cl, y «Responder» también va a contacto@
+    (antes iba a quien lo envió). La plataforma revisa contacto@ cada 10
+    minutos (y el correo de quien envió el mailing, por las respuestas de
+    envíos anteriores) y deja «Respondió» en el flujo de campaña a quien
+    contestó el correo después de recibirlo, con «Respondió el correo» en su
+    historial y un aviso en la campana para quien creó la campaña; las
+    respuestas automáticas (fuera de oficina) no cuentan. El botón «Revisar
+    respuestas» de la campaña lo hace al instante y dice si el buzón no se
+    pudo leer y por qué. «Respondió» se puede seguir marcando a mano.
+    En «Presentación de productos nuevos» cada producto tiene «Precio normal»
+    (sale tachado) y «Precio oferta» (destacado).
+  · POSTVENTA: marca roja de ACCIÓN PENDIENTE por solicitud abierta: «Por
+    tomar» (eres el responsable y no la tomas) o «Te toca responder» (lo
+    último fue un comentario de otra persona; para responsable y creador). No
+    se borra al abrir: sigue hasta que actúes. El menú lateral muestra en
+    «Postventa» cuántas tienen novedades o algo pendiente. «Despacho Post
+    Venta» en el detalle de una solicitud abierta pide un despacho nuevo sobre
+    una guía de la cotización, con nota: queda «Por despachar» en Despachos y
+    Choferes, marcado Post Venta con el N° de solicitud.
+  · GESTIÓN DE COMPRAS: en «Por comprar», «Ticket postventa» por producto (si
+    está en varias cotizaciones se elige cuál); el ticket queda a cargo de
+    quien CREÓ la cotización, con el producto marcado. «Consolidado Compras»
+    tiene UNA FILA POR PEDIDO (producto × cotización × proveedor), con «PDF» y
+    «Pedido Gestionado» (sale de la lista; «Ver gestionados» / «Deshacer»).
+    «sin costo · poner» abre Actualización de precios en ese producto.
+  · ACTUALIZACIÓN DE PRECIOS: «× Limpiar» en el filtro de marca. Tras guardar
+    un cambio de precio o costo (o resolver un alza Definitiva/Momentánea)
+    aparece «Simular en cotizaciones»: lista las cotizaciones abiertas que
+    cambiarían (En espera o Pendiente de aprobación, sin documentos y, si son
+    de Mercado Público, con el cierre abierto), línea por línea, y las que
+    quedan fuera con su motivo; «Actualizar» aplica solo las marcadas y queda
+    en el historial de acciones. Solo cambia precios que eran el de lista
+    anterior (no los manuales ni de campaña) y costos que eran el anterior o
+    estaban vacíos.
+  · PRODUCTOS: «Simular» antes de la carga masiva: qué se crea, qué se
+    actualiza (antes → después), qué no se carga y por qué (SKU repetido,
+    nuevo sin nombre, números inválidos o negativos…) y avisos; «Cargar» solo
+    con la simulación del mismo archivo.
+  · CAMPAÑAS DE MARGEN: el formulario lista los productos de la selección
+    (stock, precio de lista y con campaña). Casilla «Ofertar aunque no haya
+    stock» con tres modos: «Hasta agotar stock», «Número fijo límite» (tope
+    por producto) y «Vender aunque no tenga stock». Las campañas antiguas
+    siguen igual (con tope → límite fijo; sin tope → vender sin stock).
+  · PROVEEDORES: varias direcciones por proveedor, con una principal (la que
+    usan la OC y el PDF de solicitud de compra).
+  · DESPACHOS Y CHOFERES: la nota del viaje se ve en las paradas de la ruta;
+    «Exportar PDF» de la ruta en orden; proveedor (y cuál de sus direcciones)
+    en viaje libre y retiro; «Otro despacho» suma más de un despacho a la
+    misma guía, con nota y casilla «Post Venta».
+  · FLETES: «Quitar fila» saca una cotización de la Conciliación (reversible
+    con «Ver quitadas» → «Restaurar»); «Eliminar» borra un cobro de «Sin
+    match».
+  · TRAZABILIDAD: el botón dice «Emitir Boleta / Factura»; el N° de envío de
+    «Tracking Envío» se ve completo en una línea.
+  · MERCADO PÚBLICO: la lectura automática de estados revisa también las
+    VERSIONES de una cotización (…-COT26-1, -2…): cada una se resuelve con su
+    propia oferta (la elegida → Adjudicada; otra nuestra → Descartada; ganó
+    otro → Perdida con motivo «Precio» u «Otro: Adjudicada a … (Mercado
+    Público)»; desierta/revocada/cancelada → Descartada, «Otro Motivo»). El
+    robot ya no se detiene todo el día por un aviso de «cuota agotada»: espera
+    30 minutos y vuelve a intentar.
 - Si un módulo muestra "Falta aplicar la migración X": el admin debe ejecutar
   ese archivo SQL en Supabase (carpeta supabase/migrations).
 `;

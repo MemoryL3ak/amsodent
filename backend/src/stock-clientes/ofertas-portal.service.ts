@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
-import { CampanasMargenService } from '../campanas/campanas-margen.service';
+import { CampanasMargenService, aplicaConStock, modoStockDe, type ModoStock } from '../campanas/campanas-margen.service';
 import { firmarImagenesProductos } from './imagenes-productos';
 
 /* ============================================================================
@@ -45,6 +45,9 @@ export interface Oferta {
   /* Resumen del alcance para mostrarlo: por producto, categoría, marca, varios
      criterios a la vez o todo el catálogo. */
   alcance: 'producto' | 'categoria' | 'marca' | 'mixto' | 'catalogo';
+  /* (2026-12-10) Cómo trata la oferta a los productos sin stock: con
+     «hasta_agotar_stock» el producto sin stock no tiene esta oferta. */
+  modo_stock: ModoStock;
 }
 
 const norm = (v: any) =>
@@ -89,14 +92,16 @@ export function ofertaAlcanza(prod: any, oferta: Pick<Oferta, 'marcas' | 'catego
   return true;
 }
 
-/** La oferta de mayor descuento que alcanza al producto, o null. */
-export function mejorOferta<T extends Pick<Oferta, 'marcas' | 'categorias' | 'skus' | 'skus_excluidos' | 'descuento_pct'>>(
+/** La oferta de mayor descuento que alcanza al producto, o null.
+    (2026-12-10) Una oferta «hasta agotar stock» no alcanza a un producto sin stock. */
+export function mejorOferta<T extends Pick<Oferta, 'marcas' | 'categorias' | 'skus' | 'skus_excluidos' | 'descuento_pct'> & { modo_stock?: ModoStock }>(
   prod: any,
   ofertas: T[],
 ): T | null {
   let mejor: T | null = null;
   for (const o of ofertas || []) {
     if (!ofertaAlcanza(prod, o)) continue;
+    if (!aplicaConStock(prod, o)) continue;
     if (!mejor || Number(o.descuento_pct) > Number(mejor.descuento_pct)) mejor = o;
   }
   return mejor;
@@ -120,6 +125,7 @@ export function ofertaDeCampana(c: any): Oferta {
     skus,
     skus_excluidos: lista(c?.skus_excluidos),
     alcance: criterios === 0 ? 'catalogo' : criterios > 1 ? 'mixto' : skus.length ? 'producto' : categorias.length ? 'categoria' : 'marca',
+    modo_stock: modoStockDe(c),
   };
 }
 
@@ -187,7 +193,9 @@ export class OfertasPortalService {
      (2026-12-08) Ariel no veía la oferta de American Burrs: sus 393 productos
      tienen stock 0 y desde el 2026-12-03 la vitrina ocultaba lo agotado. Ahora
      sale todo, con `sin_stock` (el portal lo marca «A pedido») y lo que tiene
-     stock primero. */
+     stock primero.
+     (2026-12-10) Salvo que la campaña sea «hasta agotar stock»: entonces sus
+     productos sin stock no salen con ella (mejorOferta los deja fuera). */
   async vitrina() {
     const ofertas = await this.vigentes();
     if (!ofertas.length) return { ofertas: [], items: [], total: 0 };
@@ -286,7 +294,8 @@ export class OfertasPortalService {
          con el precio de oferta calculado ACÁ y la marca `oferta` (su `id` es
          el de la campaña: con él la venta suma al cupo cuando la cotización
          del pedido se adjudica);
-       · si no (venció, se pausó, se agotó, el producto ya no está), pierde la
+       · si no (venció, se pausó, se agotó, el producto ya no está o —desde
+         2026-12-10— la oferta es «hasta agotar stock» y no hay), pierde la
          marca y queda con el precio normal del producto.
      En ningún caso se usa el precio que mandó el navegador. Best-effort: si el
      catálogo no se puede leer, las líneas quedan sin oferta. */

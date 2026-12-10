@@ -64,6 +64,13 @@ export class ProductosController {
     return this.productosService.create(body);
   }
 
+  // (2026-12-10) «Simular» la carga masiva: mismas revisiones, sin escribir nada.
+  @Post('bulk-upsert/simular')
+  @UseGuards(ProductosEscrituraGuard)
+  simularCarga(@Body() body: { rows: Record<string, any>[] }) {
+    return this.productosService.simularCarga(body?.rows || []);
+  }
+
   @Post('bulk-upsert')
   @UseGuards(ProductosEscrituraGuard)
   bulkUpsert(@Body() body: { rows: Record<string, any>[]; archivo?: string }, @Req() req: any) {

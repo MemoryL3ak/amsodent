@@ -146,6 +146,17 @@ export class CostosRecepcionService {
         this.logger.warn(`Costo de recepción (línea ${lineaId}): ${errMarca.message}`);
       }
     }
+    // (2026-12-10) Punto 16: con qué valores de ANTES puede la pantalla llevar el
+    // cambio a las cotizaciones abiertas (Simular → Actualizar). En la definitiva,
+    // el costo y las listas nuevas son las del catálogo; en la momentánea el
+    // catálogo no cambia y el costo nuevo es el de esta recepción (linea_id).
+    const prod: any = productos.get(productoId) || {};
+    const antes = { costo: vigente.costo_actual, lista1: vigente.lista1, lista2: vigente.lista2, lista3: Number(prod.lista3) || 0 };
+    const huboCambio = decision === 'definitiva' ? costoFinal !== vigente.costo_actual || listasCambiadas.length > 0 : conDecision;
+    const cotizacionesCambio = huboCambio
+      ? { producto_id: productoId, sku: vigente.sku || null, nombre: vigente.nombre || null, antes, ...(decision === 'momentanea' ? { linea_id: lineaId, costo_recepcion: vigente.costo_recepcion } : {}) }
+      : null;
+
     this.logger.log(`Costo de recepción: línea ${lineaId} (${vigente.sku || `producto ${productoId}`}) resuelta como ${decision} por ${usuario || 'sin usuario'}${decision === 'definitiva' ? `: costo ${vigente.costo_actual} → ${costoFinal}` : ''}`);
     return {
       ok: true,
@@ -155,6 +166,7 @@ export class CostosRecepcionService {
       costo_anterior: vigente.costo_actual,
       costo: costoFinal,
       precios,
+      cotizaciones_cambio: cotizacionesCambio,
       mensaje: decision === 'definitiva'
         ? `Costo de ${vigente.sku || vigente.nombre} actualizado: queda en el de la recepción.${listasCambiadas.length ? ` También ${listasCambiadas.length === 1 ? 'cambió' : 'cambiaron'} ${listasCambiadas.map((l) => (l === 'lista1' ? 'la lista 1' : 'la lista 2')).join(' y ')}.` : ''}`
         : `El costo de ${vigente.sku || vigente.nombre} se mantiene: el alza quedó como momentánea.`,

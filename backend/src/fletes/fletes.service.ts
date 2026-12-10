@@ -715,6 +715,58 @@ export class FletesService {
     return { ok: true };
   }
 
+  /* (2026-12-10) «Eliminar» un cobro suelto (pestaña Sin match). */
+  async eliminarCobro(id: number) {
+    if (!(Number(id) > 0)) throw new BadRequestException('Cobro inválido.');
+    const { error } = await this.supabase.getClient().from('fletes_cobros').delete().eq('id', Number(id));
+    if (error) throw new BadRequestException(error.message);
+    return { ok: true };
+  }
+
+  // ── (2026-12-10) Filas quitadas de la Conciliación («Quitar fila») ───────
+  private sinTablaQuitadas(error: any): boolean {
+    return /(schema cache|does not exist|not find|PGRST205|42P01)/i.test(`${error?.code} ${error?.message}`);
+  }
+
+  async listarQuitadas() {
+    const { data, error } = await this.supabase.getClient()
+      .from('fletes_quitadas')
+      .select('licitacion_id,motivo,quitada_por,created_at')
+      .range(0, 50000);
+    if (error) {
+      if (this.sinTablaQuitadas(error)) return { listo: false, quitadas: [] };
+      throw new BadRequestException(error.message);
+    }
+    return { listo: true, quitadas: data || [] };
+  }
+
+  async quitarFila(body: { licitacion_id?: number; motivo?: string }, email: string) {
+    const licitacionId = Number(body?.licitacion_id || 0);
+    if (!licitacionId) throw new BadRequestException('licitacion_id requerido.');
+    const fila = {
+      licitacion_id: licitacionId,
+      motivo: String(body?.motivo || '').replace(/\s+/g, ' ').trim().slice(0, 300) || null,
+      quitada_por: email || null,
+    };
+    const { data, error } = await this.supabase.getClient()
+      .from('fletes_quitadas')
+      .upsert([fila], { onConflict: 'licitacion_id' })
+      .select('licitacion_id,motivo,quitada_por,created_at')
+      .single();
+    if (error) {
+      if (this.sinTablaQuitadas(error)) throw new BadRequestException('Falta aplicar la migración 20261210_fletes_quitadas.sql en Supabase.');
+      throw new BadRequestException(error.message);
+    }
+    return data;
+  }
+
+  async restaurarFila(licitacionId: number) {
+    if (!licitacionId) throw new BadRequestException('licitacion_id requerido.');
+    const { error } = await this.supabase.getClient().from('fletes_quitadas').delete().eq('licitacion_id', licitacionId);
+    if (error) throw new BadRequestException(error.message);
+    return { ok: true };
+  }
+
   // ── Cierres de costeo (subsección Análisis) ──────────────────────────────
 
   async listarCierres() {

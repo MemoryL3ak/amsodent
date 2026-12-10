@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, Loader2, MapPin, Plus, Route, Save, Shuffle, Truck, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, FileDown, Loader2, MapPin, Plus, Route, Save, Shuffle, StickyNote, Truck, X } from "lucide-react";
 import { api } from "../lib/api";
 import DropdownSelect from "./ui/DropdownSelect";
 import DateFilter from "./DateFilter";
 import { cargarGoogleMaps } from "../lib/googleMaps";
 import { useStickyState } from "../lib/useStickyState";
 import { esRetiro, hoyChile, paradaTexto, tieneUbicacion, urlRutaGoogle } from "../lib/rutaChofer";
+import { descargarPdfRuta } from "../lib/pdfRutaChofer";
 
 /* ── Rutas del chofer (2026-12-08) ───────────────────────────────────────────
    Pedido de Ariel: «permitir crear viajes a demanda de tipo retiro y permitir
@@ -16,15 +17,25 @@ import { esRetiro, hoyChile, paradaTexto, tieneUbicacion, urlRutaGoogle } from "
    «Ordenar por cercanía» (Google calcula el mejor orden). Se le pueden sumar
    despachos «Por despachar» (se le asignan) o un retiro nuevo. El mapa
    dibuja la ruta; «Guardar ruta» deja el orden, que el chofer ve en su
-   portal, y «Abrir en Google Maps» la abre para navegarla. */
+   portal, y «Abrir en Google Maps» la abre para navegarla.
+   (2026-12-10) Punto 10 del lote: la nota de cada viaje/retiro se ve en el
+   listado de paradas, «Exportar PDF» descarga la ruta en orden para el
+   chofer, y se marcan los despachos «Post Venta» y el proveedor del retiro. */
+
+/* Clave de una fila «Por despachar»: la guía, o el despacho adicional (una
+   misma guía puede tener varios desde 2026-12-10). */
+const claveDe = (g) => (g?.adicional_id ? `adic-${g.adicional_id}` : `guia-${g?.documento_id}`);
 
 const ESTADO_COLOR = { Asignado: "#1d4ed8", "En ruta": "#0d9488", Entregado: "#15803d", "No entregado": "#b91c1c" };
 
-function Etiqueta({ retiro }) {
+function Etiqueta({ retiro, postVenta }) {
   return (
-    <span style={{ fontSize: 10.5, fontWeight: 800, padding: "1px 7px", borderRadius: 999, color: retiro ? "#7c2d12" : "#1e3a8a", background: retiro ? "#ffedd5" : "#dbeafe", whiteSpace: "nowrap" }}>
-      {retiro ? "Retiro" : "Despacho"}
-    </span>
+    <>
+      <span style={{ fontSize: 10.5, fontWeight: 800, padding: "1px 7px", borderRadius: 999, color: retiro ? "#7c2d12" : "#1e3a8a", background: retiro ? "#ffedd5" : "#dbeafe", whiteSpace: "nowrap" }}>
+        {retiro ? "Retiro" : "Despacho"}
+      </span>
+      {postVenta && <span className="ruta-chofer-postventa">Post Venta</span>}
+    </>
   );
 }
 
@@ -41,6 +52,7 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
   const [resumenMapa, setResumenMapa] = useState("");
   const [avisoMapa, setAvisoMapa] = useState("");
   const [cambios, setCambios] = useState(false);
+  const [exportando, setExportando] = useState(false);
 
   const mapaRef = useRef(null);
   const mapaObj = useRef(null);
@@ -97,10 +109,13 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
   }
 
   // Asigna un despacho «Por despachar» a este chofer y lo suma a la ruta.
+  // (2026-12-10) Un despacho adicional (Post Venta) se asigna por su id.
   async function agregarDespacho(g) {
-    setAgregando(g.documento_id);
+    setAgregando(claveDe(g));
     try {
-      const v = await api.post("/choferes/viajes", { chofer_id: choferId, licitacion_documento_id: g.documento_id, ruta_fecha: fecha });
+      const v = await api.post("/choferes/viajes", g.adicional_id
+        ? { chofer_id: choferId, despacho_adicional_id: g.adicional_id, ruta_fecha: fecha }
+        : { chofer_id: choferId, licitacion_documento_id: g.documento_id, ruta_fecha: fecha });
       setToast?.({ type: "success", message: `Despacho ${g.numero_amso || g.numero_guia || g.documento_id} asignado y sumado a la ruta.` });
       await cargar();
       if (v?.id) setOrden((o) => (o.includes(v.id) ? o : [...o, v.id]));
@@ -110,6 +125,21 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
       setToast?.({ type: "error", message: e?.message || "No se pudo asignar el despacho." });
     } finally {
       setAgregando(null);
+    }
+  }
+
+  // (2026-12-10) PDF con la ruta en orden (lo que está en pantalla, guardado o no).
+  async function exportarPdf() {
+    if (!enRuta.length) return;
+    setExportando(true);
+    try {
+      const ok = await descargarPdfRuta({ chofer: choferes.find((c) => c.id === choferId), fecha, origen, paradas: enRuta, resumen: resumenMapa });
+      if (ok === false) throw new Error("No se pudo generar el PDF.");
+      if (cambios) setToast?.({ type: "success", message: "PDF descargado con el orden en pantalla. Recuerda guardar la ruta para que el chofer la vea así." });
+    } catch (e) {
+      setToast?.({ type: "error", message: e?.message || "No se pudo generar el PDF." });
+    } finally {
+      setExportando(false);
     }
   }
 
@@ -260,6 +290,9 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNuevoRetiro?.({ choferId, fecha })} title={`Crear un retiro para ${chofer?.nombre || "este chofer"}`}>
                 <Plus size={14} /> Nuevo retiro
               </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={exportarPdf} disabled={exportando || cargando || enRuta.length === 0} title="Descarga la ruta en orden, con la dirección, la carga y la nota de cada parada">
+                {exportando ? <Loader2 size={14} className="spin" /> : <FileDown size={14} />} Exportar PDF
+              </button>
               {enlace && (
                 <a className="btn btn-secondary btn-sm" href={enlace} target="_blank" rel="noreferrer" title="Abre la ruta completa en Google Maps (sirve para navegarla)">
                   <ExternalLink size={14} /> Abrir en Google Maps
@@ -281,13 +314,20 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
                     <span className="ruta-chofer-n">{i + 1}</span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        <Etiqueta retiro={esRetiro(v)} />
+                        <Etiqueta retiro={esRetiro(v)} postVenta={v.post_venta} />
                         <b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{v.numero_amso || v.titulo || "Viaje"}</b>
                         <span style={{ fontSize: 11, fontWeight: 700, color: ESTADO_COLOR[v.estado] || "#64748b" }}>{v.estado}</span>
                       </div>
+                      {v.numero_amso && v.titulo && !String(v.titulo).includes(v.numero_amso) && <div style={{ fontSize: 12, color: "#1f2937", overflowWrap: "anywhere" }}>{v.titulo}</div>}
+                      {v.proveedor_nombre && <div style={{ fontSize: 12, color: "#475569", overflowWrap: "anywhere" }}>Proveedor: <b>{v.proveedor_nombre}</b></div>}
                       <div style={{ fontSize: 12, color: tieneUbicacion(v) ? "#475569" : "#b45309", overflowWrap: "anywhere" }}>
                         <MapPin size={11} style={{ verticalAlign: -1 }} /> {[v.destino_direccion, v.destino_comuna].filter(Boolean).join(", ") || "Sin dirección: edítala en «Despachos» para verla en el mapa"}
                       </div>
+                      {v.notas && (
+                        <div className="ruta-chofer-nota" title="Nota del viaje">
+                          <StickyNote size={11} style={{ flexShrink: 0, marginTop: 2 }} /> <span>{v.notas}</span>
+                        </div>
+                      )}
                     </div>
                     <div className="ruta-chofer-botones">
                       <button type="button" className="btn btn-ghost btn-sm" onClick={() => mover(i, -1)} disabled={i === 0} aria-label="Subir"><ArrowUp size={14} /></button>
@@ -306,8 +346,8 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
                 <ul className="ruta-chofer-extra">
                   {fuera.map((v) => (
                     <li key={v.id}>
-                      <Etiqueta retiro={esRetiro(v)} />
-                      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{v.numero_amso || v.titulo || "Viaje"} <span style={{ color: "var(--text-muted)" }}>{v.destino_comuna || ""}</span></span>
+                      <Etiqueta retiro={esRetiro(v)} postVenta={v.post_venta} />
+                      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{v.numero_amso || v.titulo || "Viaje"} <span style={{ color: "var(--text-muted)" }}>{v.destino_comuna || ""}</span>{v.notas && <span className="ruta-chofer-nota-corta" title={v.notas}> · {v.notas}</span>}</span>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => sumar(v.id)}><Plus size={13} /> A la ruta</button>
                     </li>
                   ))}
@@ -320,11 +360,11 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
                 <div className="ruta-chofer-titulo"><Truck size={14} /> Por despachar (sin chofer) · {porDespachar.length}</div>
                 <ul className="ruta-chofer-extra ruta-chofer-pendientes">
                   {porDespachar.slice(0, 40).map((g) => (
-                    <li key={g.documento_id}>
-                      <Etiqueta retiro={false} />
-                      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{g.numero_amso || g.numero_guia || `Doc ${g.documento_id}`} <span style={{ color: "var(--text-muted)" }}>{g.cliente_nombre || ""}{g.comuna ? ` · ${g.comuna}` : ""}</span></span>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => agregarDespacho(g)} disabled={agregando === g.documento_id} title={`Asignar a ${chofer?.nombre || "este chofer"} y sumarlo a la ruta`}>
-                        {agregando === g.documento_id ? <Loader2 size={13} className="spin" /> : <Plus size={13} />} Asignar
+                    <li key={claveDe(g)}>
+                      <Etiqueta retiro={false} postVenta={g.post_venta} />
+                      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{g.numero_amso || g.numero_guia || `Doc ${g.documento_id}`} <span style={{ color: "var(--text-muted)" }}>{g.cliente_nombre || ""}{g.comuna ? ` · ${g.comuna}` : ""}</span>{g.nota && <span className="ruta-chofer-nota-corta" title={g.nota}> · {g.nota}</span>}</span>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => agregarDespacho(g)} disabled={agregando === claveDe(g)} title={`Asignar a ${chofer?.nombre || "este chofer"} y sumarlo a la ruta`}>
+                        {agregando === claveDe(g) ? <Loader2 size={13} className="spin" /> : <Plus size={13} />} Asignar
                       </button>
                     </li>
                   ))}

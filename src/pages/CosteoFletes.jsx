@@ -11,7 +11,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
-import { Truck, Upload, Search, X, FileSpreadsheet, CircleDollarSign, Link2, Trash2, Lock, Unlock, BarChart3, AlertTriangle, Eye, ExternalLink } from "lucide-react";
+import { Truck, Upload, Search, X, FileSpreadsheet, CircleDollarSign, Link2, Trash2, Lock, Unlock, BarChart3, AlertTriangle, Eye, ExternalLink, RotateCcw } from "lucide-react";
+import ConfirmModal from "../components/ConfirmModal";
+import DropdownSelect from "../components/ui/DropdownSelect";
 import TarifasFlete from "../components/TarifasFlete";
 import useAuth from "../hooks/useAuth";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
@@ -66,6 +68,14 @@ export default function CosteoFletes() {
   const [cerrando, setCerrando] = useState(null); // id de la cotización en cierre/reapertura
   const [preview, setPreview] = useState(null); // fila para la vista previa de la cotización
   const [asignando, setAsignando] = useState(null); // cobro sin match a asignar a una cotización
+  /* (2026-12-10) Pedido de Ariel: «botón en Fletes para eliminar la fila».
+     Una fila de la Conciliación es una cotización: «Quitar fila» la saca de
+     Fletes (reversible con «Ver quitadas» → «Restaurar»). En «Sin match», el
+     cobro sí se elimina. */
+  const [quitadas, setQuitadas] = useState({ listo: true, quitadas: [] });
+  const [verQuitadas, setVerQuitadas] = useState(false);
+  const [aQuitar, setAQuitar] = useState(null); // fila de la Conciliación por quitar
+  const [cobroAEliminar, setCobroAEliminar] = useState(null);
 
   useEffect(() => {
     let activo = true;
@@ -89,7 +99,9 @@ export default function CosteoFletes() {
           return [];
         });
         const cierresRows = await api.get("/fletes/cierres").catch(() => []);
+        const quitadasRes = await api.get("/fletes/quitadas").catch(() => ({ listo: false, quitadas: [] }));
         if (!activo) return;
+        setQuitadas({ listo: quitadasRes?.listo !== false, quitadas: Array.isArray(quitadasRes?.quitadas) ? quitadasRes.quitadas : [] });
         setLics(adjudicadas);
         setDocs(docsRows);
         setCobros(Array.isArray(cobrosRows) ? cobrosRows : []);
@@ -209,7 +221,13 @@ export default function CosteoFletes() {
     });
   }, [filas, segmento, filtroCruce, busqueda, fechaDesde, fechaHasta]);
 
-  const abiertas = useMemo(() => filtradas.filter((f) => !f.cierre), [filtradas]);
+  const quitadaPorLic = useMemo(() => new Map((quitadas.quitadas || []).map((q) => [Number(q.licitacion_id), q])), [quitadas]);
+  const abiertasTodas = useMemo(() => filtradas.filter((f) => !f.cierre), [filtradas]);
+  const nQuitadas = useMemo(() => abiertasTodas.filter((f) => quitadaPorLic.has(Number(f.id))).length, [abiertasTodas, quitadaPorLic]);
+  const abiertas = useMemo(
+    () => abiertasTodas.filter((f) => (verQuitadas ? quitadaPorLic.has(Number(f.id)) : !quitadaPorLic.has(Number(f.id)))),
+    [abiertasTodas, quitadaPorLic, verQuitadas],
+  );
   const cerradas = useMemo(() => filtradas.filter((f) => f.cierre), [filtradas]);
 
   // Seguimientos de los archivos cargados que no cruzan con ninguna guía.
@@ -252,6 +270,42 @@ export default function CosteoFletes() {
     } catch (e) {
       console.error(e);
       setToast({ type: "error", message: `No se pudieron eliminar los cobros de ${empresa}.` });
+    }
+  }
+
+  async function quitarFila() {
+    const f = aQuitar;
+    setAQuitar(null);
+    if (!f) return;
+    try {
+      const q = await api.post("/fletes/quitadas", { licitacion_id: Number(f.id) });
+      setQuitadas((prev) => ({ ...prev, quitadas: [...(prev.quitadas || []).filter((x) => Number(x.licitacion_id) !== Number(f.id)), q || { licitacion_id: f.id }] }));
+      setToast({ type: "success", message: `${f.codigo} salió de la Conciliación. La recuperas con «Ver quitadas».` });
+    } catch (e) {
+      setToast({ type: "error", message: e?.message || "No se pudo quitar la fila." });
+    }
+  }
+
+  async function restaurarFila(f) {
+    try {
+      await api.delete(`/fletes/quitadas/${f.id}`);
+      setQuitadas((prev) => ({ ...prev, quitadas: (prev.quitadas || []).filter((x) => Number(x.licitacion_id) !== Number(f.id)) }));
+      setToast({ type: "success", message: `${f.codigo} volvió a la Conciliación.` });
+    } catch (e) {
+      setToast({ type: "error", message: e?.message || "No se pudo restaurar la fila." });
+    }
+  }
+
+  async function eliminarCobro() {
+    const c = cobroAEliminar;
+    setCobroAEliminar(null);
+    if (!c?.id) return;
+    try {
+      await api.delete(`/fletes/cobros/${c.id}`);
+      setCobros((prev) => prev.filter((x) => x.id !== c.id));
+      setToast({ type: "success", message: `Cobro ${c.empresa} ${c.n_seguimiento} eliminado.` });
+    } catch (e) {
+      setToast({ type: "error", message: e?.message || "No se pudo eliminar el cobro." });
     }
   }
 
@@ -405,11 +459,10 @@ export default function CosteoFletes() {
           )}
           <div className="filter-field">
             <label className="filter-label">Cruce</label>
-            <select className="input" value={filtroCruce} onChange={(e) => setFiltroCruce(e.target.value)} style={{ minWidth: 130 }}>
-              <option value="todos">Todos</option>
-              <option value="con">Con match</option>
-              <option value="sin">Sin match</option>
-            </select>
+            <DropdownSelect
+              value={filtroCruce} onChange={setFiltroCruce} minWidth={140}
+              options={[{ value: "todos", label: "Todos" }, { value: "con", label: "Con match" }, { value: "sin", label: "Sin match" }]}
+            />
           </div>
           <div className="filter-field">
             <label className="filter-label">Empresa de despacho</label>
@@ -436,16 +489,43 @@ export default function CosteoFletes() {
         <div className="surface" style={{ marginTop: 14, overflowX: "auto" }}>
           {loading ? (
             <div style={{ padding: "36px 24px", color: "var(--text-muted)" }}>Cargando adjudicadas…</div>
-          ) : abiertas.length === 0 ? (
-            <div style={{ padding: "36px 24px", color: "var(--text-muted)" }}>Sin cotizaciones para el filtro.</div>
           ) : (
-            <TablaCosteo filas={abiertas} onPreview={setPreview} accion={(f) => (
-              <button className="btn btn-sm btn-secondary" disabled={cerrando === f.id} onClick={() => cerrarCosteo(f)}
-                title="Cerrar la conciliación y moverla a Análisis"
-                style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
-                <Lock size={12} /> {cerrando === f.id ? "…" : "Cerrar"}
-              </button>
-            )} />
+            <>
+              {(nQuitadas > 0 || verQuitadas) && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px 0", fontSize: 12.5, color: "var(--text-muted)" }}>
+                  <span>{verQuitadas ? "Filas quitadas de la Conciliación: «Restaurar» las devuelve." : `${nQuitadas} fila${nQuitadas === 1 ? "" : "s"} quitada${nQuitadas === 1 ? "" : "s"} de la Conciliación.`}</span>
+                  <button type="button" className={`btn btn-sm ${verQuitadas ? "btn-primary" : "btn-secondary"}`} onClick={() => setVerQuitadas(!verQuitadas)}>
+                    {verQuitadas ? "Volver a la Conciliación" : `Ver quitadas (${nQuitadas})`}
+                  </button>
+                </div>
+              )}
+              {abiertas.length === 0 ? (
+                <div style={{ padding: "36px 24px", color: "var(--text-muted)" }}>{verQuitadas ? "No hay filas quitadas para el filtro." : "Sin cotizaciones para el filtro."}</div>
+              ) : (
+                <TablaCosteo filas={abiertas} onPreview={setPreview} accion={(f) => (
+                  verQuitadas ? (
+                    <button className="btn btn-sm btn-secondary" onClick={() => restaurarFila(f)}
+                      title="Devolver esta cotización a la Conciliación"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+                      <RotateCcw size={12} /> Restaurar
+                    </button>
+                  ) : (
+                    <div style={{ display: "flex", gap: 5, justifyContent: "center", flexWrap: "wrap" }}>
+                      <button className="btn btn-sm btn-secondary" disabled={cerrando === f.id} onClick={() => cerrarCosteo(f)}
+                        title="Cerrar la conciliación y moverla a Análisis"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+                        <Lock size={12} /> {cerrando === f.id ? "…" : "Cerrar"}
+                      </button>
+                      <button className="btn btn-sm btn-ghost btn-quitar-fila-flete" onClick={() => setAQuitar(f)} disabled={!quitadas.listo}
+                        title={quitadas.listo ? "Quitar esta fila de Fletes (la cotización no se borra; se puede restaurar)" : "Falta aplicar la migración 20261210_fletes_quitadas.sql"}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--danger)" }}>
+                        <Trash2 size={12} /> Quitar fila
+                      </button>
+                    </div>
+                  )
+                )} />
+              )}
+            </>
           )}
         </div>
       )}
@@ -580,11 +660,18 @@ export default function CosteoFletes() {
                     <td style={{ fontSize: 12, maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.archivo}>{c.archivo || "—"}</td>
                     <td style={{ fontSize: 12, whiteSpace: "nowrap" }}>{fmtFecha(c.created_at)}</td>
                     <td style={{ textAlign: "center" }}>
-                      <button className="btn btn-sm btn-secondary" onClick={() => setAsignando(c)}
-                        title="Asignar este cobro a la guía de una cotización"
-                        style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
-                        <Link2 size={12} /> Asignar
-                      </button>
+                      <div style={{ display: "flex", gap: 5, justifyContent: "center", flexWrap: "wrap" }}>
+                        <button className="btn btn-sm btn-secondary" onClick={() => setAsignando(c)}
+                          title="Asignar este cobro a la guía de una cotización"
+                          style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
+                          <Link2 size={12} /> Asignar
+                        </button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => setCobroAEliminar(c)} disabled={!c.id}
+                          title="Eliminar este cobro de los archivos cargados"
+                          style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--danger)" }}>
+                          <Trash2 size={12} /> Eliminar
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -634,6 +721,22 @@ export default function CosteoFletes() {
         />
       )}
 
+      <ConfirmModal
+        open={!!aQuitar}
+        title="¿Quitar esta fila de Fletes?"
+        message={aQuitar ? `${aQuitar.codigo} (${aQuitar.cliente}) sale de la Conciliación. La cotización no se borra y la puedes restaurar con «Ver quitadas».` : ""}
+        confirmText="Quitar fila"
+        onConfirm={quitarFila}
+        onCancel={() => setAQuitar(null)}
+      />
+      <ConfirmModal
+        open={!!cobroAEliminar}
+        title="¿Eliminar este cobro?"
+        message={cobroAEliminar ? `Se elimina el cobro de ${cobroAEliminar.empresa} N° ${cobroAEliminar.n_seguimiento} (${fmtCLP(cobroAEliminar.monto)}). Si vuelves a cargar el archivo, reaparece.` : ""}
+        confirmText="Eliminar"
+        onConfirm={eliminarCobro}
+        onCancel={() => setCobroAEliminar(null)}
+      />
       {toast && (
         <div onClick={() => setToast(null)}
           style={{

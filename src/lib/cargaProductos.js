@@ -71,7 +71,13 @@ export function leerPlanillaProductos(raw) {
   }
 
   const estadosInvalidos = [];
-  const filas = lista.map((row) => {
+  // (2026-12-10) Celdas de precio o medida que no se entienden como número: la
+  // carga las salta en silencio; la simulación las muestra.
+  const valoresIgnorados = [];
+  // SheetJS deja en cada fila su posición real en la hoja (`__rowNum__`, desde 0).
+  const filaDe = (row, i) => (Number.isInteger(row?.__rowNum__) ? row.__rowNum__ + 1 : i + 2);
+  const skuDe = (row) => String(row?.[titulos.find((t) => claveColumna(t) === "sku")] ?? "").trim();
+  const leidas = lista.map((row, i) => {
     const out = {};
     for (const [k, v] of Object.entries(row || {})) {
       const key = claveColumna(k);
@@ -83,25 +89,28 @@ export function leerPlanillaProductos(raw) {
       // miles y comas decimales. Así "$23.482" → 23482.
       if (COLUMNAS_PRECIO.includes(key)) {
         const limpioNum = String(val).replace(/[^\d.,-]/g, "");
-        if (limpioNum === "") continue;
+        if (limpioNum === "") { valoresIgnorados.push({ sku: skuDe(row), columna: key, valor: String(val), fila: filaDe(row, i) }); continue; }
         const n = Number(limpioNum.replace(/\./g, "").replace(",", "."));
-        if (!Number.isFinite(n)) continue;
+        if (!Number.isFinite(n)) { valoresIgnorados.push({ sku: skuDe(row), columna: key, valor: String(val), fila: filaDe(row, i) }); continue; }
         val = Math.round(n);
       }
       if (COLUMNAS_DECIMALES.includes(key)) {
         const n = parseDecimal(val);
-        if (n == null || n < 0) continue;
+        if (n == null || n < 0) { valoresIgnorados.push({ sku: skuDe(row), columna: key, valor: String(val), fila: filaDe(row, i) }); continue; }
         val = n;
       }
       if (key === "estado") {
         const canon = estadoCanonico(val);
-        if (!canon) { estadosInvalidos.push({ sku: String(row?.[titulos.find((t) => claveColumna(t) === "sku")] ?? "").trim(), valor: String(val) }); continue; }
+        if (!canon) { estadosInvalidos.push({ sku: skuDe(row), valor: String(val) }); continue; }
         val = canon;
       }
       out[key] = val;
     }
-    return out;
-  }).filter((r) => r.sku);
+    return { out, fila: filaDe(row, i) };
+  }).filter((x) => x.out.sku);
+  const filas = leidas.map((x) => x.out);
+  // (2026-12-10) N° de fila en la planilla (la 1 son los títulos), en el mismo orden que `filas`.
+  const numerosFila = leidas.map((x) => x.fila);
 
   // SKU repetidos dentro del archivo: la base no los permite y uno solo hace
   // fallar el lote completo.
@@ -121,6 +130,8 @@ export function leerPlanillaProductos(raw) {
   const claves = new Set(reconocidas.map((c) => c.clave));
   return {
     filas,
+    numerosFila,
+    valoresIgnorados: valoresIgnorados.filter((v) => v.sku),
     reconocidas,
     ignoradas,
     faltantes: COLUMNAS_PLANTILLA.filter((c) => !claves.has(c)),

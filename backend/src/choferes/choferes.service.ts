@@ -9,6 +9,7 @@ import * as crypto from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { plantillaBienvenidaChofer } from '../correos/correos.templates';
+import { direccionesDe } from '../proveedores/proveedor-direcciones';
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12h
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -130,6 +131,20 @@ function fechaIso(v: any): string | null {
   const s = String(v ?? '').trim().slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
 }
+
+/* (2026-12-10) Proveedor en viaje libre y retiro, «Post Venta» y más de un
+   despacho por guía (puntos 10 y 14 del lote). Migración
+   20261210_despachos_proveedores_postventa.sql: sin ella todo lo anterior
+   sigue igual y lo nuevo avisa qué falta. */
+export const MIGRACION_DESPACHOS_1210 =
+  'Falta aplicar la migración 20261210_despachos_proveedores_postventa.sql en Supabase: sin ella no hay proveedor en el viaje, «Post Venta» ni más de un despacho por guía.';
+const COLS_1210 = ['proveedor_id', 'proveedor_nombre', 'post_venta', 'postventa_solicitud_id', 'despacho_adicional_id'];
+function sinCols1210(fila: Record<string, any>) {
+  const out = { ...fila };
+  for (const c of COLS_1210) delete out[c];
+  return out;
+}
+const textoCorto = (v: any, max: number) => String(v ?? '').trim().slice(0, max);
 
 // ── Fotos del despacho (bucket privado, URLs firmadas) ──────────────────
 const BUCKET_VIAJES = 'viajes';
@@ -485,15 +500,19 @@ export class ChoferesService {
     if (internas.length === 0) return [];
 
     const docIds = internas.map((d: any) => d.id);
-    // Excluir las que ya tienen un viaje activo.
+    // (2026-12-10) Punto 14: «Permitir agregar más de un despacho a una misma
+    // guía». Antes se excluían las guías con un viaje activo; ahora salen
+    // todas y se indica cuántos despachos en curso tienen.
     const { data: viajesActivos } = await this.client
       .from('viajes')
       .select('licitacion_documento_id, estado')
       .in('licitacion_documento_id', docIds)
       .in('estado', ESTADOS_ACTIVOS);
-    const ocupadas = new Set(
-      (viajesActivos || []).map((v: any) => v.licitacion_documento_id),
-    );
+    const enCurso = new Map<number, number>();
+    for (const v of (viajesActivos || []) as any[]) {
+      const k = Number(v.licitacion_documento_id);
+      enCurso.set(k, (enCurso.get(k) || 0) + 1);
+    }
 
     const licIds = [...new Set(internas.map((d: any) => d.licitacion_id).filter(Boolean))];
     const { data: lics } = licIds.length
@@ -505,7 +524,6 @@ export class ChoferesService {
     const licMap = new Map((lics || []).map((l: any) => [l.id, l]));
 
     return internas
-      .filter((d: any) => !ocupadas.has(d.id))
       .map((d: any) => {
         const lic: any = licMap.get(d.licitacion_id) || {};
         return {
@@ -517,8 +535,11 @@ export class ChoferesService {
           id_licitacion: lic.id_licitacion || null,
           cliente_nombre: lic.nombre_entidad || lic.nombre || null,
           comuna: lic.comuna || null,
+          despachos_en_curso: enCurso.get(Number(d.id)) || 0,
         };
-      });
+      })
+      // Primero las que aún no tienen despacho en curso (lo de siempre).
+      .sort((a: any, b: any) => Number(a.despachos_en_curso > 0) - Number(b.despachos_en_curso > 0));
   }
 
   // Despachos "Por despachar": guías de despacho interno que aún NO tienen
@@ -535,7 +556,9 @@ export class ChoferesService {
     if (error) throw new BadRequestException(error.message);
     const descartadas = await this.idsDescartados();
     const internas = (docs || []).filter((d: any) => esInterno(d.empresa_despacho) && !descartadas.has(Number(d.id)));
-    if (internas.length === 0) return [];
+    // (2026-12-10) Más los despachos adicionales sin chofer (p. ej. pedidos desde Postventa).
+    const adicionales = await this.adicionalesPendientes();
+    if (internas.length === 0) return adicionales;
 
     const docIds = internas.map((d: any) => d.id);
     // Excluir las que ya tienen CUALQUIER viaje (de cualquier estado): una vez
@@ -558,7 +581,7 @@ export class ChoferesService {
       : { data: [] as any[] };
     const licMap = new Map((lics || []).map((l: any) => [l.id, l]));
 
-    return internas
+    const guias = internas
       .filter((d: any) => !yaAsignadas.has(d.id))
       .map((d: any) => {
         const lic: any = licMap.get(d.licitacion_id) || {};
@@ -574,6 +597,75 @@ export class ChoferesService {
           estado: 'Por despachar',
         };
       });
+    return [...adicionales, ...guias];
+  }
+
+  /* ── Despachos adicionales de una guía (2026-12-10) ─────────────────────
+     Pedido de Ariel (punto 14): «Permitir agregar más de un despacho a una
+     misma guía de despacho. Permitir agregar nota y agregar check "Post
+     Venta". Adicionalmente este nuevo despacho se puede agregar mediante
+     ticket post venta». Los que pide Postventa llegan sin chofer y esperan
+     en «Por despachar» (tabla despachos_adicionales); al asignarles chofer
+     pasan a ser un viaje. Sin la migración: ninguno. */
+  private async adicionalesPendientes(): Promise<any[]> {
+    const { data, error } = await this.client
+      .from('despachos_adicionales')
+      .select('id, documento_id, nota, post_venta, postventa_solicitud_id, creado_por, created_at')
+      .is('viaje_id', null)
+      .is('descartado_at', null)
+      .order('created_at', { ascending: false })
+      .limit(300);
+    if (error || !data?.length) return [];
+    const docIds = [...new Set(data.map((a: any) => Number(a.documento_id)))];
+    const { data: docs } = await this.client
+      .from('licitacion_documentos')
+      .select('id, licitacion_id, numero, fecha_oc, n_seguimiento')
+      .in('id', docIds);
+    const docMap = new Map((docs || []).map((d: any) => [Number(d.id), d]));
+    const licIds = [...new Set((docs || []).map((d: any) => d.licitacion_id).filter(Boolean))];
+    const { data: lics } = licIds.length
+      ? await this.client.from('licitaciones').select('id, id_licitacion, nombre, nombre_entidad, comuna').in('id', licIds)
+      : { data: [] as any[] };
+    const licMap = new Map((lics || []).map((l: any) => [l.id, l]));
+    return data.map((a: any) => {
+      const d: any = docMap.get(Number(a.documento_id)) || {};
+      const lic: any = licMap.get(d.licitacion_id) || {};
+      return {
+        adicional_id: Number(a.id),
+        documento_id: Number(a.documento_id),
+        numero_amso: d.n_seguimiento || null,
+        numero_guia: d.numero || null,
+        fecha_guia: a.created_at || d.fecha_oc || null,
+        licitacion_id: d.licitacion_id || null,
+        id_licitacion: lic.id_licitacion || null,
+        cliente_nombre: lic.nombre_entidad || lic.nombre || null,
+        comuna: lic.comuna || null,
+        estado: 'Por despachar',
+        post_venta: a.post_venta === true,
+        nota: a.nota || null,
+        postventa_solicitud_id: a.postventa_solicitud_id != null ? Number(a.postventa_solicitud_id) : null,
+        creado_por: a.creado_por || null,
+      };
+    });
+  }
+
+  /* Proveedores con sus direcciones, para elegir en un viaje libre o un
+     retiro (punto 10). Solo lo necesario para el selector. */
+  async proveedoresParaViajes() {
+    const { data, error } = await this.client
+      .from('proveedores')
+      .select('*')
+      .order('razon_social', { ascending: true })
+      .range(0, 1999);
+    if (error) throw new BadRequestException(error.message);
+    return (data || []).map((p: any) => ({
+      id: Number(p.id),
+      razon_social: p.razon_social || '',
+      rut: p.rut || null,
+      contacto: p.contacto || null,
+      telefono: p.telefono || null,
+      direcciones: direccionesDe(p),
+    }));
   }
 
   /* (2026-12-08) Guías quitadas del listado «Por despachar» (sin la tabla, ninguna). */
@@ -590,17 +682,35 @@ export class ChoferesService {
     let ids: number[] = (Array.isArray(body?.documento_ids) ? body.documento_ids : [])
       .map((x: any) => Number(x))
       .filter((n: number) => Number.isInteger(n) && n > 0);
-    if (body?.todos === true) ids = (await this.listarDespachosPendientes()).map((g: any) => Number(g.documento_id));
+    // (2026-12-10) Los despachos adicionales (Post Venta) se quitan por su id, sin tocar la guía.
+    let adicionales: number[] = (Array.isArray(body?.adicional_ids) ? body.adicional_ids : [])
+      .map((x: any) => Number(x))
+      .filter((n: number) => Number.isInteger(n) && n > 0);
+    if (body?.todos === true) {
+      const pendientes = await this.listarDespachosPendientes();
+      ids = pendientes.filter((g: any) => !g.adicional_id).map((g: any) => Number(g.documento_id));
+      adicionales = pendientes.filter((g: any) => g.adicional_id).map((g: any) => Number(g.adicional_id));
+    }
     ids = [...new Set(ids)].slice(0, 2000);
-    if (!ids.length) throw new BadRequestException('No hay despachos que quitar del listado.');
-    const motivo = String(body?.motivo || '').trim().slice(0, 300) || null;
+    adicionales = [...new Set(adicionales)].slice(0, 2000);
+    if (!ids.length && !adicionales.length) throw new BadRequestException('No hay despachos que quitar del listado.');
     const ahora = new Date().toISOString();
+    if (adicionales.length) {
+      const { error: eA } = await this.client
+        .from('despachos_adicionales')
+        .update({ descartado_at: ahora, descartado_por: autorEmail || null })
+        .in('id', adicionales)
+        .is('viaje_id', null);
+      if (eA) throw new BadRequestException(faltaEsquema(eA) ? MIGRACION_DESPACHOS_1210 : eA.message);
+    }
+    if (!ids.length) return { ok: true, quitados: adicionales.length };
+    const motivo = String(body?.motivo || '').trim().slice(0, 300) || null;
     const { error } = await this.client
       .from('despachos_descartados')
       .upsert(ids.map((documento_id) => ({ documento_id, descartado_por: autorEmail || null, descartado_at: ahora, motivo })), { onConflict: 'documento_id' });
     if (error) throw new BadRequestException(faltaEsquema(error) ? MIGRACION_RUTAS : error.message);
-    this.logger.log(`Despachos: ${ids.length} guía(s) interna(s) quitadas del listado por ${autorEmail}`);
-    return { ok: true, quitados: ids.length };
+    this.logger.log(`Despachos: ${ids.length} guía(s) interna(s) y ${adicionales.length} adicional(es) quitados del listado por ${autorEmail}`);
+    return { ok: true, quitados: ids.length + adicionales.length };
   }
 
   /** Las guías quitadas del listado (para devolverlas). */
@@ -625,6 +735,10 @@ export class ChoferesService {
     q = todos ? q.gt('documento_id', 0) : q.in('documento_id', ids);
     const { error } = await q;
     if (error) throw new BadRequestException(faltaEsquema(error) ? MIGRACION_RUTAS : error.message);
+    // (2026-12-10) «Devolver los quitados» también devuelve los adicionales sin chofer (sin la tabla, nada).
+    if (todos) {
+      await this.client.from('despachos_adicionales').update({ descartado_at: null, descartado_por: null }).not('descartado_at', 'is', null).is('viaje_id', null);
+    }
     return { ok: true };
   }
 
@@ -710,26 +824,59 @@ export class ChoferesService {
     const tipo = TIPOS_VIAJE.includes(body?.tipo) ? body.tipo : 'despacho';
     if (tipo === 'retiro') {
       if (body?.licitacion_documento_id) throw new BadRequestException('Un retiro no se vincula a una guía de despacho.');
-      if (!row.titulo && !row.destino_direccion) throw new BadRequestException('Un retiro necesita al menos un título o la dirección donde se retira.');
+      if (!row.titulo && !row.destino_direccion && !body?.proveedor_id) throw new BadRequestException('Un retiro necesita al menos un título, el proveedor o la dirección donde se retira.');
       row.tipo = 'retiro';
-      if (!row.titulo) row.titulo = `Retiro en ${row.destino_direccion}`;
+      // (2026-12-10) El título por omisión se arma más abajo (con el proveedor, si hay).
     }
     const ruta = fechaIso(body?.ruta_fecha);
     if (ruta) row.ruta_fecha = ruta;
 
-    const docId = body?.licitacion_documento_id ? Number(body.licitacion_documento_id) : null;
+    // (2026-12-10) Despacho adicional pendiente (p. ej. pedido desde Postventa):
+    // se le asigna chofer y hereda su guía, su nota y la marca «Post Venta».
+    let adicional: any = null;
+    const adicionalId = Number(body?.despacho_adicional_id) || null;
+    if (adicionalId) {
+      const { data: a, error: eA } = await this.client.from('despachos_adicionales').select('*').eq('id', adicionalId).maybeSingle();
+      if (eA) throw new BadRequestException(faltaEsquema(eA) ? MIGRACION_DESPACHOS_1210 : eA.message);
+      if (!a) throw new NotFoundException('Ese despacho adicional ya no existe.');
+      if (a.viaje_id) throw new BadRequestException('Ese despacho adicional ya tiene chofer: recarga la pantalla.');
+      if (a.descartado_at) throw new BadRequestException('Ese despacho adicional se quitó del listado.');
+      adicional = a;
+      row.despacho_adicional_id = adicionalId;
+      row.post_venta = a.post_venta === true;
+      if (a.postventa_solicitud_id != null) row.postventa_solicitud_id = Number(a.postventa_solicitud_id);
+      if (!row.notas && a.nota) row.notas = String(a.nota);
+    }
+    // Casilla «Post Venta» al crear el despacho (punto 14).
+    if (body?.post_venta === true) row.post_venta = true;
+
+    // (2026-12-10) Proveedor en un viaje libre o un retiro (punto 10): su
+    // dirección elegida ya viene en destino_direccion; acá queda el vínculo.
+    const proveedorId = Number(body?.proveedor_id) || null;
+    if (proveedorId && !body?.licitacion_documento_id && !adicional) {
+      const { data: prov } = await this.client.from('proveedores').select('id, razon_social').eq('id', proveedorId).maybeSingle();
+      if (!prov) throw new BadRequestException('El proveedor elegido no existe.');
+      row.proveedor_id = Number(prov.id);
+      row.proveedor_nombre = textoCorto(prov.razon_social, 200) || null;
+      if (!row.titulo) row.titulo = `${tipo === 'retiro' ? 'Retiro' : 'Viaje'} · ${row.proveedor_nombre}`;
+    }
+    if (tipo === 'retiro' && !row.titulo && row.destino_direccion) row.titulo = `Retiro en ${row.destino_direccion}`;
+
+    const docId = adicional ? Number(adicional.documento_id) : body?.licitacion_documento_id ? Number(body.licitacion_documento_id) : null;
     if (docId) {
       const { data: guia } = await this.client
         .from('licitacion_documentos')
         .select('id, tipo, empresa_despacho, n_seguimiento, numero, licitacion_id')
         .eq('id', docId)
         .maybeSingle();
-      if (!guia || guia.tipo !== 'guia_despacho' || !esInterno(guia.empresa_despacho)) {
+      // Un adicional de Postventa puede ir sobre una guía de otra empresa de
+      // despacho (el re-envío lo hace un chofer propio); el resto, solo internas.
+      if (!guia || guia.tipo !== 'guia_despacho' || (!adicional && !esInterno(guia.empresa_despacho))) {
         throw new BadRequestException('La guía indicada no es un despacho interno.');
       }
       row.licitacion_documento_id = docId;
       row.numero_amso = guia.n_seguimiento || null;
-      if (!row.titulo) row.titulo = `Despacho ${guia.n_seguimiento || guia.numero || docId}`;
+      if (!row.titulo) row.titulo = `${row.post_venta ? 'Post Venta · ' : ''}Despacho ${guia.n_seguimiento || guia.numero || docId}`;
     } else if (!row.titulo && !row.destino_direccion) {
       throw new BadRequestException(
         'Un viaje libre necesita al menos un título o una dirección de destino.',
@@ -737,27 +884,44 @@ export class ChoferesService {
     }
 
     let { data, error } = await this.client.from('viajes').insert(row).select().single();
+    // (2026-12-10) Sin la migración del 10-12: «Post Venta» y los adicionales
+    // no se pueden guardar; el proveedor se omite (su dirección ya va en el destino).
+    let fila: Record<string, any> = row;
+    if (error && faltaEsquema(error) && COLS_1210.some((c) => c in fila)) {
+      if (fila.post_venta || fila.despacho_adicional_id) throw new BadRequestException(MIGRACION_DESPACHOS_1210);
+      fila = sinCols1210(fila);
+      ({ data, error } = await this.client.from('viajes').insert(fila).select().single());
+    }
     // (2026-12-08) Sin la migración de rutas: un retiro no se puede guardar; un despacho sí, sin esas columnas.
-    if (error && faltaEsquema(error) && (row.tipo || row.ruta_fecha)) {
-      if (row.tipo === 'retiro') throw new BadRequestException(MIGRACION_RUTAS);
-      const { tipo: _t, ruta_fecha: _r, ...sinRuta } = row;
+    if (error && faltaEsquema(error) && (fila.tipo || fila.ruta_fecha)) {
+      if (fila.tipo === 'retiro') throw new BadRequestException(MIGRACION_RUTAS);
+      const { tipo: _t, ruta_fecha: _r, ...sinRuta } = fila;
       ({ data, error } = await this.client.from('viajes').insert(sinRuta).select().single());
     }
     // Si la migración de carga aún no se aplicó, reintentar sin esos campos.
     if (error && ((error as any).code === '42703' || /column .* does not exist/i.test(error.message))) {
-      const { bultos, detalle_carga, tipo: _t2, ruta_fecha: _r2, ...sinCarga } = row;
+      const { bultos, detalle_carga, tipo: _t2, ruta_fecha: _r2, ...sinCarga } = fila;
       ({ data, error } = await this.client.from('viajes').insert(sinCarga).select().single());
     }
     if (error) {
       if ((error as any).code === '23505') {
-        throw new BadRequestException('Esa guía ya tiene un viaje activo asignado.');
+        // (2026-12-10) La migración del 10-12 quita esta restricción (más de un despacho por guía).
+        throw new BadRequestException(`Esa guía ya tiene un viaje activo asignado. ${MIGRACION_DESPACHOS_1210}`);
       }
       throw new BadRequestException(error.message);
+    }
+    // (2026-12-10) El adicional queda con su viaje: sale de «Por despachar».
+    if (adicional) {
+      const { error: eU } = await this.client
+        .from('despachos_adicionales')
+        .update({ viaje_id: data.id, asignado_at: new Date().toISOString() })
+        .eq('id', adicional.id);
+      if (eU) this.logger.warn(`Despacho adicional ${adicional.id}: no se pudo marcar con su viaje ${data.id}: ${eU.message}`);
     }
     await this.client.from('viaje_eventos').insert({
       viaje_id: data.id,
       estado: 'Asignado',
-      nota: `${row.tipo === 'retiro' ? 'Retiro' : 'Viaje'} asignado a ${chofer.nombre}.`,
+      nota: `${row.tipo === 'retiro' ? 'Retiro' : 'Viaje'}${row.post_venta ? ' Post Venta' : ''} asignado a ${chofer.nombre}.${row.postventa_solicitud_id ? ` Viene de la solicitud de postventa N° ${row.postventa_solicitud_id}.` : ''}`,
       autor: creadoPor || null,
     });
     return data;
@@ -807,11 +971,32 @@ export class ChoferesService {
     }
     if (body?.detalle_carga !== undefined)
       patch.detalle_carga = String(body.detalle_carga || '').trim() || null;
+    // (2026-12-10) «Post Venta» y proveedor (viaje libre / retiro).
+    if (body?.post_venta !== undefined) patch.post_venta = body.post_venta === true;
+    if (body?.proveedor_id !== undefined) {
+      const provId = Number(body.proveedor_id) || null;
+      if (provId) {
+        const { data: prov } = await this.client.from('proveedores').select('id, razon_social').eq('id', provId).maybeSingle();
+        if (!prov) throw new BadRequestException('El proveedor elegido no existe.');
+        patch.proveedor_id = Number(prov.id);
+        patch.proveedor_nombre = textoCorto(prov.razon_social, 200) || null;
+      } else {
+        patch.proveedor_id = null;
+        patch.proveedor_nombre = null;
+      }
+    }
 
-    let { error } = await this.client.from('viajes').update(patch).eq('id', id);
+    let fila: Record<string, any> = patch;
+    let { error } = await this.client.from('viajes').update(fila).eq('id', id);
+    // (2026-12-10) Sin la migración del 10-12: «Post Venta» no se puede guardar; el proveedor se omite.
+    if (error && faltaEsquema(error) && COLS_1210.some((c) => c in fila)) {
+      if (fila.post_venta === true) throw new BadRequestException(MIGRACION_DESPACHOS_1210);
+      fila = sinCols1210(fila);
+      ({ error } = await this.client.from('viajes').update(fila).eq('id', id));
+    }
     // Fallback si las columnas de carga aún no existen (migración pendiente).
     if (error && ((error as any).code === '42703' || /column .* does not exist/i.test(error.message))) {
-      const { bultos, detalle_carga, ...sinCarga } = patch;
+      const { bultos, detalle_carga, ...sinCarga } = fila;
       ({ error } = await this.client.from('viajes').update(sinCarga).eq('id', id));
     }
     if (error) throw new BadRequestException(error.message);

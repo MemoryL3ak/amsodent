@@ -44,6 +44,13 @@ export class GestionComprasController {
     return this.extras.asignar(body, email(req));
   }
 
+  /* (2026-12-10) Consolidado: «Pedido Gestionado» (cotización × producto). */
+  @Put('pedidos-gestionados')
+  pedidoGestionado(@Body() body: any, @Req() req: any) {
+    exigirCompleto(req);
+    return this.extras.marcarPedidoGestionado(body, email(req));
+  }
+
   // Alta rápida de un proveedor sin salir de Gestión de compras.
   @Post('proveedores')
   crearProveedor(@Body() body: any, @Req() req: any) {

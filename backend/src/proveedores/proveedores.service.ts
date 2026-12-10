@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
+import { direccionPrincipal, direccionesDe, normalizarDirecciones, textoDireccion } from './proveedor-direcciones';
 
 // Condiciones de compra acordadas con el proveedor (2026-09-16).
 const CONDICIONES_COMPRA = ['credito', 'contado', 'tarjeta_credito'];
@@ -14,7 +15,8 @@ export class ProveedoresService {
       .select('*')
       .order('razon_social', { ascending: true });
     if (error) throw new BadRequestException(error.message);
-    return data || [];
+    // (2026-12-10) Siempre con su lista de direcciones (la de siempre si aún no tiene lista).
+    return (data || []).map((p: any) => ({ ...p, direcciones: direccionesDe(p) }));
   }
 
   async findOne(id: number) {
@@ -24,7 +26,7 @@ export class ProveedoresService {
       .eq('id', id)
       .single();
     if (error) throw new BadRequestException(error.message);
-    return data;
+    return data ? { ...data, direcciones: direccionesDe(data) } : data;
   }
 
   private normalizar(body: any) {
@@ -48,6 +50,8 @@ export class ProveedoresService {
 
     const condiciones = ProveedoresService.condicionesDe(body);
     const preferida = condiciones.find((c) => c.preferida) || condiciones[0] || null;
+    // (2026-12-10) Punto 11: varias direcciones; `direccion` guarda la principal.
+    const direcciones = normalizarDirecciones(body);
 
     return {
       razon_social: String(body?.razon_social || '').trim(),
@@ -55,7 +59,8 @@ export class ProveedoresService {
       correo: String(body?.correo || '').trim(),
       telefono: String(body?.telefono || '').trim(),
       contacto: String(body?.contacto || '').trim(),
-      direccion: String(body?.direccion || '').trim(),
+      direccion: textoDireccion(direccionPrincipal(direcciones)),
+      direcciones,
       rubro: String(body?.rubro || '').trim(),
       observaciones: String(body?.observaciones || '').trim(),
       marcas: lista(body?.marcas),
@@ -117,6 +122,29 @@ export class ProveedoresService {
     const msg = [error?.message, error?.details, error?.hint].filter(Boolean).join(' ').toLowerCase();
     return /condicion_compra|credito_dias/.test(msg) && /column|schema cache/.test(msg);
   }
+  /* (2026-12-10) Sin la migración 20261210_despachos_proveedores_postventa.sql
+     no existe `direcciones`: se guarda solo la principal en `direccion`. */
+  private faltaDirecciones(error: any) {
+    const msg = [error?.code, error?.message, error?.details, error?.hint].filter(Boolean).join(' ').toLowerCase();
+    return /direcciones/.test(msg) && /column|schema cache|42703|pgrst204/.test(msg);
+  }
+  private sinDirecciones(fila: Record<string, any>) {
+    const { direcciones, ...resto } = fila;
+    return resto;
+  }
+  /* Guarda probando sin lo que falte en la base (condiciones, direcciones). */
+  private async guardarTolerante(f: Record<string, any>, op: (f: Record<string, any>) => PromiseLike<{ data: any; error: any }>) {
+    let fila = f;
+    let { data, error } = await op(fila);
+    for (let i = 0; i < 2 && error; i++) {
+      if (this.faltaDirecciones(error) && 'direcciones' in fila) fila = this.sinDirecciones(fila);
+      else if (this.faltaColumna(error) && 'condicion_compra' in fila) fila = this.sinCondicion(fila);
+      else break;
+      ({ data, error } = await op(fila));
+    }
+    if (error) throw new BadRequestException(error.message);
+    return data ? { ...data, direcciones: direccionesDe(data) } : data;
+  }
 
   async create(body: any, creadoPor: string) {
     const fila = this.normalizar(body);
@@ -127,10 +155,7 @@ export class ProveedoresService {
         .insert([{ ...f, creado_por: creadoPor }])
         .select()
         .single();
-    let { data, error } = await insertar(fila);
-    if (error && this.faltaColumna(error)) ({ data, error } = await insertar(this.sinCondicion(fila)));
-    if (error) throw new BadRequestException(error.message);
-    return data;
+    return this.guardarTolerante(fila, insertar);
   }
 
   async update(id: number, body: any) {
@@ -143,10 +168,7 @@ export class ProveedoresService {
         .eq('id', id)
         .select()
         .single();
-    let { data, error } = await actualizar(fila);
-    if (error && this.faltaColumna(error)) ({ data, error } = await actualizar(this.sinCondicion(fila)));
-    if (error) throw new BadRequestException(error.message);
-    return data;
+    return this.guardarTolerante(fila, actualizar);
   }
 
   async remove(id: number) {

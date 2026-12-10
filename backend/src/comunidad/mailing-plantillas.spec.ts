@@ -14,7 +14,7 @@ describe('Plantillas de campaña del mailing', () => {
       if (propio !== undefined) return [c.clave, propio];
       if (c.tipo === 'url') return [c.clave, `https://sitio.cl/${c.clave}`];
       if (c.tipo === 'lineas') return [c.clave, `Primera de ${c.clave}\n\n  Segunda de ${c.clave}  `];
-      if (c.tipo === 'productos') return [c.clave, [{ nombre: 'Producto Uno', descripcion: 'Descripción uno', precio: '$1.000', imagen: 'https://sitio.cl/uno.jpg', enlace: 'sitio.cl/uno' }]];
+      if (c.tipo === 'productos') return [c.clave, [{ nombre: 'Producto Uno', descripcion: 'Descripción uno', precio_normal: '$1.200', precio_oferta: '$1.000', imagen: 'https://sitio.cl/uno.jpg', enlace: 'sitio.cl/uno' }]];
       if (c.tipo === 'parrafo') return [c.clave, `Hola {nombre}:\n\nTexto de ${c.clave}.`];
       return [c.clave, `Valor de ${c.clave}`];
     }));
@@ -90,7 +90,7 @@ describe('Plantillas de campaña del mailing', () => {
 
   it.each(CLAVES_PLANTILLA)('%s: lo que escribe la persona sale escapado, en todos los campos', (clave) => {
     const malo = '<script>alert(1)</script> "comillas" & <b>negrita</b>';
-    const v = validarPlantilla(clave, lleno(clave, (c) => (c.tipo === 'texto' || c.tipo === 'parrafo' || c.tipo === 'lineas' ? malo : c.tipo === 'productos' ? [{ nombre: malo, descripcion: malo, precio: malo, imagen: 'https://sitio.cl/a.jpg?x="><script>', enlace: '' }] : undefined)));
+    const v = validarPlantilla(clave, lleno(clave, (c) => (c.tipo === 'texto' || c.tipo === 'parrafo' || c.tipo === 'lineas' ? malo : c.tipo === 'productos' ? [{ nombre: malo, descripcion: malo, precio_normal: malo, precio_oferta: malo, imagen: 'https://sitio.cl/a.jpg?x="><script>', enlace: '' }] : undefined)));
     const html = htmlPlantilla(clave, v.datos, { nombre: '<img src=x onerror=alert(1)>' }, marco);
     expect(html).not.toContain('<script');
     expect(html).not.toContain('<b>negrita');
@@ -114,10 +114,14 @@ describe('Plantillas de campaña del mailing', () => {
 
   it('productos: las tarjetas en blanco no cuentan, el nombre es obligatorio y hay un tope', () => {
     const con = (productos: any[]) => validarPlantilla('productos_nuevos', lleno('productos_nuevos', (c) => (c.tipo === 'productos' ? productos : undefined)));
-    expect(con([{ nombre: '  ' }, { nombre: 'Resina', precio: ' $9.990 ' }, {}]).datos.productos).toEqual([{ nombre: 'Resina', descripcion: '', precio: '$9.990', imagen: null, enlace: null }]);
-    expect(con([{ nombre: '', precio: '$1' }]).problemas).toEqual(['Al producto 1 le falta el nombre.']);
+    expect(con([{ nombre: '  ' }, { nombre: 'Resina', precio: ' $9.990 ' }, {}]).datos.productos).toEqual([{ nombre: 'Resina', descripcion: '', precio_normal: '$9.990', precio_oferta: '', imagen: null, enlace: null }]);
+    expect(con([{ nombre: '', precio_oferta: '$1' }]).problemas).toEqual(['Al producto 1 le falta el nombre.']);
     expect(con([]).problemas).toEqual(['Agrega al menos un producto.']);
     expect(con(Array.from({ length: 20 }, (_, i) => ({ nombre: `P${i}` }))).datos.productos).toHaveLength(MAX_PRODUCTOS);
+    // Precio normal tachado y precio oferta destacado.
+    const conOferta = htmlPlantilla('productos_nuevos', con([{ nombre: 'Resina', precio_normal: '$21.990', precio_oferta: '$18.990' }]).datos, { nombre: 'Ana' }, marco);
+    expect(conOferta).toMatch(/line-through;">\$21\.990/);
+    expect(conOferta).toContain('$18.990');
     // Un producto sin imagen ni precio no deja celdas vacías ni imágenes rotas.
     const html = htmlPlantilla('productos_nuevos', con([{ nombre: 'Solo nombre' }]).datos, { nombre: 'Ana' }, marco);
     expect(html).toContain('Solo nombre');
