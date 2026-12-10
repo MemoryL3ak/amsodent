@@ -246,6 +246,8 @@ export class GestionComprasService {
         particular: /particular/i.test(String(c.tipo_cliente || '')),
         vendedor: c.vendedor_nombre || c.vendedor_correo || c.creado_por || '',
         vendedor_correo: String(c.vendedor_correo || c.creado_por || '').trim().toLowerCase(),
+        // (2026-12-10) Quien creó la cotización: el responsable del ticket de postventa levantado desde «Por comprar».
+        creado_por: String(c.creado_por || '').trim().toLowerCase() || null,
         fecha_adjudicada: String(c.fecha_adjudicada || '').slice(0, 10),
         neto: Number(c.total_sin_iva) || 0,
         estado,
@@ -338,7 +340,7 @@ export class GestionComprasService {
      resumen completo, para no confundir «despachado» con «fuera del filtro
      de fecha». */
   private async conExtras<T extends { cotizaciones: any[]; compras: any[] }>(r: T, desde: string) {
-    const [proveedores, asignadas, activos] = await Promise.all([this.extras.proveedores(), this.extras.asignaciones(), this.extras.quiebresActivos()]);
+    const [proveedores, asignadas, activos, gestionados] = await Promise.all([this.extras.proveedores(), this.extras.asignaciones(), this.extras.quiebresActivos(), this.extras.pedidosGestionados()]);
     const idsProveedor = new Set(proveedores.map((p) => p.id));
     for (const e of r.compras) e.proveedores = (asignadas.porClave.get(e.clave) || []).filter((id) => idsProveedor.has(id));
 
@@ -366,7 +368,7 @@ export class GestionComprasService {
     for (const c of r.cotizaciones) for (const p of c.productos) p.quiebre = quiebres.some((q) => esDelQuiebre(q, p));
     for (const e of r.compras) e.quiebre_id = quiebres.find((q) => esDelQuiebre(q, e))?.id ?? null;
 
-    return { ...r, proveedores, proveedores_listo: asignadas.listo, quiebres, quiebres_listo: activos.listo };
+    return { ...r, proveedores, proveedores_listo: asignadas.listo, quiebres, quiebres_listo: activos.listo, pedidos_gestionados: gestionados.pedidos, pedidos_gestionados_listo: gestionados.listo };
   }
 
   /* Declara el quiebre de stock de un producto: busca en el resumen completo

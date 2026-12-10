@@ -383,6 +383,40 @@ export function destinoAvance(sol: { origen?: string | null; creada_por?: string
   return creador === String(actor || '').trim().toLowerCase() ? null : creador;
 }
 
+/* (2026-12-10) Pedido de Ariel: «desplegar alguna marca que permita
+   identificar nuevos comentarios o acciones pendientes a las solicitudes
+   asignadas (creador y responsable)». A diferencia de las novedades (avisos
+   sin leer de la campana, que se apagan al abrir), la acción pendiente se
+   calcula con la bitácora y sigue a la vista hasta que la persona actúa:
+   · el responsable tiene que TOMAR una solicitud ingresada;
+   · el responsable tiene que RESPONDER si lo último fue un comentario de otra
+     persona (quien la creó, el cliente desde el portal, administración…);
+   · quien la creó tiene que RESPONDER si lo último fue un comentario de otra
+     persona (el responsable le preguntó algo).
+   Las cerradas no piden nada. */
+export type AccionPendiente = { tipo: 'tomar' | 'responder'; texto: string } | null;
+
+export function accionPendiente(
+  sol: { estado?: string | null; vendedor_email?: string | null; creada_por?: string | null; origen?: string | null },
+  ultima: { tipo?: string | null; usuario_email?: string | null } | null | undefined,
+  email: string | null | undefined,
+): AccionPendiente {
+  if (!esAbierta(sol?.estado)) return null;
+  const yo = correoValido(email);
+  if (!yo) return null;
+  const responsable = correoValido(sol?.vendedor_email);
+  const creador = sol?.origen === 'portal' ? null : correoValido(sol?.creada_por);
+  const autorUltimo = String(ultima?.usuario_email || '').trim().toLowerCase();
+  const comentarioAjeno = ultima?.tipo === 'comentario' && autorUltimo !== yo;
+  if (yo === responsable) {
+    if (sol?.estado === 'ingresada') return { tipo: 'tomar', texto: 'Por tomar' };
+    if (comentarioAjeno) return { tipo: 'responder', texto: 'Te toca responder' };
+    return null;
+  }
+  if (yo === creador && comentarioAjeno) return { tipo: 'responder', texto: 'Te toca responder' };
+  return null;
+}
+
 /* ¿La base rechazó la fila por un CHECK que amplía la migración 20261203? */
 export function faltanMejoras(error: any): boolean {
   const texto = `${error?.code} ${error?.message}`;

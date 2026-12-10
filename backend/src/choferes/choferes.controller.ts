@@ -139,6 +139,13 @@ export class ChoferesController {
   }
 
   // (2026-12-08) Ruta del día de un chofer (despachos y retiros en orden).
+  // (2026-12-10) Proveedores con sus direcciones para el viaje libre y el retiro.
+  @UseGuards(AdminGuard)
+  @Get('proveedores')
+  async proveedores() {
+    return this.choferes.proveedoresParaViajes();
+  }
+
   @UseGuards(AdminGuard)
   @Get('rutas')
   async rutaDelDia(@Query('chofer_id') choferId: string, @Query('fecha') fecha: string) {

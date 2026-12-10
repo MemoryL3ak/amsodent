@@ -97,7 +97,11 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
 
   const cotSel = useMemo(() => (cotizaciones || []).find((c) => String(c.id) === String(licId)) || null, [cotizaciones, licId]);
   const docsAfectables = useMemo(() => (cot?.documentos || []).filter((d) => TIPOS_DOCUMENTO_AFECTABLE.includes(d.tipo)), [cot]);
-  const propuesto = cotSel?.vendedor || cartera || contexto?.usuario_email || "";
+  // (2026-12-10) Desde «Por comprar» el responsable es quien creó la cotización.
+  const porCreador = inicial?.responsable === "creador_cotizacion" && String(licId) === String(inicial?.licitacion_id || "");
+  const creadorCot = porCreador ? cotSel?.creador || inicial?.creador || "" : "";
+  const propuesto = creadorCot || cotSel?.vendedor || cartera || contexto?.usuario_email || "";
+  const origenPropuesto = creadorCot ? "Quien creó la cotización" : cotSel?.vendedor ? "Vendedor de la cotización" : cartera ? "Vendedor asignado del cliente" : "Quien registra la solicitud";
   const manual = doc === "manual";
   const completo = !!cliente && !!categoria && descripcion.trim().length >= 5 && (!manual || docNumero.trim().length > 0) && !enviando;
 
@@ -115,6 +119,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
         descripcion: descripcion.trim(),
         productos,
         ...(contexto?.es_admin && vendedor ? { vendedor_email: vendedor } : {}),
+        ...(porCreador ? { responsable: "creador_cotizacion" } : {}),
       });
       onCreada?.(r?.solicitud || null);
     } catch (e) {
@@ -217,10 +222,10 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
               {contexto?.es_admin ? (
                 <DropdownSelect
                   value={vendedor} onChange={setVendedor} disabled={enviando} minWidth={280} style={{ width: "100%" }}
-                  options={[{ value: "", label: `Propuesto: ${quien(propuesto)}`, detalle: cotSel?.vendedor ? "Vendedor de la cotización" : cartera ? "Vendedor asignado del cliente" : "Quien registra la solicitud" }, ...(contexto?.vendedores || []).map((v) => ({ value: v.email, label: v.nombre, detalle: v.email }))]}
+                  options={[{ value: "", label: `Propuesto: ${quien(propuesto)}`, detalle: origenPropuesto }, ...(contexto?.vendedores || []).map((v) => ({ value: v.email, label: v.nombre, detalle: v.email }))]}
                 />
               ) : (
-                <div className="input" style={{ display: "flex", alignItems: "center", background: "var(--bg)", color: "var(--text-soft)", width: "100%" }} title={cotSel?.vendedor ? "Vendedor de la cotización" : cartera ? "Vendedor asignado del cliente" : "Quien registra la solicitud"}>
+                <div className="input" style={{ display: "flex", alignItems: "center", background: "var(--bg)", color: "var(--text-soft)", width: "100%" }} title={origenPropuesto}>
                   {quien(propuesto)}
                 </div>
               )}
@@ -234,7 +239,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
           {/* Productos afectados */}
           <div>
             <span style={etiqueta}>Productos afectados (opcional)</span>
-            <ProductosAfectados key={licId || "sin-cotizacion"} sugeridos={cot?.productos || []} onCambiar={setProductos} disabled={enviando} />
+            <ProductosAfectados key={licId || "sin-cotizacion"} sugeridos={cot?.productos || []} onCambiar={setProductos} disabled={enviando} preMarcados={String(licId) === String(inicial?.licitacion_id || "") ? inicial?.productos || null : null} />
           </div>
 
           {error && <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 600 }}>{error}</div>}

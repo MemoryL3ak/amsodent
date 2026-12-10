@@ -555,14 +555,18 @@ function SeccionViajes({ titulo, viajes, onCambiar, onSubirFoto, subiendoId, sol
           <div key={v.id} className="chofer-card chofer-fade" style={{ background: "#fff", borderRadius: 12, padding: 14, marginBottom: 10, border: "1px solid #e2e8f0", borderLeft: `4px solid ${col.c}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
               <div>
-                {(v.tipo === "retiro" || v.ruta_orden != null) && (
+                {(v.tipo === "retiro" || v.ruta_orden != null || v.post_venta) && (
                   <div style={{ display: "flex", gap: 6, marginBottom: 3, flexWrap: "wrap" }}>
                     {v.ruta_orden != null && !soloLectura && <span style={{ fontSize: 11, fontWeight: 800, color: "#fff", background: TEAL, borderRadius: 999, padding: "1px 8px" }}>Parada {v.ruta_orden}</span>}
                     {v.tipo === "retiro" && <span style={{ fontSize: 11, fontWeight: 800, color: "#7c2d12", background: "#ffedd5", borderRadius: 999, padding: "1px 8px" }}>Retiro</span>}
+                    {/* (2026-12-10) Despacho marcado «Post Venta» (punto 14). */}
+                    {v.post_venta && <span style={{ fontSize: 11, fontWeight: 800, color: "#9d174d", background: "#fce7f3", borderRadius: 999, padding: "1px 8px" }}>Post Venta</span>}
                   </div>
                 )}
                 {v.numero_amso && <div style={{ fontWeight: 800, color: TEAL, fontSize: 15 }}>{v.numero_amso}</div>}
                 <div style={{ fontWeight: 600, color: "#0f172a", fontSize: 14 }}>{v.titulo || "Viaje"}</div>
+                {/* (2026-12-10) Proveedor del viaje libre o del retiro (punto 10). */}
+                {v.proveedor_nombre && <div style={{ fontSize: 12.5, color: "#475569" }}>Proveedor: <b>{v.proveedor_nombre}</b></div>}
               </div>
               <span style={{ fontSize: 11.5, fontWeight: 700, padding: "3px 10px", borderRadius: 999, color: col.c, background: col.b }}>{v.estado}</span>
             </div>

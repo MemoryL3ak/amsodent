@@ -40,25 +40,125 @@ export type CambioEstadoMp = {
 /* Valores aceptados por el CHECK de licitaciones.motivo_perdida
    (20260515_giro_motivo_perdida_cancelada.sql). */
 export const MOTIVOS_PERDIDA = ['Precio', 'Especificación técnica', 'Documentación', 'Plazo de entrega', 'Otro'];
+/* (2026-12-10) Opción de la lista de descarte de la ficha (ModalMotivoDescarte:
+   «Presupuesto», «Quiebre stock», «Otro Motivo»). */
+export const MOTIVO_DESCARTE_AUTO = 'Otro Motivo';
 
 const clp = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 
+/* (2026-12-10) ¿Este monto es esta oferta? Tolerancia de 0,5 % (mínimo $5)
+   por redondeos del IVA entre la cotización y lo que publica Mercado Público. */
+export function mismoMonto(a: unknown, b: unknown): boolean {
+  const x = Number(a);
+  const y = Number(b);
+  if (!(x > 0) || !(y > 0)) return false;
+  return Math.abs(x - y) <= Math.max(5, y * 0.005);
+}
+
+/* (2026-12-10) Amsodent manda VARIAS ofertas a una misma Compra Ágil: cada
+   versión de la cotización (código, -1, -3…) es una oferta distinta, con su
+   propio monto (visto en 2735-1239-COT26: $253.994, $703.956 y $799.585). La
+   oferta de ESTA cotización es la que calza con su total; si mandamos una sola,
+   es esa aunque el total se haya movido unos pesos. */
+export function montoDeEstaOferta(total: unknown, montosNuestros: unknown): number | null {
+  const montos = (Array.isArray(montosNuestros) ? montosNuestros : []).map(Number).filter((n) => n > 0);
+  const calza = montos.find((m) => mismoMonto(total, m));
+  if (calza) return calza;
+  return montos.length === 1 ? montos[0] : null;
+}
+
 /* (2026-12-08) Motivo de pérdida a partir de lo que publica Mercado Público:
    con los dos montos (Compra Ágil) y la oferta elegida más barata → «Precio»;
-   en cualquier otro caso → «Otro», con a quién se adjudicó y los montos que se
-   conozcan. Nunca inventa «Especificación técnica» ni «Plazo»: MP no lo dice. */
-export function motivoPerdidaMp(info: { adjudicatario?: string | null; monto_nuestro?: number | null; monto_ganador?: number | null; postulamos?: boolean | null }) {
+   en cualquier otro caso → «Otro», con a quién se adjudicó. Nunca inventa
+   «Especificación técnica» ni «Plazo»: MP no lo dice.
+   (2026-12-10) Si no se sabe cuál de nuestras ofertas es esta pero TODAS eran
+   más caras que la elegida, también es «Precio». El texto de «Otro» va corto y
+   sin montos (los montos quedan en el historial): el panel de Pública agrupa
+   las pérdidas por ese texto y con montos cada pérdida era un grupo distinto. */
+export function motivoPerdidaMp(info: { adjudicatario?: string | null; monto_nuestro?: number | null; monto_ganador?: number | null; postulamos?: boolean | null; montos_nuestros?: number[] | null }) {
   const quien = String(info?.adjudicatario || '').trim() || 'otro proveedor';
   const nuestro = Number(info?.monto_nuestro) || 0;
   const ganador = Number(info?.monto_ganador) || 0;
+  const todos = (Array.isArray(info?.montos_nuestros) ? info!.montos_nuestros! : []).map(Number).filter((n) => n > 0);
   if (nuestro > 0 && ganador > 0 && ganador < nuestro) {
     return { motivo_perdida: 'Precio', motivo_perdida_otro: null as string | null, detalle_perdida: `Mercado Público eligió a ${quien} por ${clp(ganador)} frente a nuestra oferta de ${clp(nuestro)}.` };
   }
+  if (!nuestro && ganador > 0 && todos.length && todos.every((m) => ganador < m)) {
+    return { motivo_perdida: 'Precio', motivo_perdida_otro: null as string | null, detalle_perdida: `Mercado Público eligió a ${quien} por ${clp(ganador)}; nuestras ofertas eran más caras (desde ${clp(Math.min(...todos))}).` };
+  }
   const montos = nuestro > 0 && ganador > 0 ? ` (oferta elegida ${clp(ganador)}; la nuestra ${clp(nuestro)})` : '';
-  const texto = info?.postulamos === false
+  const sinOferta = info?.postulamos === false;
+  const corto = sinOferta ? 'Sin oferta nuestra en Mercado Público' : `Adjudicada a ${quien} (Mercado Público)`;
+  const texto = sinOferta
     ? `Adjudicada a ${quien} según Mercado Público; no figura nuestra oferta.`
     : `Adjudicada a ${quien} según Mercado Público${montos}.`;
-  return { motivo_perdida: 'Otro', motivo_perdida_otro: texto.slice(0, 300), detalle_perdida: texto };
+  return { motivo_perdida: 'Otro', motivo_perdida_otro: corto.slice(0, 300), detalle_perdida: texto };
+}
+
+/* (2026-12-10) Lo que dice Mercado Público contra el estado de UNA cotización,
+   y qué hacer. Antes vivía en licitaciones.service (compararEstadoMp) y no
+   miraba de qué versión se trataba: con varias ofertas nuestras en la misma
+   Compra Ágil, todas se habrían marcado «Adjudicada». Ahora:
+     · ganamos y esta oferta es la elegida (por monto)  → Adjudicada
+     · ganamos con OTRA de nuestras ofertas             → Descartada
+     · ganamos y no se sabe cuál (sin montos)           → Adjudicada solo si es
+       el código sin sufijo; una versión queda para revisar a mano
+     · se adjudicó a otro                               → Perdida + motivo
+     · desierta / revocada / cancelada                  → Descartada
+   Solo hay discrepancia cuando Mercado Público es concluyente. */
+export function compararEstadoMp(
+  estadoActual: string,
+  info: any,
+  cot: { codigo?: string | null; total?: number | null } = {},
+) {
+  const actual = String(estadoActual || '');
+  const nada = { discrepancia: false, sugerencia: null as string | null, motivo: null as string | null };
+  if (!info) return nada;
+  const base = baseDeCodigo(cot.codigo);
+  const esVersion = !!base && String(cot.codigo || '').trim().toUpperCase() !== base;
+  const montos = (Array.isArray(info.montos_nuestros) ? info.montos_nuestros : []).map(Number).filter((n: number) => n > 0);
+  const esta = montoDeEstaOferta(cot.total, montos);
+
+  if (info.estado_mp === 'Adjudicada' && info.adjudicada_a_nosotros === true) {
+    if (actual === 'Adjudicada') return nada;
+    const elegida = Number(info.monto_elegido_nuestro) || 0;
+    const revisar = { ...nada, nota_decision: 'Ganamos el proceso, pero no se sabe con cuál de nuestras ofertas: revisar a mano.' };
+    if (elegida > 0) {
+      if (mismoMonto(cot.total, elegida)) {
+        return { discrepancia: true, sugerencia: 'Adjudicada', motivo: `Mercado Público eligió nuestra oferta de ${clp(elegida)} (esta cotización) y acá figura como "${actual}".` };
+      }
+      if (montos.some((m: number) => mismoMonto(cot.total, m))) {
+        return { discrepancia: true, sugerencia: 'Descartada', motivo: `Versión no adjudicada: Mercado Público eligió otra de nuestras ofertas (${clp(elegida)}).` };
+      }
+      // Una sola oferta nuestra y la cotización original: es esa, aunque el
+      // total se haya movido después de enviarla.
+      if (!esVersion && montos.length <= 1) {
+        return { discrepancia: true, sugerencia: 'Adjudicada', motivo: `Mercado Público la adjudicó a Amsodent y acá figura como "${actual}".` };
+      }
+      return revisar;
+    }
+    // Sin montos (licitación por la API v1, orden de compra): la original se
+    // adjudica como siempre y sus versiones caen solas como «Descartada»; una
+    // versión no se adjudica a ciegas.
+    if (esVersion) return revisar;
+    return { discrepancia: true, sugerencia: 'Adjudicada', motivo: `Mercado Público la adjudicó a Amsodent y acá figura como "${actual}".` };
+  }
+  if (info.estado_mp === 'Adjudicada' && info.adjudicada_a_nosotros === false && !['Perdida', 'Descartada'].includes(actual)) {
+    return {
+      discrepancia: true,
+      sugerencia: 'Perdida',
+      motivo: `Se adjudicó a ${info.adjudicatario || 'otro proveedor'} y acá figura como "${actual}".`,
+      ...motivoPerdidaMp({ ...info, monto_nuestro: esta ?? (montos.length ? null : info.monto_nuestro), montos_nuestros: montos }),
+    };
+  }
+  if (['Desierta', 'Revocada', 'Cancelada'].includes(info.estado_mp) && !['Perdida', 'Descartada', 'Cancelada', 'Desierta'].includes(actual)) {
+    return {
+      discrepancia: true,
+      sugerencia: 'Descartada',
+      motivo: `El proceso quedó ${String(info.estado_mp).toLowerCase()} en Mercado Público.`,
+    };
+  }
+  return nada;
 }
 
 /** Código base del proceso (sin sufijo de versión), en mayúsculas, o null. */
@@ -68,11 +168,23 @@ export function baseDeCodigo(codigo: unknown): string | null {
 }
 
 /** ¿El código es el proceso solo o una versión pura (-1, - 2, " 1")? */
+/* (2026-12-10) También «--3» y un guion suelto al final («5610-395-COT26-»),
+   que aparecen en la base y quedaban fuera de toda revisión. */
 export function esVersionPura(codigo: unknown, base: string): boolean {
   const texto = String(codigo || '').trim();
   if (!texto.toUpperCase().startsWith(base.toUpperCase())) return false;
   const resto = texto.slice(base.length).trim();
-  return resto === '' || /^[-–—]?\s*\d{1,2}$/.test(resto);
+  return resto === '' || /^[-–—]{0,2}\s*\d{0,2}$/.test(resto);
+}
+
+/* (2026-12-10) Código de Mercado Público que se consulta para una cotización:
+   el del proceso, también para sus versiones («2146-356-COT26-1», «4506-118-COT26 1»).
+   Antes solo entraban los códigos exactos y las versiones —749 de 968
+   cotizaciones abiertas con código de MP al 2026-12-10— no se revisaban nunca:
+   el proceso quedaba «Perdida» en la original y sus versiones «En espera». */
+export function codigoMpParaConsultar(codigo: unknown): string | null {
+  const base = baseDeCodigo(codigo);
+  return base && esVersionPura(codigo, base) ? base : null;
 }
 
 const hoyIso = () => new Date().toISOString().slice(0, 10);
@@ -115,7 +227,10 @@ export class MpAdjudicacionesService {
           estado: c.estado,
           ...(c.estado === 'Adjudicada' ? { fecha_adjudicada: c.fecha || hoyIso() } : {}),
           // El motivo del descarte se ve en la ficha de la cotización.
-          ...(c.estado === 'Descartada' && c.motivo ? { motivo_descarte: c.motivo.slice(0, 300) } : {}),
+          // (2026-12-10) Con un motivo de la lista de la ficha («Otro Motivo») y el
+          // detalle en el comentario: antes el texto largo iba en motivo_descarte,
+          // la ficha no lo reconocía y el panel de Pública hacía un grupo por cada uno.
+          ...(c.estado === 'Descartada' && c.motivo ? { motivo_descarte: MOTIVO_DESCARTE_AUTO, comentario_descarte: c.motivo.slice(0, 300) } : {}),
           // (2026-12-08) Perdida: el motivo de pérdida queda elegido solo. Sin uno
           // explícito (p. ej. desde el diagnóstico manual), «Otro» con el detalle.
           ...(c.estado === 'Perdida'
@@ -242,6 +357,65 @@ export class MpAdjudicacionesService {
       descartadas.push(...r.detalle);
     }
     return { adjudicadas: (adjudicadas || []).length, procesos, descartadas, simulado: op.simular === true };
+  }
+
+  /* (2026-12-10) Motivo de pérdida para las cotizaciones que YA están
+     «Perdida» sin motivo (el cambio automático lo pone solo desde el
+     2026-12-08; las anteriores quedaron en blanco). No consulta Mercado
+     Público: usa lo que guardó la sincronización del Análisis (mp_resultados:
+     ganador y su monto) y el total de cada cotización. Solo toca las que
+     tienen un ganador que no somos nosotros. `simular` (por defecto) devuelve
+     el plan sin escribir; aplicarlo lo decide el usuario. */
+  async completarMotivosPerdida(op: { simular?: boolean; limite?: number } = {}) {
+    const simular = op.simular !== false;
+    const limite = Math.max(1, Math.min(3000, Math.trunc(Number(op.limite)) || 1000));
+    const client = this.supabase.getClient();
+    const { data: perdidas, error } = await client
+      .from('licitaciones')
+      .select('id, id_licitacion, total_con_iva')
+      .eq('estado', 'Perdida')
+      .is('motivo_perdida', null)
+      .not('id_licitacion', 'is', null)
+      .order('id', { ascending: false })
+      .limit(limite);
+    if (error) throw new Error(error.message);
+    const conCodigo = (perdidas || []).filter((l: any) => !!codigoMpParaConsultar(l.id_licitacion));
+    const resultados = new Map<number, any>();
+    for (let i = 0; i < conCodigo.length; i += 300) {
+      const trozo = conCodigo.slice(i, i + 300).map((l: any) => Number(l.id));
+      const { data, error: e2 } = await client
+        .from('mp_resultados')
+        .select('licitacion_id, ganamos, participamos, ganador_nombre, monto_ganador, monto_nuestro')
+        .in('licitacion_id', trozo);
+      if (e2) throw new Error(e2.message);
+      for (const r of data || []) resultados.set(Number((r as any).licitacion_id), r);
+    }
+    const cambios: Array<{ id: number; codigo: string; motivo_perdida: string; motivo_perdida_otro: string | null; detalle: string }> = [];
+    for (const l of conCodigo) {
+      const r = resultados.get(Number((l as any).id));
+      if (!r || r.ganamos !== false || !String(r.ganador_nombre || '').trim()) continue;
+      const m = motivoPerdidaMp({
+        adjudicatario: r.ganador_nombre,
+        monto_nuestro: Number((l as any).total_con_iva) || Number(r.monto_nuestro) || null,
+        monto_ganador: Number(r.monto_ganador) || null,
+        postulamos: r.participamos,
+      });
+      cambios.push({ id: Number((l as any).id), codigo: String((l as any).id_licitacion || '').trim(), motivo_perdida: m.motivo_perdida, motivo_perdida_otro: m.motivo_perdida_otro, detalle: m.detalle_perdida });
+    }
+    let aplicados = 0;
+    if (!simular) {
+      for (const c of cambios) {
+        const { error: e3 } = await client
+          .from('licitaciones')
+          .update({ motivo_perdida: c.motivo_perdida, motivo_perdida_otro: c.motivo_perdida_otro })
+          .eq('id', c.id)
+          .eq('estado', 'Perdida')
+          .is('motivo_perdida', null);
+        if (e3) this.log.warn(`Sin motivo de pérdida para #${c.id}: ${e3.message}`);
+        else aplicados += 1;
+      }
+    }
+    return { revisadas: conCodigo.length, sin_dato: conCodigo.length - cambios.length, cambios, aplicados, simulado: simular };
   }
 
   /* Una orden de compra cargada en la cotización = adjudicada (fecha de la

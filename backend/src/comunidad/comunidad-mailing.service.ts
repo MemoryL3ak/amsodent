@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
-import { MailingsService } from '../mailings/mailings.service';
+import { MailingsService, remitenteCampanas } from '../mailings/mailings.service';
 import { LOGO_AMSODENT_URL, APP_PUBLICA_URL } from '../correos/logo';
 import { ComunidadService } from './comunidad.service';
 import {
@@ -188,6 +188,7 @@ export class ComunidadMailingService {
       cid_imagen: CID_IMAGEN,
       con_baja: p.bajas.listo,
       smtp: this.mailings.smtpConfigurado(),
+      remitente: remitenteCampanas(),
       plantilla: p.plantilla,
       aperturas: p.aperturas,
     };
@@ -208,6 +209,7 @@ export class ComunidadMailingService {
         para: usuarioEmail,
         asunto: `[PRUEBA] ${p.contenido.asunto}`,
         remitenteNombre: 'Amsodent Medical',
+        deCampana: true,
         cuerpoHtml: p.htmlDe({ correo: usuarioEmail, nombre: ejemplo.nombre }),
         attachments: this.adjuntos(imagen),
       });
@@ -233,7 +235,9 @@ export class ComunidadMailingService {
       destinatarios: p.seleccion.destinatarios.map((d) => d.correo),
       asunto: p.contenido.asunto,
       remitenteNombre: 'Amsodent Medical',
-      replyTo: usuarioEmail,
+      // (2026-12-10) Las respuestas van a contacto@, como el remitente: ahí las lee la
+      // campaña para marcar «Respondió» (campanas-correo.service.ts). Antes iban a quien enviaba.
+      replyTo: remitenteCampanas(),
       htmlPara: (email) => p.htmlDe(porCorreo.get(email) || { correo: email, nombre: '' }),
       cabecerasPara: p.bajas.listo ? (email) => ({ 'List-Unsubscribe': `<${enlaceBaja(APP_PUBLICA_URL, email, secreto)}>` }) : undefined,
       inlineAttachments: this.adjuntos(imagen) as any,

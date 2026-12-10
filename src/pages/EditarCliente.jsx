@@ -6,7 +6,7 @@ import { cargarCanalVendedores, detalleVendedor, vendedoresCartera } from "../li
 import CondicionesVentaSelector from "../components/CondicionesVentaSelector";
 import GirosEditor from "../components/GirosEditor";
 import { tieneCredito30 } from "../lib/condicionesVenta";
-import { bsaleGirosFallo, leerGiros, mensajeBsaleGiros } from "../lib/giros";
+import { bsaleGirosFallo, GIRO_MIN, giroCorto, leerGiros, mensajeBsaleGiros } from "../lib/giros";
 import { Link, useParams } from "react-router-dom";
 import { REGIONES_CHILE } from "../constants/regiones";
 
@@ -180,6 +180,13 @@ export default function EditarCliente() {
   async function guardarCambios() {
     if (!tipoCliente || !rut || !nombre || !region || !comuna || !direccion) {
       setToast({ type: "error", message: "Debes completar todos los campos obligatorios." });
+      return;
+    }
+
+    // (2026-12-10) Pedido de Ariel: al crear y al EDITAR, el giro es obligatorio
+    // y de al menos GIRO_MIN caracteres (un giro antiguo más corto hay que corregirlo).
+    if (!giros.length || giros.some(giroCorto)) {
+      setToast({ type: "error", message: `El giro es obligatorio y cada giro debe tener al menos ${GIRO_MIN} caracteres. Corrige o reemplaza los giros cortos (escríbelo y presiona «Agregar»).` });
       return;
     }
 
@@ -360,8 +367,8 @@ export default function EditarCliente() {
             {/* (2026-10-23) Varios giros por cliente. Al guardar van también a Bsale
                 (su único campo de giro, unidos con « / ») si el RUT ya existe allá. */}
             <div className="field" style={{ gridColumn: "1 / -1" }}>
-              <label className="field-label">Giros</label>
-              <GirosEditor value={giros} onChange={setGiros} />
+              <label className="field-label">Giros *</label>
+              <GirosEditor value={giros} onChange={setGiros} minimo={GIRO_MIN} />
             </div>
 
             {/* (2026-09-16) Crédito en el portal: solo para particulares y

@@ -33,6 +33,11 @@ import { MpColaService } from '../mercadopublico/mp-cola.service';
      MP_ESTADOS_LOTE=120   → cuántas se consultan por tanda
      MP_ESTADOS_MAX=0      → tope de cotizaciones por pasada; 0 = todas
 
+   (2026-12-10) «Con código de Mercado Público» incluye las versiones
+   («…-COT26-1», «…-COT26 3»): antes quedaban fuera y eran 3 de cada 4
+   abiertas. Cada versión es una oferta distinta en la misma Compra Ágil y se
+   resuelve con su monto (compararEstadoMp en mp-adjudicaciones.service.ts).
+
    Cada pasada recorre TODAS las cotizaciones abiertas con código de Mercado
    Público, en tandas, y al final reintenta las que la API dejó sin responder
    —la v2 de Compra Ágil devuelve 504 con frecuencia—. Si se agota la cuota

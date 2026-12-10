@@ -18,8 +18,9 @@ import { correTareasDeFondo, MOTIVO_SIN_FONDO, rolProceso } from '../rol-proceso
    miles.
 
    Qué hace con un fallo:
-     · Cuota diaria del ticket agotada → pausa TODO hasta las 00:05 de Chile y
-       devuelve el trabajo a la cola sin contarle el intento.
+     · Cuota diaria del ticket agotada → pausa TODO 30 minutos (nunca más allá
+       de las 00:05 de Chile) y vuelve a probar (2026-12-10); devuelve el
+       trabajo a la cola sin contarle el intento.
      · Transitorio (504, timeout, «simultáneas») → el trabajo vuelve a la cola
        con espera creciente (2, 5, 10, 20, 40, 60 min). Si se acumulan muchos
        fallos seguidos sin un solo acierto, la API está caída: se pausa 10
@@ -164,10 +165,11 @@ export class MpRobotService implements OnModuleInit, OnModuleDestroy {
     } catch (e: any) {
       const msg = String(e?.message || e).slice(0, 300);
       if (esCuotaAgotada(msg)) {
-        this.cuotaHasta = proximaMadrugadaChile();
-        await this.cola.reprogramar(t.id, this.cuotaHasta - Date.now(), 'cuota diaria del ticket agotada', { descontarIntento: true });
+        // (2026-12-10) Pausa corta con sondeo, no hasta la medianoche: ver pausaPorCuota.
+        this.cuotaHasta = pausaPorCuota(Date.now(), proximaMadrugadaChile());
+        await this.cola.reprogramar(t.id, this.cuotaHasta - Date.now(), `cuota del ticket agotada: ${msg}`.slice(0, 300), { descontarIntento: true });
         await this.latido({ cuota_agotada_hasta: new Date(this.cuotaHasta).toISOString(), nota: msg });
-        this.log.warn(`Cuota diaria de Mercado Público agotada: el robot se pausa hasta ${new Date(this.cuotaHasta).toISOString()}.`);
+        this.log.warn(`Mercado Público respondió «cuota agotada» (${msg.slice(0, 120)}): el robot se pausa hasta ${new Date(this.cuotaHasta).toISOString()} y vuelve a probar.`);
         return;
       }
       if (esTransitorio(msg)) {
@@ -238,6 +240,19 @@ export class MpRobotService implements OnModuleInit, OnModuleDestroy {
         throw new Error(`Tipo de trabajo desconocido: ${t.tipo}`);
     }
   }
+}
+
+/* (2026-12-10) Hasta cuándo se pausa el robot ante una «cuota agotada».
+   Antes era siempre hasta las 00:05 de Chile, y casi todos los días el robot
+   pasaba pausado desde la primera pasada de la mañana: el 2026-12-10 se pausó
+   a las 09:01 tras 27 consultas, dejó 217 cotizaciones sin revisar en la cola,
+   y a las 16:30 la API respondía normal con el mismo ticket. Un 429 suelto
+   (sobre todo de la v2) no prueba que la cuota del día se acabó. Ahora se
+   pausa 30 minutos y vuelve a probar con una tanda; si de verdad no queda
+   cuota, cada prueba cuesta unas pocas llamadas rechazadas. */
+export const PAUSA_CUOTA_MS = 30 * 60_000;
+export function pausaPorCuota(ahora: number, madrugada: number): number {
+  return Math.min(madrugada, ahora + PAUSA_CUOTA_MS);
 }
 
 function esperaMs(intentos: number): number {

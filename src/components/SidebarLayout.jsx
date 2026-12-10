@@ -214,6 +214,24 @@ export default function SidebarLayout() {
 
   const rolNorm = (perfil?.rol || "").toString().trim().toLowerCase();
   const esAdmin = rolNorm === "admin" || rolNorm === "administrador";
+
+  /* (2026-12-10) Marca en «Postventa»: solicitudes abiertas con un comentario
+     nuevo o algo que espera a la persona (tomarla o responder). Se pide al
+     entrar, cada 3 minutos y cuando la bandeja de Postventa cambia. */
+  const [postventaMarcas, setPostventaMarcas] = useState(0);
+  const permisosPv = Array.isArray(perfil?.permisos) ? perfil.permisos : null;
+  const vePostventa = !!perfil && (esAdmin || (permisosPv || permisosFallback(perfil?.rol)).some((m) => m === "postventa" || m === "gestion_compras"));
+  useEffect(() => {
+    if (!vePostventa) return undefined;
+    let vivo = true;
+    const pedir = () => api.get("/postventa/marcas").then((r) => vivo && setPostventaMarcas(Number(r?.total) || 0)).catch(() => {});
+    pedir();
+    const id = setInterval(pedir, 3 * 60 * 1000);
+    let espera = null;
+    const alCambiar = () => { clearTimeout(espera); espera = setTimeout(pedir, 800); };
+    window.addEventListener("postventa:marcas", alCambiar);
+    return () => { vivo = false; clearInterval(id); clearTimeout(espera); window.removeEventListener("postventa:marcas", alCambiar); };
+  }, [vePostventa]);
   // Permisos efectivos (perfil de permisos o, en su defecto, por rol). El
   // backend (/auth/profile) los entrega; si no, se usa el fallback por rol.
   const permisos = Array.isArray(perfil?.permisos) ? perfil.permisos : permisosFallback(perfil?.rol);
@@ -282,7 +300,7 @@ export default function SidebarLayout() {
     puede("facturacion") && { to: "/facturacion", icon: Receipt, label: "Facturación" },
     puede("factoring") && { to: "/factoring", icon: Landmark, label: "Factoring" },
     // (2026-11-26) Reclamos de clientes y su gestión (NC, otra factura, guía).
-    puede("postventa") && { to: "/postventa", icon: MessageSquareWarning, label: "Postventa" },
+    puede("postventa") && { to: "/postventa", icon: MessageSquareWarning, label: "Postventa", badge: postventaMarcas },
   ].filter(Boolean);
 
   const comunicacionNav = [

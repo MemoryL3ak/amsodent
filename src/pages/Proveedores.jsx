@@ -6,10 +6,24 @@ import useAuth from "../hooks/useAuth";
 import Toast from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
 import DropdownSelect from "../components/ui/DropdownSelect";
-import { Plus, Search, Pencil, Trash2, Building2, X, Save, Star } from "lucide-react";
+import { Plus, Search, Pencil, Trash2, Building2, X, Save, Star, MapPin } from "lucide-react";
 import CreatableSelect from "react-select/creatable";
+import AutocompleteDireccion from "../components/AutocompleteDireccion";
 
-const VACIO = { razon_social: "", rut: "", correo: "", telefono: "", contacto: "", direccion: "", rubro: "", observaciones: "", marcas: [], palabras_clave: [], condiciones_compra: [] };
+const VACIO = { razon_social: "", rut: "", correo: "", telefono: "", contacto: "", direccion: "", direcciones: [], rubro: "", observaciones: "", marcas: [], palabras_clave: [], condiciones_compra: [] };
+
+/* (2026-12-10) Pedido de Ariel (punto 11): «En el módulo proveedores, permitir
+   agregar más de 1 dirección». Un proveedor guardado antes solo tiene
+   `direccion`: se lee como una lista de una (la principal). La principal
+   también se guarda en `direccion`, que es la que leen gestión de compras y
+   el PDF de solicitud de compra. Las direcciones se eligen después en
+   Despachos y Choferes al crear un viaje libre o un retiro. */
+function direccionesDe(p) {
+  if (Array.isArray(p?.direcciones) && p.direcciones.length) return p.direcciones;
+  const d = String(p?.direccion || "").trim();
+  return d ? [{ etiqueta: "Principal", direccion: d, comuna: "", lat: null, lng: null, principal: true }] : [];
+}
+const textoDir = (d) => [d?.direccion, d?.comuna && !String(d.direccion || "").toLowerCase().includes(String(d.comuna).toLowerCase()) ? d.comuna : null].filter(Boolean).join(", ");
 
 /* Condiciones de compra acordadas con el proveedor (2026-09-16). */
 const CONDICIONES_COMPRA = [
@@ -41,6 +55,88 @@ const SELECT_STYLES = {
   menu: (base) => ({ ...base, zIndex: 12000, fontSize: 13 }),
   multiValue: (base) => ({ ...base, background: "var(--primary-light)" }),
 };
+
+/* Editor de las direcciones del proveedor (2026-12-10). Cada una con un
+   nombre corto (Bodega, Oficina…), la dirección (con el buscador de Google
+   cuando está disponible, para tener la ubicación exacta) y la comuna. La
+   estrella marca la principal. */
+function EditorDirecciones({ valor, onChange }) {
+  const filas = Array.isArray(valor) ? valor : [];
+  const cambiar = (i, parche) => onChange(filas.map((f, k) => (k === i ? { ...f, ...parche } : f)));
+  const agregar = () => onChange([...filas, { etiqueta: "", direccion: "", comuna: "", lat: null, lng: null, principal: filas.length === 0 }]);
+  const quitar = (i) => {
+    const resto = filas.filter((_, k) => k !== i);
+    if (resto.length && !resto.some((f) => f.principal)) resto[0] = { ...resto[0], principal: true };
+    onChange(resto);
+  };
+  const marcarPrincipal = (i) => onChange(filas.map((f, k) => ({ ...f, principal: k === i })));
+
+  return (
+    <div className="field">
+      <label className="field-label">Direcciones</label>
+      {filas.length === 0 && (
+        <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 6 }}>
+          Sin dirección. Agrega una o más (bodega, oficina, sucursal…).
+        </div>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {filas.map((f, i) => (
+          <div
+            key={i}
+            style={{
+              display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end",
+              border: "1px solid var(--border)", borderRadius: 10, padding: "8px 10px",
+              background: f.principal ? "var(--primary-light)" : "transparent",
+            }}
+          >
+            <div style={{ flex: "1 1 110px", minWidth: 100 }}>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 3 }}>Nombre</div>
+              <input className="input" value={f.etiqueta || ""} maxLength={60} onChange={(e) => cambiar(i, { etiqueta: e.target.value })} placeholder="Ej: Bodega" />
+            </div>
+            <div style={{ flex: "3 1 220px", minWidth: 180 }}>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 3 }}>Dirección</div>
+              <AutocompleteDireccion
+                value={f.direccion || ""}
+                silencioso
+                placeholder="Calle, número…"
+                onChange={(v) => cambiar(i, { direccion: v, lat: null, lng: null })}
+                onPlace={({ direccion: d, comuna: c, lat, lng }) => cambiar(i, { direccion: d, ...(c ? { comuna: c } : {}), lat, lng })}
+              />
+            </div>
+            <div style={{ flex: "1 1 120px", minWidth: 110 }}>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 3 }}>Comuna</div>
+              <input className="input" value={f.comuna || ""} maxLength={80} onChange={(e) => cambiar(i, { comuna: e.target.value })} placeholder="Comuna" />
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", paddingBottom: 2 }}>
+              <button
+                type="button"
+                onClick={() => marcarPrincipal(i)}
+                title={f.principal ? "Es la dirección principal" : "Marcar como principal"}
+                style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: f.principal ? "var(--primary)" : "var(--text-muted)" }}
+              >
+                <Star size={16} fill={f.principal ? "currentColor" : "none"} />
+              </button>
+              <button
+                type="button"
+                onClick={() => quitar(i)}
+                title="Quitar esta dirección"
+                style={{ background: "none", border: "none", cursor: "pointer", padding: 4, color: "#ef4444" }}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+            {f.lat != null && f.lng != null && (
+              <div style={{ flexBasis: "100%", fontSize: 11, color: "#15803d" }}>✓ Ubicación exacta (sale bien en el mapa de las rutas).</div>
+            )}
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn btn-secondary" onClick={agregar} style={{ marginTop: 8 }}>
+        <Plus size={14} /> Agregar dirección
+      </button>
+    </div>
+  );
+}
 
 /* Editor de las opciones de compra del proveedor. Hasta 2026-09-24 era una
    sola condición con su plazo; ahora son varias, porque en la práctica un
@@ -201,6 +297,7 @@ export default function Proveedores() {
     if (!q) return lista;
     return lista.filter((p) =>
       [p.razon_social, p.rut, p.correo, p.contacto, p.rubro,
+        ...direccionesDe(p).map(textoDir),
         ...(Array.isArray(p.marcas) ? p.marcas : []),
         ...(Array.isArray(p.palabras_clave) ? p.palabras_clave : [])]
         .some((v) => String(v || "").toLowerCase().includes(q)),
@@ -212,8 +309,12 @@ export default function Proveedores() {
     if (!m?.razon_social?.trim()) { setToast({ type: "error", message: "La razón social es obligatoria." }); return; }
     setGuardando(true);
     try {
-      if (m.id) await api.put(`/proveedores/${m.id}`, m);
-      else await api.post("/proveedores", m);
+      // (2026-12-10) Las direcciones sin texto no se mandan; `direccion` = la principal.
+      const direcciones = (m.direcciones || []).filter((d) => String(d?.direccion || "").trim());
+      const principal = direcciones.find((d) => d.principal) || direcciones[0] || null;
+      const cuerpo = { ...m, direcciones, direccion: principal ? textoDir(principal) : "" };
+      if (m.id) await api.put(`/proveedores/${m.id}`, cuerpo);
+      else await api.post("/proveedores", cuerpo);
       setToast({ type: "success", message: m.id ? "Proveedor actualizado." : "Proveedor creado." });
       setModal(null);
       cargar();
@@ -307,7 +408,22 @@ export default function Proveedores() {
                 <tr><td colSpan={9} style={{ padding: "30px 12px", color: "var(--text-muted)", textAlign: "center" }}>Sin proveedores.</td></tr>
               ) : filtrada.map((p) => (
                 <tr key={p.id}>
-                  <td style={{ fontWeight: 600 }}>{p.razon_social}</td>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{p.razon_social}</div>
+                    {(() => {
+                      // (2026-12-10) La dirección principal y cuántas más tiene.
+                      const ds = direccionesDe(p);
+                      if (!ds.length) return null;
+                      const pr = ds.find((d) => d.principal) || ds[0];
+                      return (
+                        <div style={{ fontSize: 11.5, color: "var(--text-muted)", display: "flex", gap: 4, alignItems: "baseline", flexWrap: "wrap" }} title={ds.map((d) => `${d.etiqueta ? `${d.etiqueta}: ` : ""}${textoDir(d)}`).join("\n")}>
+                          <MapPin size={11} style={{ flexShrink: 0, alignSelf: "center" }} />
+                          <span style={{ overflowWrap: "anywhere" }}>{textoDir(pr)}</span>
+                          {ds.length > 1 && <span style={{ fontWeight: 700, color: "var(--primary-dark)" }}>+{ds.length - 1} más</span>}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td>{p.rut || "—"}</td>
                   <td>{p.contacto || "—"}</td>
                   <td>{p.correo || "—"}</td>
@@ -351,7 +467,7 @@ export default function Proveedores() {
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
-                      <button className="btn btn-sm btn-ghost" title="Editar" onClick={() => setModal({ ...VACIO, ...p, marcas: Array.isArray(p.marcas) ? p.marcas : [], palabras_clave: Array.isArray(p.palabras_clave) ? p.palabras_clave : [], condiciones_compra: condicionesDe(p) })} style={{ padding: 6 }}><Pencil size={14} /></button>
+                      <button className="btn btn-sm btn-ghost" title="Editar" onClick={() => setModal({ ...VACIO, ...p, direcciones: direccionesDe(p), marcas: Array.isArray(p.marcas) ? p.marcas : [], palabras_clave: Array.isArray(p.palabras_clave) ? p.palabras_clave : [], condiciones_compra: condicionesDe(p) })} style={{ padding: 6 }}><Pencil size={14} /></button>
                       <button className="btn btn-sm btn-ghost" title="Eliminar" onClick={() => setConfirmDel(p)} style={{ padding: 6, color: "var(--danger)" }}><Trash2 size={14} /></button>
                     </div>
                   </td>
@@ -381,8 +497,10 @@ export default function Proveedores() {
                 <div className="field"><label className="field-label">Contacto</label><input className="input" value={modal.contacto} onChange={(e) => set({ contacto: e.target.value })} placeholder="Nombre de contacto" /></div>
                 <div className="field"><label className="field-label">Teléfono</label><input className="input" value={modal.telefono} onChange={(e) => set({ telefono: e.target.value })} placeholder="+56 9 …" /></div>
                 <div className="field"><label className="field-label">Correo</label><input className="input" value={modal.correo} onChange={(e) => set({ correo: e.target.value })} placeholder="correo@proveedor.cl" /></div>
-                <div className="field"><label className="field-label">Dirección</label><input className="input" value={modal.direccion} onChange={(e) => set({ direccion: e.target.value })} placeholder="Dirección" /></div>
               </div>
+
+              {/* (2026-12-10) Varias direcciones; la de la estrella es la principal. */}
+              <EditorDirecciones valor={modal.direcciones || []} onChange={(v) => set({ direcciones: v })} />
 
               {/* Opciones de compra: un proveedor puede ofrecer varias (crédito
                   a 30 días O contado con descuento). La marcada con la estrella

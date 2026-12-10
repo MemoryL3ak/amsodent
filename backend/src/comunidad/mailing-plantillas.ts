@@ -49,7 +49,9 @@ interface Tema {
 export interface ProductoPlantilla {
   nombre: string;
   descripcion: string;
-  precio: string;
+  /** (2026-12-10) Precio de lista; si hay oferta, se muestra tachado. */
+  precio_normal: string;
+  precio_oferta: string;
   imagen: string | null;
   enlace: string | null;
 }
@@ -71,7 +73,8 @@ const MAX_LINEAS = 8;
 /** Lo que se pide de cada producto de «Productos nuevos» (la pantalla dibuja el formulario con esto). */
 export const CAMPOS_PRODUCTO: CampoPlantilla[] = [
   { clave: 'nombre', etiqueta: 'Producto', tipo: 'texto', obligatorio: true, max: 120, ejemplo: 'Resina compuesta universal', corto: true },
-  { clave: 'precio', etiqueta: 'Precio', tipo: 'texto', max: 40, ejemplo: '$18.990 + IVA', corto: true },
+  { clave: 'precio_normal', etiqueta: 'Precio normal', tipo: 'texto', max: 40, ejemplo: '$21.990 + IVA', corto: true },
+  { clave: 'precio_oferta', etiqueta: 'Precio oferta', tipo: 'texto', max: 40, ejemplo: '$18.990 + IVA', corto: true },
   { clave: 'descripcion', etiqueta: 'Descripción', tipo: 'texto', max: 300, ejemplo: 'Jeringa de 4 g. Alta estética y pulido duradero.' },
   { clave: 'imagen', etiqueta: 'Imagen (dirección web)', tipo: 'url', ejemplo: 'https://…/foto-del-producto.jpg', corto: true },
   { clave: 'enlace', etiqueta: 'Link del producto', tipo: 'url', ejemplo: 'https://…/producto', corto: true },
@@ -132,6 +135,21 @@ function filaFicha(pares: [string, string][], color: string): string {
       </td></tr>`;
 }
 
+/** Precio normal tachado + precio oferta destacado; con uno solo, ese se muestra destacado. */
+function filaPrecios(p: ProductoPlantilla, color: string): string {
+  const normal = String(p.precio_normal || '').trim();
+  const oferta = String(p.precio_oferta || '').trim();
+  if (!normal && !oferta) return '';
+  if (normal && oferta) {
+    return `<div style="margin-top:8px;line-height:1.3;">
+              <span style="font-size:13px;color:#667085;">Precio normal: <span style="text-decoration:line-through;">${esc(normal)}</span></span><br />
+              <span style="font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${color};">Oferta</span>
+              <span style="font-size:17px;font-weight:bold;color:${color};">${esc(oferta)}</span>
+            </div>`;
+  }
+  return `<div style="font-size:16px;line-height:1.3;font-weight:bold;color:${color};margin-top:8px;">${oferta ? '<span style="font-size:11px;letter-spacing:1px;text-transform:uppercase;">Oferta </span>' : ''}${esc(oferta || normal)}</div>`;
+}
+
 function filaProductos(productos: ProductoPlantilla[], color: string): string {
   if (!productos?.length) return '';
   const tarjetas = productos
@@ -143,7 +161,7 @@ function filaProductos(productos: ProductoPlantilla[], color: string): string {
           <td valign="top" style="padding:12px 14px;">
             <div style="font-size:15.5px;line-height:1.3;font-weight:bold;color:#101828;">${esc(p.nombre)}</div>
             ${p.descripcion ? `<div style="font-size:13.5px;line-height:1.5;color:#475467;margin-top:4px;">${esc(p.descripcion)}</div>` : ''}
-            ${p.precio ? `<div style="font-size:16px;line-height:1.3;font-weight:bold;color:${color};margin-top:8px;">${esc(p.precio)}</div>` : ''}
+            ${filaPrecios(p, color)}
             ${p.enlace ? `<div style="margin-top:8px;"><a href="${esc(p.enlace)}" target="_blank" style="font-size:13px;font-weight:bold;color:${color};text-decoration:underline;">Ver producto</a></div>` : ''}
           </td>
         </tr></table>`;
@@ -222,7 +240,7 @@ function plantillas(appUrl: string): Plantilla[] {
     {
       clave: 'productos_nuevos',
       nombre: 'Presentación de productos nuevos',
-      descripcion: 'Muestra los productos recién llegados, cada uno con su descripción, precio e imagen.',
+      descripcion: 'Muestra los productos recién llegados, cada uno con su descripción, precio normal, precio oferta e imagen.',
       asunto: 'Novedades: productos nuevos en Amsodent',
       tema: { acento: '#0e7490', fondo: '#ecfeff', kicker: '#0e7490', titulo: '#164e63', bajada: '#155e75' },
       campos: [
@@ -231,8 +249,8 @@ function plantillas(appUrl: string): Plantilla[] {
         {
           clave: 'productos', etiqueta: 'Productos', tipo: 'productos', obligatorio: true,
           ejemplo: [
-            { nombre: 'Resina compuesta universal', descripcion: 'Jeringa de 4 g. Alta estética y pulido duradero.', precio: '$18.990 + IVA' },
-            { nombre: 'Adhesivo de un solo paso', descripcion: 'Frasco de 5 ml. Grabado, imprimación y adhesión en una aplicación.', precio: '$24.990 + IVA' },
+            { nombre: 'Resina compuesta universal', descripcion: 'Jeringa de 4 g. Alta estética y pulido duradero.', precio_normal: '$21.990 + IVA', precio_oferta: '$18.990 + IVA' },
+            { nombre: 'Adhesivo de un solo paso', descripcion: 'Frasco de 5 ml. Grabado, imprimación y adhesión en una aplicación.', precio_normal: '$27.990 + IVA', precio_oferta: '$24.990 + IVA' },
           ],
           ayuda: `Hasta ${MAX_PRODUCTOS}. La imagen va por su dirección web (debe ser pública y empezar con https://).`,
         },
@@ -375,11 +393,13 @@ export function validarPlantilla(clave: any, crudo: any): { clave: string | null
         const prod = {
           nombre: limpio(crudoProducto?.nombre, 120),
           descripcion: limpio(crudoProducto?.descripcion, 300),
-          precio: limpio(crudoProducto?.precio, 40),
+          // `precio` es el campo único de antes (borradores guardados): vale como precio normal.
+          precio_normal: limpio(crudoProducto?.precio_normal ?? crudoProducto?.precio, 40),
+          precio_oferta: limpio(crudoProducto?.precio_oferta, 40),
           imagen: enlace(crudoProducto?.imagen, `La imagen del producto ${i + 1}`),
           enlace: enlace(crudoProducto?.enlace, `El link del producto ${i + 1}`),
         };
-        const algo = prod.nombre || prod.descripcion || prod.precio || prod.imagen || prod.enlace || String(crudoProducto?.imagen || crudoProducto?.enlace || '').trim();
+        const algo = prod.nombre || prod.descripcion || prod.precio_normal || prod.precio_oferta || prod.imagen || prod.enlace || String(crudoProducto?.imagen || crudoProducto?.enlace || '').trim();
         if (!algo) return; // una tarjeta que quedó en blanco no cuenta
         if (!prod.nombre) problemas.push(`Al producto ${i + 1} le falta el nombre.`);
         lista.push(prod);
@@ -405,7 +425,8 @@ function personalizarDatos(p: Plantilla, datos: Record<string, any>, nombre: str
     else if (c.tipo === 'lineas') out[c.clave] = (Array.isArray(v) ? v : []).map((l: string) => personalizar(l, nombre).trim()).filter(Boolean);
     else if (c.tipo === 'productos') {
       out[c.clave] = (Array.isArray(v) ? v : []).map((x: ProductoPlantilla) => ({
-        ...x, nombre: personalizar(x.nombre, nombre).trim(), descripcion: personalizar(x.descripcion, nombre).trim(), precio: personalizar(x.precio, nombre).trim(),
+        ...x, nombre: personalizar(x.nombre, nombre).trim(), descripcion: personalizar(x.descripcion, nombre).trim(),
+        precio_normal: personalizar(x.precio_normal || '', nombre).trim(), precio_oferta: personalizar(x.precio_oferta || '', nombre).trim(),
       }));
     } else out[c.clave] = v || null;
   }
@@ -434,7 +455,7 @@ export function htmlPlantilla(clave: any, datos: Record<string, any>, d: { nombr
 
 const valorDe = (c: CampoPlantilla, cual: 'inicial' | 'ejemplo') => {
   const v = cual === 'ejemplo' ? (c.ejemplo ?? c.inicial) : c.inicial;
-  if (c.tipo === 'productos') return Array.isArray(v) ? v.map((x: any) => ({ nombre: '', descripcion: '', precio: '', imagen: '', enlace: '', ...x })) : [];
+  if (c.tipo === 'productos') return Array.isArray(v) ? v.map((x: any) => ({ nombre: '', descripcion: '', precio_normal: '', precio_oferta: '', imagen: '', enlace: '', ...x })) : [];
   return String(v ?? '');
 };
 

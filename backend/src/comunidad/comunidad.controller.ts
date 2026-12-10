@@ -19,6 +19,7 @@ import { ComunidadMailingService } from './comunidad-mailing.service';
 import { RastreoService } from './rastreo.service';
 import { CampanasFlujoService } from './campanas-flujo.service';
 import { CampanasWhatsappService } from './campanas-whatsapp.service';
+import { CampanasCorreoService } from './campanas-correo.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { baseDesdePeticion } from './mailing-aperturas';
@@ -46,6 +47,7 @@ export class ComunidadController {
     private mailing: ComunidadMailingService,
     private campanas: CampanasFlujoService,
     private whatsapp: CampanasWhatsappService,
+    private respuestasCorreo: CampanasCorreoService,
   ) {}
 
   // PÚBLICO (sin AuthGuard) — lo usa el portal /comunidad (destino del QR)
@@ -221,6 +223,14 @@ export class ComunidadController {
   @UseGuards(AuthGuard, Comunidad)
   campanasAvanzar(@Param('id', ParseIntPipe) id: number) {
     return this.campanas.detalle(id);
+  }
+
+  // (2026-12-10) Lee ya el buzón de contacto@ (y el de quien envió el mailing) y
+  // marca «Respondió» a quien contestó el correo. Cuenta qué buzones pudo leer.
+  @Post('campanas/:id/revisar-respuestas')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasRevisarRespuestas(@Param('id', ParseIntPipe) id: number) {
+    return this.respuestasCorreo.revisar({ campanaId: id });
   }
 
   // { ids: [], accion, resultado?, nota?, telefono? } — una fila o varias marcadas.

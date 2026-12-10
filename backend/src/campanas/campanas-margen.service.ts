@@ -41,6 +41,8 @@ const MIGRACION_SKUS = 'Falta aplicar la migración 20261003_campanas_margen_sku
 // (2026-10-14) Productos desmarcados sin su columna: se guarda igual y se avisa.
 const AVISO_EXCLUIDOS = 'Falta aplicar la migración 20261014_campanas_margen_excluidos.sql en Supabase: la campaña quedó SIN productos desmarcados (aplica a todos los que alcanza).';
 const MIGRACION_UNIFICADAS = 'Falta aplicar la migración 20261105_campanas_unificadas.sql en Supabase: sin ella una campaña no puede ser del portal del cliente ni tener cupo de unidades.';
+// (2026-12-10) Sin la columna modo_stock solo se puede guardar lo que ya existía (sin mirar el stock).
+const MIGRACION_STOCK = 'Falta aplicar la migración 20261210_campanas_margen_stock.sql en Supabase: sin ella la campaña no puede limitarse al stock. Elige «Vender aunque no tenga stock» (o «Número fijo límite») o aplica la migración.';
 const MAX_SKUS = 2000;
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 export const CANALES = ['plataforma', 'portal', 'ambos'] as const;
@@ -105,6 +107,34 @@ export function agotada(campana: any, vendidas: number): boolean {
 export function skusAgotados(campana: any, porSku: Map<string, number> | undefined): string[] {
   if (cupoDe(campana) === null || !porSku) return [];
   return [...porSku.entries()].filter(([, v]) => agotada(campana, v)).map(([sku]) => sku);
+}
+
+/* (2026-12-10) Pedido de Ariel: «permitir que se pueda ofertar independiente
+   de que tenga stock o no (…) Hasta agotar stock, número fijo límite, vender
+   aunque no tenga stock». Cómo trata la campaña a los productos sin stock:
+     · hasta_agotar_stock — el descuento vale solo mientras haya stock;
+     · limite_fijo        — aunque no haya stock, hasta el cupo por producto
+                            (limite_unidades, el de 2026-12-08);
+     · vender_sin_stock   — aunque no haya stock, sin tope.
+   Las campañas guardadas antes (o sin la migración 20261210) no traen el dato
+   y siguen como hasta hoy: sin mirar el stock — con cupo, «límite fijo»; sin
+   cupo, «vender aunque no tenga stock». */
+export const MODOS_STOCK = ['hasta_agotar_stock', 'limite_fijo', 'vender_sin_stock'] as const;
+export type ModoStock = (typeof MODOS_STOCK)[number];
+
+export function modoStockDe(campana: any): ModoStock {
+  const m = String(campana?.modo_stock || '').trim().toLowerCase();
+  if ((MODOS_STOCK as readonly string[]).includes(m)) return m as ModoStock;
+  return cupoDe(campana) !== null ? 'limite_fijo' : 'vender_sin_stock';
+}
+
+/* ¿La campaña le puede dar el descuento a este producto según su stock? Solo
+   «hasta agotar stock» mira el stock. Un producto que no trae el dato (no se
+   leyó la columna) no se bloquea: el stock se desconoce, no es cero. */
+export function aplicaConStock(prod: any, campana: any): boolean {
+  if (modoStockDe(campana) !== 'hasta_agotar_stock') return true;
+  if (!prod || !('stock' in prod)) return true;
+  return (Number(prod.stock) || 0) > 0;
 }
 
 @Injectable()
@@ -191,6 +221,8 @@ export class CampanasMargenService {
     return {
       ...campana,
       canal: canalDe(campana),
+      // (2026-12-10) Cómo trata a los productos sin stock.
+      modo_stock: modoStockDe(campana),
       limite_unidades: cupo,
       limite_por_producto: cupo !== null,
       unidades_vendidas: v,
@@ -254,6 +286,8 @@ export class CampanasMargenService {
         hasta: c.hasta,
         created_at: c.created_at,
         limite_unidades: c.limite_unidades,
+        // (2026-12-10) «Hasta agotar stock» deja fuera, al aplicarla, a los productos sin stock.
+        modo_stock: c.modo_stock,
         unidades_vendidas: c.unidades_vendidas,
         unidades_disponibles: c.unidades_disponibles,
       }));
@@ -300,6 +334,20 @@ export class CampanasMargenService {
       limite = n;
     }
 
+    /* (2026-12-10) Stock de la oferta. Si no viene (otra pantalla, o un cliente
+       anterior), se deduce como en las campañas que ya existían: con cupo,
+       «límite fijo»; sin cupo, «vender aunque no tenga stock». El cupo solo
+       tiene sentido con «límite fijo»: en los otros modos se guarda vacío. */
+    const modoCrudo = String(body?.modo_stock ?? '').trim().toLowerCase();
+    if (modoCrudo && !(MODOS_STOCK as readonly string[]).includes(modoCrudo)) {
+      throw new BadRequestException('Elige qué pasa con el stock: hasta agotar stock, número fijo límite o vender aunque no tenga stock.');
+    }
+    const modoStock: ModoStock = modoCrudo ? (modoCrudo as ModoStock) : limite !== null ? 'limite_fijo' : 'vender_sin_stock';
+    if (modoStock === 'limite_fijo' && limite === null) {
+      throw new BadRequestException('Con «Número fijo límite» indica cuántas unidades de cada producto se pueden vender con la oferta.');
+    }
+    if (modoStock !== 'limite_fijo') limite = null;
+
     return {
       nombre,
       descripcion: String(body?.descripcion || '').trim().slice(0, 400) || null,
@@ -315,7 +363,14 @@ export class CampanasMargenService {
       activa: body?.activa !== false,
       canal,
       limite_unidades: limite,
+      modo_stock: modoStock,
     };
+  }
+
+  /* (2026-12-10) Sin la migración 20261210 no existe `modo_stock`. */
+  private sinModoStock(error: any): boolean {
+    const msg = `${error?.code || ''} ${String(error?.message || '')}`;
+    return /modo_stock/i.test(msg) && /(schema cache|column|not find|42703|PGRST204)/i.test(msg);
   }
 
   /* (2026-10-14) Sin la migración de desmarcados, la campaña se guarda igual
@@ -335,6 +390,7 @@ export class CampanasMargenService {
   private error(error: any): never {
     // El mensaje de Supabase nombra la tabla también cuando lo que falta es
     // una columna: las columnas se revisan antes que la tabla entera.
+    if (this.sinModoStock(error)) throw new BadRequestException(MIGRACION_STOCK);
     if (this.sinUnificadas(error)) throw new BadRequestException(MIGRACION_UNIFICADAS);
     if (/skus/i.test(String(error?.message || '')) && /(schema cache|column|not find)/i.test(String(error?.message || ''))) {
       throw new BadRequestException(MIGRACION_SKUS);
@@ -351,8 +407,15 @@ export class CampanasMargenService {
     let fila = { ...datos };
     let aviso: string | null = null;
     let { data, error } = await ejecutar(fila);
-    for (let intento = 0; error && intento < 2; intento++) {
-      if (this.sinUnificadas(error)) {
+    for (let intento = 0; error && intento < 3; intento++) {
+      if (this.sinModoStock(error)) {
+        /* (2026-12-10) Sin la columna, la campaña se guarda sin el dato solo si
+           hace lo de siempre (no mirar el stock): al leerla se deduce igual. */
+        const deducido = datos.limite_unidades !== null && datos.limite_unidades !== undefined ? 'limite_fijo' : 'vender_sin_stock';
+        if (datos.modo_stock !== undefined && datos.modo_stock !== deducido) throw new BadRequestException(MIGRACION_STOCK);
+        const { modo_stock: _m, ...resto } = fila;
+        fila = resto;
+      } else if (this.sinUnificadas(error)) {
         if (datos.canal !== 'plataforma' || datos.limite_unidades !== null) throw new BadRequestException(MIGRACION_UNIFICADAS);
         const { canal: _c, limite_unidades: _l, ...resto } = fila;
         fila = resto;

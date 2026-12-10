@@ -20,6 +20,7 @@ import {
   UserX,
   Banknote,
   MessageCircle,
+  Reply,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -390,6 +391,10 @@ function getNotifVisuales(notif) {
       bg: "#dcfce7",
       etiqueta: tipo === "campana_whatsapp_numero" ? "WhatsApp de campañas" : "Respuesta por WhatsApp",
     };
+  }
+  // (2026-12-10) Alguien respondió el correo de una campaña (leído en contacto@).
+  if (tipo === "campana_correo_respuesta") {
+    return { icono: Reply, color: "#1d4ed8", bg: "#dbeafe", etiqueta: "Respuesta al correo" };
   }
   // (2026-11-26) Personas que abrieron un mailing enviado por el usuario.
   if (tipo === "mailing_apertura") {

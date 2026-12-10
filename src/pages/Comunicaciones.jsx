@@ -413,6 +413,9 @@ export default function Comunicaciones() {
                 style={{ width: "100%" }}
                 disabled={enviando}
               />
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 3 }}>
+                Sale siempre desde <b>contacto@amsodentmedical.cl</b>
+              </div>
             </div>
           </div>
 

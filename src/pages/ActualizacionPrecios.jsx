@@ -261,7 +261,7 @@ function ModalAjusteMasivo({ total, filtro, verCostos, onCerrar, onAplicar }) {
 }
 
 /* ── Pestaña «Precios» ───────────────────────────────────────────────────── */
-function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, setEdiciones, onGuardado, setToast }) {
+function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, setEdiciones, onGuardado, onParaCotizaciones, setToast }) {
   const [q, setQ] = useStickyState("actualizacionPrecios.q", "");
   const [categoria, setCategoria] = useStickyState("actualizacionPrecios.categoria", "");
   // (2026-11-17) Filtro por marca (pedido de Ariel): junto con el ajuste masivo permite subir o bajar una marca entera.
@@ -420,6 +420,8 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
         total.guardados += r?.guardados || 0;
         total.errores.push(...(r?.errores || []));
         if (r?.sheet) total.sheet = r.sheet;
+        // (2026-12-10) Lo guardado queda para ofrecer llevarlo a las cotizaciones abiertas.
+        if (r?.cotizaciones_cambios?.length) onParaCotizaciones?.(r.cotizaciones_cambios);
         hechos += parte.length;
         if (partes.length > 1) setAvance({ hechos, total: cuerpo.length });
       }
@@ -516,7 +518,21 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
           <DropdownSelect value={categoria} onChange={setCategoria} minWidth={220} style={{ width: "100%" }} options={[{ value: "", label: "Todas" }, ...categorias.map((c) => ({ value: c, label: c }))]} />
         </div>
         <div className="filter-field" style={{ flex: "1 1 180px", minWidth: 0, maxWidth: 260 }}>
-          <label className="filter-label">Marca</label>
+          {/* (2026-12-10) Pedido de Ariel: el filtro de marca se limpia solo, sin tocar los demás filtros
+              (enlace «Limpiar» junto al título y botón al pie del menú). */}
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>
+            <label className="filter-label">Marca</label>
+            {marcasSel.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMarcas([])}
+                title="Quitar el filtro de marca (vuelve a mostrar todas)"
+                style={{ display: "inline-flex", alignItems: "center", gap: 3, background: "none", border: "none", padding: 0, color: "var(--primary, #28aeb1)", fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}
+              >
+                <X size={12} /> Limpiar
+              </button>
+            )}
+          </div>
           <MultiSelect
             value={marcasSel}
             onChange={(v) => setMarcas(Array.isArray(v) ? v : [])}
@@ -524,6 +540,17 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
             style={{ width: "100%" }}
             placeholder="Todas"
             title="Elige una o varias marcas; escribe en el buscador para encontrarlas"
+            pie={({ cerrar }) => (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!marcasSel.length}
+                onClick={() => { setMarcas([]); cerrar(); }}
+                style={{ width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+              >
+                <X size={13} /> Limpiar filtro de marca
+              </button>
+            )}
             options={[
               ...marcas.map(([m, n]) => ({ value: m, label: m, detalle: `${n.toLocaleString("es-CL")} producto${n === 1 ? "" : "s"}` })),
               { value: SIN_MARCA, label: "Sin marca" },
@@ -671,7 +698,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
             <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
               <div>
                 <strong style={{ fontSize: 15 }}>Simulación del cambio de precios</strong>
-                <div style={textoSuave}>Así quedarían {sim.datos.con_cambios} producto{sim.datos.con_cambios === 1 ? "" : "s"}. Todavía no se guardó ni se envió nada.</div>
+                <div style={textoSuave}>Así quedarían {sim.datos.con_cambios} producto{sim.datos.con_cambios === 1 ? "" : "s"}. Todavía no se guardó ni se envió nada. Después de guardar se ofrece llevar el cambio a las cotizaciones abiertas que tienen estos productos (con su propia simulación).</div>
               </div>
               <button type="button" className="btn btn-ghost" onClick={() => setVerSim(false)} disabled={!!ocupado} style={{ padding: 6, flexShrink: 0 }} title="Cerrar"><X size={16} /></button>
             </div>
@@ -1090,7 +1117,7 @@ const soloDigitos = (v) => String(v ?? "").replace(/[^\d]/g, "").slice(0, 9);
 const margenDe = (precio, costo) => (Number(precio) > 0 ? Math.round(((Number(precio) - Number(costo)) / Number(precio)) * 1000) / 10 : null);
 const NOMBRE_LISTA = { lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" };
 const pct = (m) => (m == null ? "—" : `${Number(m).toLocaleString("es-CL", { maximumFractionDigits: 1 })} %`);
-function PestanaCostos({ costos, onResuelto, setToast }) {
+function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
   const [pagina, setPagina] = useState(1);
   const [decidir, setDecidir] = useState(null); // { alerta, decision }
   const [precios, setPrecios] = useState({ lista1: "", lista2: "" }); // listas 1 y 2 del alza definitiva
@@ -1116,6 +1143,8 @@ function PestanaCostos({ costos, onResuelto, setToast }) {
         : {};
       const r = await api.post("/precios-sheet/costos-recepcion/resolver", { linea_id: alerta.linea_id, decision, ...listas });
       setToast({ type: r?.aviso ? "warning" : "success", message: [r?.mensaje, r?.aviso].filter(Boolean).join(" ") || "Listo." });
+      // (2026-12-10) Definitiva o momentánea: el cambio se puede llevar a las cotizaciones abiertas.
+      if (r?.cotizaciones_cambio) onParaCotizaciones?.([r.cotizaciones_cambio], decision);
       await onResuelto(decision);
     } catch (e) {
       setToast({ type: "error", message: e?.message || "No se pudo resolver la alerta." });
@@ -1260,6 +1289,280 @@ function PestanaCostos({ costos, onResuelto, setToast }) {
   );
 }
 
+/* ── Cambios de precio → cotizaciones abiertas (2026-12-10) ──────────────────
+   Pedido de Ariel (punto 16 del lote del 2026-12-10): «cuando se modifique un
+   precio momentáneo o definitivo, debe actualizar el precio de las
+   cotizaciones asociadas». Cada guardado de precios (y cada alza de costo
+   resuelta) deja aquí los productos con sus valores de ANTES; un aviso ofrece
+   revisarlos. «Simular» lista qué cotizaciones abiertas cambiarían y cuáles
+   quedan fuera (y por qué) sin guardar nada; «Actualizar» aplica solo las
+   marcadas. La regla está en backend/src/productos/precios-cotizaciones.ts.
+   La lista se guarda en el navegador (localStorage) por 7 días. */
+const CLAVE_POR_COTIZAR = "actualizacionPrecios.porCotizaciones";
+const VIGENCIA_POR_COTIZAR = 7 * 24 * 3600 * 1000;
+function usePorCotizar() {
+  const [lista, setLista] = useState(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(CLAVE_POR_COTIZAR) || "[]");
+      return Array.isArray(v) ? v.filter((x) => x && Date.now() - Number(x.at || 0) < VIGENCIA_POR_COTIZAR) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      if (lista.length) localStorage.setItem(CLAVE_POR_COTIZAR, JSON.stringify(lista));
+      else localStorage.removeItem(CLAVE_POR_COTIZAR);
+    } catch {
+      /* navegador sin almacenamiento: queda solo en memoria */
+    }
+  }, [lista]);
+  // Un producto que vuelve a cambiar conserva sus valores del PRIMER cambio (lo que tienen las cotizaciones).
+  const agregar = useCallback((nuevos, origen) => {
+    const validos = (nuevos || []).filter((c) => c && Number(c.producto_id) > 0);
+    if (!validos.length) return;
+    setLista((prev) => {
+      const porId = new Map(prev.map((x) => [Number(x.producto_id), x]));
+      for (const c of validos) {
+        const previo = porId.get(Number(c.producto_id));
+        porId.set(Number(c.producto_id), {
+          producto_id: Number(c.producto_id),
+          sku: c.sku || previo?.sku || null,
+          nombre: c.nombre || previo?.nombre || null,
+          antes: previo ? { ...c.antes, ...previo.antes } : c.antes || {},
+          // La línea de la recepción solo vale para el alza momentánea del último cambio.
+          ...(c.linea_id ? { linea_id: c.linea_id } : {}),
+          origen,
+          at: Date.now(),
+        });
+      }
+      return [...porId.values()];
+    });
+  }, []);
+  return [lista, setLista, agregar];
+}
+
+const DIAS_COTIZACIONES = [
+  { value: "30", label: "Últimos 30 días" },
+  { value: "60", label: "Últimos 60 días" },
+  { value: "90", label: "Últimos 90 días" },
+  { value: "180", label: "Últimos 6 meses" },
+  { value: "365", label: "Último año" },
+  { value: "0", label: "Todas las abiertas" },
+];
+
+function AvisoCotizaciones({ lista, onRevisar, onDescartar }) {
+  const momentaneas = lista.filter((x) => x.linea_id).length;
+  return (
+    <div className="pcot-aviso">
+      <Tags size={16} style={{ flexShrink: 0 }} />
+      <div className="pcot-aviso-texto">
+        Cambiaste el precio o el costo de <b>{lista.length} producto{lista.length === 1 ? "" : "s"}</b>
+        {momentaneas ? ` (${momentaneas === 1 ? "uno" : momentaneas} con alza de costo momentánea)` : ""}. Las cotizaciones abiertas que {lista.length === 1 ? "lo" : "los"} tienen
+        no cambian solas: simula para ver cuáles se actualizarían.
+      </div>
+      <div className="pcot-aviso-botones">
+        <button type="button" className="btn btn-primary btn-sm" onClick={onRevisar}>Simular en cotizaciones</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onDescartar} title="Olvidar estos cambios: las cotizaciones quedan como están">Descartar</button>
+      </div>
+    </div>
+  );
+}
+
+function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast }) {
+  const [dias, setDias] = useStickyState("actualizacionPrecios.cotizacionesDias", "90");
+  const [sim, setSim] = useState(null);
+  const [cargando, setCargando] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
+  const [elegidas, setElegidas] = useState(() => new Set());
+  const [confirmar, setConfirmar] = useState(false);
+  const [resultado, setResultado] = useState(null);
+  const cambios = useMemo(() => lista.map((x) => ({ producto_id: x.producto_id, antes: x.antes, ...(x.linea_id ? { linea_id: x.linea_id } : {}) })), [lista]);
+
+  const simular = useCallback(async () => {
+    setCargando(true);
+    setResultado(null);
+    try {
+      const r = await api.post("/precios-sheet/cotizaciones/simular", { cambios, dias: Number(dias) });
+      setSim(r);
+      setElegidas(new Set((r?.cotizaciones || []).filter((c) => c.sugerida).map((c) => c.id)));
+    } catch (e) {
+      setSim(null);
+      setToast({ type: "error", message: e?.message || "No se pudo simular la actualización de cotizaciones." });
+    } finally {
+      setCargando(false);
+    }
+  }, [cambios, dias, setToast]);
+  useEffect(() => { simular(); }, [simular]);
+
+  async function aplicar() {
+    setConfirmar(false);
+    setAplicando(true);
+    try {
+      const seleccion = (sim?.cotizaciones || []).filter((c) => elegidas.has(c.id)).map((c) => ({ id: c.id, huella: c.huella }));
+      const r = await api.post("/precios-sheet/cotizaciones/aplicar", { cambios, dias: Number(dias), seleccion });
+      setResultado(r);
+      setToast({ type: r?.errores?.length ? "warning" : "success", message: r?.mensaje || "Cotizaciones actualizadas." });
+      if (!r?.errores?.length) onAplicado();
+      else await simular();
+    } catch (e) {
+      setToast({ type: "error", message: e?.message || "No se pudieron actualizar las cotizaciones." });
+    } finally {
+      setAplicando(false);
+    }
+  }
+
+  const cots = sim?.cotizaciones || [];
+  const excluidas = sim?.excluidas || [];
+  const alternar = (id) => setElegidas((prev) => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
+  const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 5 };
+
+  return createPortal(
+    <>
+    <div onClick={() => !aplicando && onCerrar()} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.5)", zIndex: 11050, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div role="dialog" aria-modal="true" aria-label="Actualizar cotizaciones abiertas" onClick={(e) => e.stopPropagation()} style={{ width: 920, maxWidth: "100%", maxHeight: "92vh", display: "flex", flexDirection: "column", background: "var(--surface)", borderRadius: "var(--radius-lg)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: 15 }}>Llevar los cambios a las cotizaciones abiertas</strong>
+            <div style={textoSuave}>
+              Simulación: <b>todavía no se ha cambiado ninguna cotización</b>. Se revisan las cotizaciones en «En espera», «Pendiente Aprobación» y «Pendiente Aprobación Peso»
+              que tienen {lista.length === 1 ? "el producto" : `alguno de los ${lista.length} productos`}. Una línea cambia de precio solo si tenía el precio de lista anterior
+              {verCostos ? ", y de costo solo si tenía el costo anterior" : ""}; lo puesto a mano no se toca.
+            </div>
+          </div>
+          <button type="button" className="btn btn-ghost" onClick={onCerrar} disabled={aplicando} style={{ padding: 6, flexShrink: 0 }} title="Cerrar"><X size={16} /></button>
+        </div>
+        <div style={{ padding: "12px 18px", overflow: "auto", flex: "1 1 auto", fontSize: 13 }}>
+          <div className="pcot-controles">
+            <div style={{ flex: "0 1 220px", minWidth: 0 }}>
+              <span style={etiqueta}>Cotizaciones creadas</span>
+              <DropdownSelect value={String(dias)} onChange={(v) => setDias(String(v))} minWidth={200} style={{ width: "100%" }} options={DIAS_COTIZACIONES} disabled={cargando || aplicando} />
+            </div>
+            <button type="button" className="btn btn-secondary" onClick={simular} disabled={cargando || aplicando} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <RefreshCw size={14} className={cargando ? "spin" : ""} /> Volver a simular
+            </button>
+            {sim && (
+              <span style={{ ...textoSuave, flex: "1 1 240px" }}>
+                {num(sim.revisadas)} cotizaciones abiertas revisadas · {num(cots.length)} se pueden actualizar · {num(excluidas.length)} quedan fuera
+                {sim.sin_sku ? ` · ${sim.sin_sku} producto(s) sin SKU no se buscan` : ""}
+              </span>
+            )}
+          </div>
+
+          {resultado?.errores?.length > 0 && (
+            <Aviso tipo="alerta">
+              <b>{resultado.mensaje}</b> {resultado.errores.map((e) => `#${e.codigo}: ${e.mensaje}`).join(" · ")}
+            </Aviso>
+          )}
+
+          {cargando && !sim && <div style={{ padding: "30px 0", textAlign: "center", color: "var(--text-muted)" }}><Loader2 size={16} className="spin" /> Simulando…</div>}
+          {sim && cots.length === 0 && (
+            <Aviso tipo="ok">Ninguna cotización abierta se actualizaría con estos cambios{excluidas.length ? " (las que tienen estos productos quedan fuera; el motivo está abajo)" : ""}.</Aviso>
+          )}
+
+          {cots.length > 0 && (
+            <>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "2px 0 8px" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: 600 }}>
+                  <input type="checkbox" checked={elegidas.size === cots.length} onChange={(e) => setElegidas(e.target.checked ? new Set(cots.map((c) => c.id)) : new Set())} disabled={aplicando} />
+                  Marcar todas
+                </label>
+                <span style={textoSuave}>Las que quedarían con margen bajo el 20 % vienen sin marcar: revísalas antes.</span>
+              </div>
+              <div className="pcot-lista">
+                {cots.map((c) => (
+                  <div key={c.id} className={`pcot-cot${elegidas.has(c.id) ? "" : " pcot-apagada"}`}>
+                    <div className="pcot-cot-cabeza">
+                      <input type="checkbox" checked={elegidas.has(c.id)} onChange={() => alternar(c.id)} disabled={aplicando} aria-label={`Actualizar la cotización ${c.codigo}`} style={{ marginTop: 3 }} />
+                      <div className="pcot-cot-titulo">
+                        <Link to={`/detalle/${c.id}`} target="_blank" rel="noreferrer" className="table-link" style={{ fontWeight: 700 }}>#{c.codigo}</Link>
+                        {" "}{c.cliente || c.nombre || "Sin cliente"}
+                        <div style={textoSuave}>
+                          {c.estado} · {c.tipo === "particular" ? "Particular" : "Mercado Público"} · {c.lista ? `Lista ${c.lista}` : "sin lista"}
+                          {c.vendedor ? ` · ${quien(c.vendedor)}` : ""}{c.creada ? ` · creada ${fechaCorta(c.creada)}` : ""}
+                        </div>
+                      </div>
+                      <div className="pcot-cot-montos">
+                        <span>Neto {clp(c.neto_antes)}{c.cambia_total ? <> → <b>{clp(c.neto_despues)}</b></> : " (igual)"}</span>
+                        {verCostos && c.margen_antes != null && <span>Margen {pct(c.margen_antes)} → <b>{pct(c.margen_despues)}</b></span>}
+                      </div>
+                    </div>
+                    {c.alerta && <div className="pcot-alerta" style={{ marginTop: 6, fontSize: 12.5 }}><AlertTriangle size={13} style={{ verticalAlign: "-2px" }} /> {c.alerta}</div>}
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="pcot-lineas">
+                        <thead>
+                          <tr>
+                            <th>Producto</th>
+                            <th style={{ textAlign: "right" }}>Cant.</th>
+                            <th style={{ textAlign: "right" }}>Precio neto</th>
+                            {verCostos && <th style={{ textAlign: "right" }}>Costo</th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {c.lineas.map((l) => (
+                            <tr key={l.item_id}>
+                              <td>
+                                <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{l.sku}</span> {l.producto}
+                                {l.nota && <div className="pcot-omitida">{l.nota}</div>}
+                              </td>
+                              <td style={{ textAlign: "right" }}>{num(l.cantidad)}</td>
+                              <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{l.precio_despues != null ? <>{clp(l.precio_antes)} → <b>{clp(l.precio_despues)}</b></> : <span className="pcot-omitida">{clp(l.precio_antes)} (igual)</span>}</td>
+                              {verCostos && <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{l.costo_despues != null ? <>{clp(l.costo_antes)} → <b>{clp(l.costo_despues)}</b></> : <span className="pcot-omitida">igual</span>}</td>}
+                            </tr>
+                          ))}
+                          {c.omitidas.map((o, i) => (
+                            <tr key={`o${i}`} className="pcot-omitida">
+                              <td colSpan={verCostos ? 4 : 3}><span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{o.sku}</span> {o.producto}: {o.motivo}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {excluidas.length > 0 && (
+            <details className="pcot-excluidas" open={cots.length === 0}>
+              <summary style={{ cursor: "pointer", fontWeight: 600 }}>{excluidas.length} cotización{excluidas.length === 1 ? "" : "es"} con estos productos que NO se toca{excluidas.length === 1 ? "" : "n"}</summary>
+              <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
+                {excluidas.slice(0, 200).map((x) => (
+                  <li key={x.id}>
+                    <Link to={`/detalle/${x.id}`} target="_blank" rel="noreferrer" className="table-link">#{x.codigo}</Link> {x.cliente} ({x.estado}): {x.motivo}
+                  </li>
+                ))}
+              </ul>
+              {excluidas.length > 200 && <div style={textoSuave}>…y {excluidas.length - 200} más.</div>}
+            </details>
+          )}
+          <div style={{ ...textoSuave, marginTop: 10 }}>
+            Adjudicadas, perdidas y demás cerradas nunca se tocan. Si alguien tiene abierta una de estas cotizaciones en el detalle, que la recargue antes de guardar.
+          </div>
+        </div>
+        <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-ghost" onClick={onCerrar} disabled={aplicando}>Cerrar</button>
+          <button type="button" className="btn btn-primary" disabled={!elegidas.size || cargando || aplicando} onClick={() => setConfirmar(true)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {aplicando ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />} Actualizar {elegidas.size || ""} cotizaci{elegidas.size === 1 ? "ón" : "ones"}
+          </button>
+        </div>
+      </div>
+    </div>
+      <ConfirmModal
+        open={confirmar}
+        title="Actualizar cotizaciones"
+        message={`Se cambiarán ${elegidas.size} cotización(es) tal como se ve en la simulación: precio y costo de las líneas marcadas y sus totales. Queda anotado en el historial de acciones de cada una. ¿Seguir?`}
+        confirmText="Actualizar"
+        onCancel={() => setConfirmar(false)}
+        onConfirm={aplicar}
+        confirmTone="primary"
+      />
+    </>,
+    document.body,
+  );
+}
+
 export default function ActualizacionPrecios() {
   const [vista, setVista] = useStickyState("actualizacionPrecios.vista", "precios");
   const [estado, setEstado] = useState(null);
@@ -1270,6 +1573,9 @@ export default function ActualizacionPrecios() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
+  // (2026-12-10) Productos cambiados que aún no se revisan en las cotizaciones abiertas.
+  const [porCotizar, setPorCotizar, agregarPorCotizar] = usePorCotizar();
+  const [verCotizaciones, setVerCotizaciones] = useState(false);
   const { setIsDirty, registerDiscardHandler, clearDiscardHandler, registerSaveHandler, clearSaveHandler, requestNavigation } = useUnsavedChanges();
 
   const cargarEstado = useCallback(async (forzar = false) => {
@@ -1379,6 +1685,19 @@ export default function ActualizacionPrecios() {
         </Aviso>
       )}
 
+      {porCotizar.length > 0 && (
+        <AvisoCotizaciones lista={porCotizar} onRevisar={() => setVerCotizaciones(true)} onDescartar={() => setPorCotizar([])} />
+      )}
+      {verCotizaciones && porCotizar.length > 0 && (
+        <ModalCotizaciones
+          lista={porCotizar}
+          verCostos={verCostos}
+          setToast={setToast}
+          onCerrar={() => setVerCotizaciones(false)}
+          onAplicado={() => { setVerCotizaciones(false); setPorCotizar([]); }}
+        />
+      )}
+
       <div className="stats-row">
         <div className="stat-card">
           <div className="stat-label" style={{ display: "flex", alignItems: "center", gap: 6 }}><Tags size={14} /> Productos</div>
@@ -1416,12 +1735,12 @@ export default function ActualizacionPrecios() {
       </div>
 
       {vista === "costos" && verCostos
-        ? <PestanaCostos costos={costos} setToast={setToast} onResuelto={(decision) => Promise.all([cargarCostos(), ...(decision === "definitiva" ? [cargarProductos(), cargarEstado(), cargarHistorial()] : [])])} />
+        ? <PestanaCostos costos={costos} setToast={setToast} onParaCotizaciones={(l, decision) => agregarPorCotizar(l, decision)} onResuelto={(decision) => Promise.all([cargarCostos(), ...(decision === "definitiva" ? [cargarProductos(), cargarEstado(), cargarHistorial()] : [])])} />
         : vista === "sheet"
         ? <PestanaSheet estado={estado} verCostos={verCostos} envios={envios} onProbar={() => cargarEstado(true)} onCambio={() => Promise.all([cargarEstado(), cargarHistorial()])} setToast={setToast} />
         : vista === "historial"
           ? <PestanaHistorial cambios={cambios} />
-          : <PestanaPrecios productos={productos} cargando={cargando} verCostos={verCostos} estado={estado} ediciones={ediciones} setEdiciones={setEdiciones} onGuardado={() => Promise.all([cargarProductos(), cargarEstado(), cargarHistorial()])} setToast={setToast} />}
+          : <PestanaPrecios productos={productos} cargando={cargando} verCostos={verCostos} estado={estado} ediciones={ediciones} setEdiciones={setEdiciones} onGuardado={() => Promise.all([cargarProductos(), cargarEstado(), cargarHistorial()])} onParaCotizaciones={(l) => agregarPorCotizar(l, "precios")} setToast={setToast} />}
     </div>
   );
 }

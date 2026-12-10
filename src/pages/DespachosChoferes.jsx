@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Truck,
@@ -23,12 +23,14 @@ import {
   BarChart3,
   Trash2,
   Route,
+  StickyNote,
+  CopyPlus,
 } from "lucide-react";
 import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import DateFilter from "../components/DateFilter";
-import { cargarGoogleMaps } from "../lib/googleMaps";
+import AutocompleteDireccion from "../components/AutocompleteDireccion";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import ConfirmModal from "../components/ConfirmModal";
 import RutaChofer from "../components/RutaChofer";
@@ -71,7 +73,7 @@ function fmtFechaHora(iso) {
 function EstadoBadge({ estado }) {
   const m = ESTADO_MAP[estado] || ESTADO_MAP.Asignado;
   return (
-    <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, padding: "2px 10px", borderRadius: 999, color: m.color, background: m.bg }}>
+    <span style={{ display: "inline-block", fontSize: 11.5, fontWeight: 700, padding: "2px 10px", borderRadius: 999, color: m.color, background: m.bg, whiteSpace: "nowrap" }}>
       {estado}
     </span>
   );
@@ -166,7 +168,7 @@ export default function DespachosChoferes() {
     setQuitar(null);
     if (!q) return;
     try {
-      const r = await api.post("/choferes/despachos/descartar", q.todos ? { todos: true } : { documento_ids: [q.guia.documento_id] });
+      const r = await api.post("/choferes/despachos/descartar", q.todos ? { todos: true } : q.guia.adicional_id ? { adicional_ids: [q.guia.adicional_id] } : { documento_ids: [q.guia.documento_id] });
       setToast({ type: "success", message: `${r?.quitados || 0} despacho(s) fuera del listado. Las guías no se borraron.` });
       cargar();
     } catch (e) {
@@ -320,6 +322,7 @@ export default function DespachosChoferes() {
           onCancelar={cancelarViaje}
           onAsignarChofer={(guia) => setModalViaje({ guia })}
           onEditar={(v) => setModalViaje({ viaje: v })}
+          onOtroDespacho={(v) => setModalViaje({ guia: { documento_id: v.licitacion_documento_id, numero_amso: v.numero_amso, numero_guia: null, cliente_nombre: v.titulo, otro: true } })}
           onQuitar={(guia) => setQuitar({ guia })}
           onQuitarTodos={() => setQuitar({ todos: true })}
           onDevolver={devolverAlListado}
@@ -377,7 +380,9 @@ export default function DespachosChoferes() {
         title={quitar?.todos ? "Quitar todos los despachos del listado" : "Quitar el despacho del listado"}
         message={quitar?.todos
           ? `Salen del listado los ${porDespachar.length} despacho(s) «Por despachar». Las guías NO se borran (siguen en sus cotizaciones y en Bsale) y se pueden devolver con «Devolver los quitados».`
-          : quitar?.guia ? `Sale del listado el despacho ${quitar.guia.numero_amso || quitar.guia.numero_guia || quitar.guia.documento_id}. La guía no se borra.` : ""}
+          : quitar?.guia ? (quitar.guia.adicional_id
+            ? `Sale del listado el despacho adicional${quitar.guia.post_venta ? " Post Venta" : ""} de la guía ${quitar.guia.numero_amso || quitar.guia.numero_guia || quitar.guia.documento_id}. La guía y sus otros despachos no cambian.`
+            : `Sale del listado el despacho ${quitar.guia.numero_amso || quitar.guia.numero_guia || quitar.guia.documento_id}. La guía no se borra.`) : ""}
         confirmText="Quitar del listado"
         onConfirm={quitarDelListado}
         onCancel={() => setQuitar(null)}
@@ -482,7 +487,7 @@ function ChoferesTab({ choferes, onEditar, onHabilitar, onRegenerar, onDeshabili
 }
 
 /* ── Tab: Despachos ─────────────────────────────────────────────────── */
-function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEstado, setFEstado, fDesde, setFDesde, fHasta, setFHasta, onCancelar, onAsignarChofer, onEditar, onQuitar, onQuitarTodos, onDevolver }) {
+function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEstado, setFEstado, fDesde, setFDesde, fHasta, setFHasta, onCancelar, onAsignarChofer, onEditar, onOtroDespacho, onQuitar, onQuitarTodos, onDevolver }) {
   // Las guías de despacho interno sin chofer caen aquí como "Por despachar".
   // Se muestran arriba salvo que se filtre por un chofer o por otro estado.
   const mostrarPendientes = !fChofer && (!fEstado || fEstado === "Por despachar");
@@ -552,7 +557,8 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
       </div>
 
       <div className="table-wrap" style={{ marginTop: 12 }}>
-        <table className="data-table">
+        {/* (2026-12-10) tabla-texto: con notas y direcciones largas, las celdas parten línea (sin scroll lateral en 13"). */}
+        <table className="data-table tabla-texto">
           <thead>
             <tr>
               <th style={{ textAlign: "left" }}>Despacho / Viaje</th>
@@ -570,14 +576,23 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
 
             {/* Por despachar: guías internas sin chofer asignado */}
             {pendientes.map((g) => (
-              <tr key={`pend-${g.documento_id}`} style={{ background: "#fffbeb" }}>
+              <tr key={g.adicional_id ? `adic-${g.adicional_id}` : `pend-${g.documento_id}`} style={{ background: "#fffbeb" }}>
                 <td>
                   {g.numero_amso ? (
                     <span style={{ fontWeight: 700, color: "var(--primary-dark)" }}>{g.numero_amso}</span>
                   ) : (
                     <span style={{ fontSize: 12.5, color: "#1f2937" }}>{g.numero_guia || `Doc ${g.documento_id}`}</span>
                   )}
+                  {/* (2026-12-10) Despacho adicional de la guía (p. ej. pedido desde Postventa). */}
+                  {g.adicional_id && (
+                    <span style={{ marginLeft: 6, display: "inline-flex", gap: 4, flexWrap: "wrap", verticalAlign: "middle" }}>
+                      {g.post_venta && <MarcaPostVenta />}
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Otro despacho de la guía</span>
+                    </span>
+                  )}
                   <div style={{ fontSize: 12.5, color: "#1f2937", marginTop: 2 }}>{g.cliente_nombre || "—"}</div>
+                  {g.postventa_solicitud_id && <div style={{ fontSize: 11.5, color: "#9d174d", fontWeight: 700 }}>Solicitud de postventa N° {g.postventa_solicitud_id}</div>}
+                  {g.nota && <div className="ruta-chofer-nota"><StickyNote size={11} style={{ flexShrink: 0, marginTop: 2 }} /> <span>{g.nota}</span></div>}
                 </td>
                 <td style={{ fontSize: 12.5, color: "#b45309", fontStyle: "italic" }}>Sin asignar</td>
                 <td style={{ fontSize: 12.5, color: "#475569" }}>{g.comuna || "—"}</td>
@@ -607,10 +622,13 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
                   ) : (
                     <span style={{ fontSize: 11, fontWeight: 700, color: "#7c3aed", background: "#f3e8ff", padding: "1px 8px", borderRadius: 999 }}>Viaje libre</span>
                   )}
+                  {v.post_venta && <span style={{ marginLeft: 6 }}><MarcaPostVenta /></span>}
                   {v.ruta_fecha && v.ruta_orden != null && (
-                    <span style={{ marginLeft: 6, fontSize: 11, color: "#0f766e", fontWeight: 700 }} title="Parada de la ruta armada en «Rutas»">Ruta {v.ruta_fecha.split("-").reverse().join("-")} · parada {v.ruta_orden}</span>
+                    <span style={{ marginLeft: 6, fontSize: 11, color: "#0f766e", fontWeight: 700, whiteSpace: "nowrap" }} title="Parada de la ruta armada en «Rutas»">Ruta {v.ruta_fecha.split("-").reverse().join("-")} · parada {v.ruta_orden}</span>
                   )}
                   <div style={{ fontSize: 12.5, color: "#1f2937", marginTop: 2 }}>{v.titulo || "—"}</div>
+                  {v.proveedor_nombre && <div style={{ fontSize: 12, color: "#475569" }}>Proveedor: <b>{v.proveedor_nombre}</b></div>}
+                  {v.postventa_solicitud_id && <div style={{ fontSize: 11.5, color: "#9d174d", fontWeight: 700 }}>Solicitud de postventa N° {v.postventa_solicitud_id}</div>}
                   {(v.bultos || v.detalle_carga) && (
                     <div style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "#475569", marginTop: 3, background: "var(--bg)", borderRadius: 6, padding: "2px 8px" }}>
                       <Package size={12} />
@@ -618,6 +636,7 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
                       {v.detalle_carga ? ` · ${v.detalle_carga}` : ""}
                     </div>
                   )}
+                  {v.notas && <div className="ruta-chofer-nota"><StickyNote size={11} style={{ flexShrink: 0, marginTop: 2 }} /> <span>{v.notas}</span></div>}
                 </td>
                 <td style={{ fontSize: 13 }}>{v.chofer_nombre || "—"}</td>
                 <td style={{ fontSize: 12.5, color: "#475569" }}>
@@ -629,6 +648,12 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
                 <td>
                   <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
                     <button className="btn btn-secondary btn-sm" onClick={() => onEditar(v)} title="Editar viaje"><Pencil size={13} /></button>
+                    {/* (2026-12-10) Punto 14: más de un despacho por guía. */}
+                    {v.licitacion_documento_id && (
+                      <button className="btn btn-secondary btn-sm" onClick={() => onOtroDespacho?.(v)} title="Agregar otro despacho a esta misma guía (con nota y, si corresponde, «Post Venta»)">
+                        <CopyPlus size={13} /> Otro despacho
+                      </button>
+                    )}
                     {(v.estado === "Asignado" || v.estado === "En ruta") && (
                       <button className="btn btn-secondary btn-sm" onClick={() => onCancelar(v)} style={{ color: "#b91c1c" }}>Cancelar</button>
                     )}
@@ -998,9 +1023,8 @@ function ModalClave({ chofer, modo, recuperacionId, onCerrar, onListo, onError }
       </Campo>
       {esHabilitar && (
         <Campo label="Vigencia del acceso">
-          <select className="input" value={vigencia} onChange={(e) => setVigencia(e.target.value)}>
-            {VIGENCIAS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-          </select>
+          {/* (2026-12-10) Sin <select> nativo: listbox de la plataforma. */}
+          <DropdownSelect value={vigencia} onChange={setVigencia} options={VIGENCIAS} style={{ width: "100%" }} />
         </Campo>
       )}
       {!esHabilitar && (
@@ -1015,56 +1039,12 @@ function ModalClave({ chofer, modo, recuperacionId, onCerrar, onListo, onError }
   );
 }
 
-/* ── Input de dirección con autocompletado de Google Places ─────────── */
-function AutocompleteDireccion({ value, onChange, onPlace, placeholder }) {
-  const inputRef = useRef(null);
-  const [aviso, setAviso] = useState("");
+/* (2026-12-10) El campo de dirección con autocompletado de Google pasó a
+   components/AutocompleteDireccion.jsx (también lo usan los proveedores). */
 
-  useEffect(() => {
-    let cancel = false;
-    cargarGoogleMaps()
-      .then((google) => {
-        if (cancel || !inputRef.current) return;
-        if (!google?.maps?.places?.Autocomplete) {
-          setAviso("Autocompletado no disponible; escribe la dirección manualmente.");
-          return;
-        }
-        const ac = new google.maps.places.Autocomplete(inputRef.current, {
-          componentRestrictions: { country: "cl" },
-          fields: ["formatted_address", "geometry", "address_components", "name"],
-          types: ["geocode"],
-        });
-        ac.addListener("place_changed", () => {
-          const place = ac.getPlace();
-          if (!place) return;
-          const comp = place.address_components || [];
-          const get = (t) => comp.find((c) => c.types.includes(t))?.long_name || "";
-          const comuna = get("locality") || get("administrative_area_level_3") || get("administrative_area_level_2");
-          onPlace?.({
-            direccion: place.formatted_address || place.name || "",
-            comuna,
-            lat: place.geometry?.location?.lat?.() ?? null,
-            lng: place.geometry?.location?.lng?.() ?? null,
-          });
-        });
-      })
-      .catch(() => setAviso("Autocompletado no disponible (falta API key de Google Maps); escribe la dirección manualmente."));
-    return () => { cancel = true; };
-  }, []);
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        className="input"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder || "Busca la dirección…"}
-        autoComplete="off"
-      />
-      {aviso && <div style={{ fontSize: 11, color: "#b45309", marginTop: 4 }}>{aviso}</div>}
-    </>
-  );
+/* (2026-12-10) Etiquetas «Post Venta» y de despacho adicional. */
+function MarcaPostVenta() {
+  return <span className="ruta-chofer-postventa" title="Despacho marcado «Post Venta»">Post Venta</span>;
 }
 
 /* ── Modal: asignar / editar viaje ──────────────────────────────────── */
@@ -1090,13 +1070,64 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
   const [receptor, setReceptor] = useState(viaje?.receptor_nombre || "");
   const [bultos, setBultos] = useState(viaje?.bultos ?? "");
   const [detalleCarga, setDetalleCarga] = useState(viaje?.detalle_carga || "");
-  const [notas, setNotas] = useState(viaje?.notas || "");
+  const [notas, setNotas] = useState(viaje?.notas || guiaInicial?.nota || "");
   const [guardando, setGuardando] = useState(false);
+  // (2026-12-10) Punto 14: «Post Venta» al despachar una guía (también un
+  // segundo despacho de la misma guía). Un adicional pedido desde Postventa
+  // ya viene marcado.
+  const esAdicional = !editando && !!guiaInicial?.adicional_id;
+  const otroDespacho = !editando && !!guiaInicial?.otro;
+  const [postVenta, setPostVenta] = useState(editando ? viaje?.post_venta === true : !!guiaInicial?.post_venta);
+  // (2026-12-10) Punto 10: proveedor en el viaje libre y el retiro.
+  const [proveedores, setProveedores] = useState(null); // null = sin cargar
+  const [proveedorId, setProveedorId] = useState(viaje?.proveedor_id ? String(viaje.proveedor_id) : "");
+  const [buscaProv, setBuscaProv] = useState("");
+  const [dirProv, setDirProv] = useState("");
 
   useEffect(() => {
     if (editando || fijarGuia) return; // no hace falta el listado de guías
     api.get("/choferes/guias-disponibles").then((g) => setGuias(Array.isArray(g) ? g : [])).catch(() => {});
   }, [editando, fijarGuia]);
+
+  const usaProveedor = editando ? esLibre : !fijarGuia && (tipo === "libre" || tipo === "retiro");
+  useEffect(() => {
+    if (!usaProveedor || proveedores) return;
+    api.get("/choferes/proveedores").then((r) => setProveedores(Array.isArray(r) ? r : [])).catch(() => setProveedores([]));
+  }, [usaProveedor, proveedores]);
+
+  const proveedor = useMemo(() => (proveedores || []).find((p) => String(p.id) === String(proveedorId)) || null, [proveedores, proveedorId]);
+  const opcionesProv = useMemo(() => {
+    const t = buscaProv.trim().toLowerCase();
+    const lista = (proveedores || []).filter((p) => !t || `${p.razon_social} ${p.rut || ""} ${(p.direcciones || []).map((d) => `${d.direccion} ${d.comuna}`).join(" ")}`.toLowerCase().includes(t));
+    if (proveedor && !lista.includes(proveedor)) lista.unshift(proveedor);
+    return [
+      { value: "", label: "Sin proveedor" },
+      ...lista.slice(0, 200).map((p) => ({
+        value: String(p.id),
+        label: p.razon_social,
+        detalle: (p.direcciones || []).length > 1 ? `${p.direcciones.length} direcciones` : (p.direcciones || [])[0]?.direccion || "Sin dirección registrada",
+      })),
+    ];
+  }, [proveedores, buscaProv, proveedor]);
+  const textoDirProv = (d) => [d?.direccion, d?.comuna && !String(d.direccion || "").toLowerCase().includes(String(d.comuna).toLowerCase()) ? d.comuna : null].filter(Boolean).join(", ");
+
+  // Al elegir la dirección del proveedor, pasa a ser el destino del viaje.
+  function usarDireccionProveedor(d) {
+    if (!d) return;
+    setDireccion(d.direccion || "");
+    setComuna(d.comuna || "");
+    setLat(d.lat ?? null);
+    setLng(d.lng ?? null);
+  }
+  function elegirProveedor(id) {
+    setProveedorId(id);
+    const p = (proveedores || []).find((x) => String(x.id) === String(id));
+    const ds = p?.direcciones || [];
+    if (!ds.length) { setDirProv(""); return; }
+    const i = Math.max(0, ds.findIndex((d) => d.principal));
+    setDirProv(String(i));
+    usarDireccionProveedor(ds[i]);
+  }
 
   const guiasFiltradas = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -1127,16 +1158,24 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
           bultos: bultos !== "" ? Number(bultos) : null,
           detalle_carga: detalleCarga.trim() || null,
           notas: notas.trim() || null,
+          // (2026-12-10) Proveedor (viaje libre / retiro) y «Post Venta» (despacho con guía).
+          ...(esLibre ? { proveedor_id: proveedorId ? Number(proveedorId) : null } : {}),
+          ...(viaje.licitacion_documento_id ? { post_venta: postVenta } : {}),
         });
       } else {
         if (!fijarGuia && tipo === "guia" && !docId) { onError("Selecciona una guía interna."); setGuardando(false); return; }
-        if ((tipo === "libre" || tipo === "retiro") && !titulo.trim() && !direccion.trim()) { onError(tipo === "retiro" ? "Indica qué se retira o la dirección donde se retira." : "Indica un título o dirección de destino."); setGuardando(false); return; }
+        if (!fijarGuia && (tipo === "libre" || tipo === "retiro") && !titulo.trim() && !direccion.trim() && !proveedorId) { onError(tipo === "retiro" ? "Indica qué se retira, el proveedor o la dirección donde se retira." : "Indica un título o dirección de destino."); setGuardando(false); return; }
+        const conGuia = fijarGuia || tipo === "guia";
         await api.post("/choferes/viajes", {
           chofer_id: choferId,
           tipo: !fijarGuia && tipo === "retiro" ? "retiro" : "despacho",
           programado_para: !fijarGuia && tipo === "retiro" && fechaRetiro ? `${fechaRetiro}T12:00:00-03:00` : null,
           ruta_fecha: rutaFecha || (!fijarGuia && tipo === "retiro" && fechaRetiro ? fechaRetiro : null),
-          licitacion_documento_id: fijarGuia ? guiaInicial.documento_id : tipo === "guia" ? docId : null,
+          // (2026-12-10) Un adicional (Post Venta pedido desde Postventa) se asigna por su id: el servidor pone su guía, su nota y la marca.
+          ...(esAdicional ? { despacho_adicional_id: guiaInicial.adicional_id } : {}),
+          ...(conGuia ? { post_venta: postVenta } : {}),
+          ...(!conGuia && proveedorId ? { proveedor_id: Number(proveedorId) } : {}),
+          licitacion_documento_id: esAdicional ? null : fijarGuia ? guiaInicial.documento_id : tipo === "guia" ? docId : null,
           titulo: titulo.trim() || null,
           destino_direccion: direccion.trim() || null,
           destino_comuna: comuna.trim() || null,
@@ -1157,12 +1196,17 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
   }
 
   return (
-    <ModalShell titulo={editando ? (esRetiroViaje ? "Editar retiro" : "Editar viaje") : fijarGuia ? "Asignar chofer al despacho" : tipo === "retiro" ? "Nuevo retiro" : "Asignar viaje"} onCerrar={onCerrar} ancho={560}>
+    <ModalShell titulo={editando ? (esRetiroViaje ? "Editar retiro" : "Editar viaje") : otroDespacho ? "Otro despacho de la misma guía" : fijarGuia ? "Asignar chofer al despacho" : tipo === "retiro" ? "Nuevo retiro" : "Asignar viaje"} onCerrar={onCerrar} ancho={560}>
       {fijarGuia && (
         <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px", marginBottom: 14, background: "#fffbeb" }}>
-          <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".04em", color: "#b45309", marginBottom: 4 }}>Despacho a asignar</div>
-          <div style={{ fontWeight: 800, color: "var(--primary-dark)", fontSize: 15 }}>{guiaInicial.numero_amso || guiaInicial.numero_guia || `Doc ${guiaInicial.documento_id}`}</div>
+          <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".04em", color: "#b45309", marginBottom: 4 }}>{otroDespacho ? "Guía de despacho" : "Despacho a asignar"}</div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontWeight: 800, color: "var(--primary-dark)", fontSize: 15 }}>{guiaInicial.numero_amso || guiaInicial.numero_guia || `Doc ${guiaInicial.documento_id}`}</span>
+            {esAdicional && guiaInicial.post_venta && <MarcaPostVenta />}
+          </div>
           <div style={{ fontSize: 12.5, color: "#475569" }}>{guiaInicial.cliente_nombre || "—"}{guiaInicial.comuna ? ` · ${guiaInicial.comuna}` : ""}</div>
+          {esAdicional && guiaInicial.postventa_solicitud_id && <div style={{ fontSize: 12, color: "#9d174d", fontWeight: 700 }}>Pedido desde la solicitud de postventa N° {guiaInicial.postventa_solicitud_id}</div>}
+          {otroDespacho && <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>Se agrega un despacho más a esta guía (re-envío, faltante, cambio…). Los anteriores no cambian.</div>}
         </div>
       )}
       {editando && numeroAmso && (
@@ -1213,6 +1257,8 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
                   <div>
                     <div style={{ fontWeight: 700, color: "var(--primary-dark)" }}>{g.numero_amso || g.numero_guia || `Doc ${g.documento_id}`}</div>
                     <div style={{ fontSize: 12, color: "#475569" }}>{g.cliente_nombre || "—"}{g.comuna ? ` · ${g.comuna}` : ""}</div>
+                    {/* (2026-12-10) Una guía puede tener más de un despacho. */}
+                    {g.despachos_en_curso > 0 && <div style={{ fontSize: 11.5, color: "#b45309", fontWeight: 700 }}>Ya tiene {g.despachos_en_curso} despacho{g.despachos_en_curso === 1 ? "" : "s"} en curso: este será otro</div>}
                   </div>
                   {sel && <span style={{ color: "var(--primary)", fontWeight: 700, fontSize: 12 }}>✓ Seleccionada</span>}
                 </button>
@@ -1229,6 +1275,47 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
         <Campo label="Día del retiro (opcional)">
           <DateFilter value={fechaRetiro} onChange={setFechaRetiro} placeholder="Cuándo" minDate={new Date(`${hoyChile()}T00:00:00`)} />
         </Campo>
+      )}
+
+      {/* (2026-12-10) Punto 10: el proveedor del viaje libre o del retiro; su
+          dirección (la elegida, si tiene varias) pasa a ser el destino. */}
+      {usaProveedor && (
+        <div className="despachos-extra-proveedor">
+          <Campo label="Proveedor (opcional)">
+            <div className="despachos-extra-fila">
+              <input className="input" style={{ flex: "1 1 140px", minWidth: 120 }} value={buscaProv} onChange={(e) => setBuscaProv(e.target.value)} placeholder="Buscar proveedor…" />
+              <div style={{ flex: "2 1 220px", minWidth: 200 }}>
+                <DropdownSelect
+                  value={proveedorId}
+                  onChange={elegirProveedor}
+                  placeholder={proveedores === null ? "Cargando proveedores…" : "Elige un proveedor…"}
+                  disabled={proveedores === null}
+                  minWidth={260}
+                  style={{ width: "100%" }}
+                  options={opcionesProv}
+                />
+              </div>
+            </div>
+          </Campo>
+          {proveedor && (proveedor.direcciones || []).length > 1 && (
+            <Campo label="Dirección del proveedor">
+              <DropdownSelect
+                value={dirProv}
+                onChange={(i) => { setDirProv(i); usarDireccionProveedor(proveedor.direcciones[Number(i)]); }}
+                placeholder="Elige la dirección…"
+                minWidth={260}
+                style={{ width: "100%" }}
+                options={proveedor.direcciones.map((d, i) => ({ value: String(i), label: d.etiqueta || (d.principal ? "Principal" : `Dirección ${i + 1}`), detalle: textoDirProv(d) }))}
+              />
+            </Campo>
+          )}
+          {proveedor && !(proveedor.direcciones || []).length && (
+            <div style={{ fontSize: 12, color: "#b45309" }}>Este proveedor no tiene dirección registrada: escríbela abajo o agrégala en Proveedores.</div>
+          )}
+          {proveedor && (proveedor.direcciones || []).length > 0 && (
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>La dirección del proveedor queda como destino; puedes ajustarla abajo.</div>
+          )}
+        </div>
       )}
 
       {mostrarEntrega && (
@@ -1271,7 +1358,13 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
             <input className="input" value={detalleCarga} onChange={(e) => setDetalleCarga(e.target.value)} placeholder="Ej: cajas de insumos dentales, equipo, etc." />
           </Campo>
         </div>
-        <Campo label="Notas (opcional)"><textarea className="input" rows={2} value={notas} onChange={(e) => setNotas(e.target.value)} style={{ resize: "vertical" }} /></Campo>
+        <Campo label="Nota (opcional: la ve el chofer y sale en la ruta)"><textarea className="input" rows={2} value={notas} onChange={(e) => setNotas(e.target.value)} style={{ resize: "vertical" }} /></Campo>
+        {/* (2026-12-10) Punto 14: casilla «Post Venta» en los despachos con guía. */}
+        {(editando ? !!viaje.licitacion_documento_id : fijarGuia || tipo === "guia") && (
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "#475569", cursor: esAdicional ? "default" : "pointer" }} title={esAdicional ? "Viene marcado desde Postventa" : "Márcalo si es un re-envío, cambio o faltante de una venta ya despachada"}>
+            <input type="checkbox" checked={postVenta} disabled={esAdicional} onChange={(e) => setPostVenta(e.target.checked)} /> Post Venta
+          </label>
+        )}
       </div>
 
       <FooterModal onCerrar={onCerrar}>

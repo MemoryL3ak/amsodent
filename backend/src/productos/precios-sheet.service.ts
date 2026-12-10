@@ -528,6 +528,9 @@ export class PreciosSheetService implements OnModuleInit {
 
     const errores: { id: number; sku: string | null; mensaje: string }[] = [];
     let guardados = 0;
+    // (2026-12-10) Los valores de ANTES de cada producto guardado: con ellos la
+    // pantalla ofrece llevar el cambio a las cotizaciones abiertas (Simular → Actualizar).
+    const cotizacionesCambios: { producto_id: number; sku: string | null; nombre: string | null; antes: Record<string, number | null> }[] = [];
     // De a 3: cada guardado también actualiza el precio en Bsale.
     for (const parte of trozos(difs, 3)) {
       await Promise.all(
@@ -535,6 +538,11 @@ export class PreciosSheetService implements OnModuleInit {
           try {
             await this.productos.update(Number(d.producto.id), { ...d.cuerpo }, usuario);
             guardados++;
+            const p: any = d.producto;
+            cotizacionesCambios.push({
+              producto_id: Number(p.id), sku: p.sku ?? null, nombre: p.nombre ?? null,
+              antes: { lista1: numero(p.lista1), lista2: numero(p.lista2), lista3: numero(p.lista3), ...(verCostos ? { costo: numero(p.costo) } : {}) },
+            });
           } catch (e: any) {
             errores.push({ id: Number(d.producto.id), sku: d.producto.sku, mensaje: String(e?.message || e).slice(0, 200) });
           }
@@ -549,7 +557,7 @@ export class PreciosSheetService implements OnModuleInit {
     } catch (e: any) {
       sheet = { estado: 'error', cambios: 0, celdas: 0, agregados: 0, omitidos: 0, mensaje: String(e?.message || e) };
     }
-    return { guardados, errores, sheet, mensaje: `${guardados} producto(s) actualizados${errores.length ? `, ${errores.length} con error` : ''}.` };
+    return { guardados, errores, sheet, cotizaciones_cambios: cotizacionesCambios, mensaje: `${guardados} producto(s) actualizados${errores.length ? `, ${errores.length} con error` : ''}.` };
   }
 
   /* ── Historial ─────────────────────────────────────────────────────────── */

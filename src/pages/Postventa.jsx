@@ -114,7 +114,7 @@ export default function Postventa() {
   const filtradas = useMemo(
     () =>
       (solicitudes || []).filter((s) => {
-        if (soloNovedades && !s.novedad) return false;
+        if (soloNovedades && !s.novedad && !s.pendiente) return false;
         if (estado === "abiertas" ? !esAbierta(s.estado) : estado && s.estado !== estado) return false;
         if (categoria && s.categoria !== categoria) return false;
         if (vendedor === "sin_asignar" ? !!s.vendedor_email : vendedor && s.vendedor_email !== vendedor) return false;
@@ -181,13 +181,20 @@ export default function Postventa() {
      los tickets nuevos o asignados. Vienen de los avisos sin leer de la campana
      de cada persona (servidor: novedad por fila); al abrir la solicitud se
      marcan leídos. */
+  /* (2026-12-10) Además, la acción pendiente (servidor: «Por tomar» / «Te toca
+     responder»), que no se apaga al abrir: sigue hasta que la persona actúa. */
   const novedades = useMemo(() => {
-    const con = (solicitudes || []).filter((s) => s.novedad);
+    const con = (solicitudes || []).filter((s) => s.novedad || s.pendiente);
     return {
       total: con.length,
-      nuevas: con.filter((s) => s.novedad.nueva).length,
-      comentarios: con.filter((s) => s.novedad.comentario).length,
+      nuevas: con.filter((s) => s.novedad?.nueva).length,
+      comentarios: con.filter((s) => s.novedad?.comentario).length,
+      pendientes: con.filter((s) => s.pendiente).length,
     };
+  }, [solicitudes]);
+  // El contador del menú lateral se recalcula cuando cambia algo aquí.
+  useEffect(() => {
+    if (solicitudes) window.dispatchEvent(new Event("postventa:marcas"));
   }, [solicitudes]);
   useEffect(() => {
     if (!abierta) return;
@@ -297,8 +304,8 @@ export default function Postventa() {
           <BellDot size={16} style={{ flexShrink: 0, color: "#2563eb" }} />
           <span style={{ flex: "1 1 260px", minWidth: 0 }}>
             {novedades.total
-              ? <><strong>{novedades.total} {novedades.total === 1 ? "solicitud con novedades" : "solicitudes con novedades"}</strong> para ti{[novedades.nuevas ? `${novedades.nuevas} nueva${novedades.nuevas === 1 ? "" : "s"} o asignada${novedades.nuevas === 1 ? "" : "s"}` : "", novedades.comentarios ? `${novedades.comentarios} con comentarios nuevos` : ""].filter(Boolean).map((t) => ` · ${t}`).join("")}. Se marcan vistas al abrirlas.</>
-              : "No te quedan solicitudes con novedades."}
+              ? <><strong>{novedades.total} {novedades.total === 1 ? "solicitud con novedades o pendiente" : "solicitudes con novedades o pendientes"}</strong> para ti{[novedades.nuevas ? `${novedades.nuevas} nueva${novedades.nuevas === 1 ? "" : "s"} o asignada${novedades.nuevas === 1 ? "" : "s"}` : "", novedades.comentarios ? `${novedades.comentarios} con comentarios nuevos` : "", novedades.pendientes ? `${novedades.pendientes} esperando algo de ti` : ""].filter(Boolean).map((t) => ` · ${t}`).join("")}. Las novedades se marcan vistas al abrirlas; lo pendiente sigue marcado hasta que la tomes o respondas.</>
+              : "No te quedan solicitudes con novedades ni pendientes."}
           </span>
           <button type="button" className={`btn btn-sm ${soloNovedades ? "btn-primary" : "btn-secondary"}`} onClick={() => { setSoloNovedades(!soloNovedades); setPagina(1); setAbierta(null); }}>
             {soloNovedades ? "Ver todas" : "Ver solo esas"}
@@ -337,11 +344,12 @@ export default function Postventa() {
                     <td style={{ color: "var(--text-muted)" }}>{ab ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
                     <td>
                       <div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>N° {s.id} {s.origen === "portal" && chip("Portal", "#0f766e", "#ccfbf1", "La envió el cliente desde su portal")}</div>
-                      {s.novedad && (
+                      {(s.novedad || s.pendiente) && (
                         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
-                          {s.novedad.nueva && chip("Nueva para ti", "#1d4ed8", "#dbeafe", "Te la asignaron o llegó sin responsable: todavía no la abres")}
-                          {s.novedad.comentario && chip("Comentario nuevo", "#7c2d12", "#ffedd5", "Hay comentarios que todavía no ves")}
-                          {s.novedad.avance && !s.novedad.comentario && chip("Novedad", "#334155", "#e2e8f0", "Cambió de estado o se registró una acción")}
+                          {s.pendiente && chip(s.pendiente.texto, "#991b1b", "#fee2e2", s.pendiente.tipo === "tomar" ? "Eres el responsable y todavía no la tomas" : "Lo último fue un comentario de otra persona: falta tu respuesta")}
+                          {s.novedad?.nueva && chip("Nueva para ti", "#1d4ed8", "#dbeafe", "Te la asignaron o llegó sin responsable: todavía no la abres")}
+                          {s.novedad?.comentario && chip("Comentario nuevo", "#7c2d12", "#ffedd5", "Hay comentarios que todavía no ves")}
+                          {s.novedad?.avance && !s.novedad?.comentario && chip("Novedad", "#334155", "#e2e8f0", "Cambió de estado o se registró una acción")}
                         </div>
                       )}
                       <div style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{fechaHora(s.created_at)}</div>

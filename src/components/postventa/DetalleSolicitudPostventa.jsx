@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Eye, FileText, Hand, Link2, Lock, MessageSquare, Receipt, RotateCcw, Truck, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, FileText, Hand, Link2, Lock, MessageSquare, PackagePlus, Receipt, RotateCcw, Truck, XCircle } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import AccionPostventa from "./AccionPostventa";
+import DespachoPostventa from "./DespachoPostventa";
 import { ACCIONES_POSTVENTA, esAbierta, estadoPostventa, fechaHora, numero, quien, textoDocumentoAfectado } from "./postventaComun";
 
 /* ── Detalle y gestión de una solicitud de postventa (2026-11-26) ────────────
@@ -35,6 +36,8 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
   const [cierre, setCierre] = useState(null); // null | { estado, texto }
   const [comentario, setComentario] = useState("");
   const [visible, setVisible] = useState(false);
+  // (2026-12-10) Punto 14: pedir un despacho «Post Venta» sobre una guía de la solicitud.
+  const [despacho, setDespacho] = useState(false);
 
   const recibir = useCallback((r) => {
     if (!r?.solicitud) return;
@@ -98,6 +101,18 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
           puede={puede}
           onCerrar={() => setAccion(null)}
           onRegistrada={(r) => { recibir(r); onAviso?.({ type: "success", message: accion.gestion ? "Documento asociado a la gestión." : "Acción registrada en la solicitud." }); }}
+        />
+      )}
+
+      {despacho && (
+        <DespachoPostventa
+          solicitud={s}
+          onCerrar={() => setDespacho(false)}
+          onCreado={() => {
+            // La bitácora suma el comentario interno del despacho pedido.
+            api.get(`/postventa/${s.id}`).then(recibir).catch(() => {});
+            onAviso?.({ type: "success", message: "Despacho Post Venta pedido: quedó en «Por despachar» de Despachos y Choferes." });
+          }}
         />
       )}
 
@@ -174,6 +189,12 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
               </button>
             );
           })}
+          {/* (2026-12-10) Despacho Post Venta: un despacho más sobre una guía ya emitida. */}
+          {abierta && (
+            <button type="button" className="btn btn-secondary btn-sm btn-despacho-postventa" disabled={!!ocupado} onClick={() => setDespacho(true)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="Pide un despacho más (re-envío, cambio, faltante) sobre una guía de la cotización: queda en «Por despachar», marcado «Post Venta»">
+              <PackagePlus size={14} /> Despacho Post Venta
+            </button>
+          )}
           {abierta && !cierre && (
             <>
               <button type="button" className="btn btn-secondary btn-sm" disabled={!!ocupado} onClick={() => setCierre({ estado: "resuelta", texto: "" })} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#15803d" }}>

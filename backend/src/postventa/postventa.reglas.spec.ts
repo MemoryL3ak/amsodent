@@ -33,6 +33,7 @@ import {
   vendedorPropuesto,
   visibleCliente,
   visibleClientePorDefecto,
+  accionPendiente,
 } from './postventa.reglas';
 
 describe('Postventa: catálogos', () => {
@@ -380,5 +381,27 @@ describe('Postventa: tope del portal y avisos', () => {
     expect(sinTabla({ code: '42P01', message: 'relation "public.postventa_gestiones" does not exist' })).toBe(true);
     expect(sinTabla({ code: '23514', message: 'new row violates check constraint' })).toBe(false);
     expect(sinTabla(null)).toBe(false);
+  });
+});
+
+describe('(2026-12-10) acción pendiente para el creador y el responsable', () => {
+  const base = { estado: 'en_gestion', vendedor_email: 'resp@a.cl', creada_por: 'crea@a.cl', origen: 'plataforma' };
+  it('el responsable debe tomar la ingresada', () => {
+    expect(accionPendiente({ ...base, estado: 'ingresada' }, null, 'RESP@a.cl')).toEqual({ tipo: 'tomar', texto: 'Por tomar' });
+  });
+  it('a cada uno le toca responder el comentario del otro, no el propio', () => {
+    expect(accionPendiente(base, { tipo: 'comentario', usuario_email: 'crea@a.cl' }, 'resp@a.cl')?.tipo).toBe('responder');
+    expect(accionPendiente(base, { tipo: 'comentario', usuario_email: 'resp@a.cl' }, 'crea@a.cl')?.tipo).toBe('responder');
+    expect(accionPendiente(base, { tipo: 'comentario', usuario_email: 'resp@a.cl' }, 'resp@a.cl')).toBeNull();
+  });
+  it('una acción o cambio de estado no pide respuesta; las cerradas y terceros tampoco', () => {
+    expect(accionPendiente(base, { tipo: 'nota_credito', usuario_email: 'crea@a.cl' }, 'resp@a.cl')).toBeNull();
+    expect(accionPendiente({ ...base, estado: 'resuelta' }, { tipo: 'comentario', usuario_email: 'crea@a.cl' }, 'resp@a.cl')).toBeNull();
+    expect(accionPendiente(base, { tipo: 'comentario', usuario_email: 'crea@a.cl' }, 'otro@a.cl')).toBeNull();
+  });
+  it('del portal: el cliente no es «creador», pero su comentario sí le pide respuesta al responsable', () => {
+    const portal = { ...base, origen: 'portal', creada_por: 'cliente@x.cl' };
+    expect(accionPendiente(portal, { tipo: 'comentario', usuario_email: 'cliente@x.cl' }, 'resp@a.cl')?.tipo).toBe('responder');
+    expect(accionPendiente(portal, { tipo: 'comentario', usuario_email: 'resp@a.cl' }, 'cliente@x.cl')).toBeNull();
   });
 });
