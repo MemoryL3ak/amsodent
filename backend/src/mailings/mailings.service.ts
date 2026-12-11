@@ -18,7 +18,8 @@ const SEGUNDOS_ENTRE_REVISIONES_AVISO = 30;
    contacto, sin importar qué cuenta SMTP esté configurada. Si SMTP_USER fuese
    otra cuenta de Google, contacto@ debe estar agregada como alias («Enviar
    como») en esa cuenta o Gmail reescribe el remitente. CAMPANAS_REMITENTE
-   solo existe para cambiarla en una emergencia. */
+   solo existe para cambiarla en una emergencia. Las respuestas de las
+   campañas también llegan aquí (replyTo en comunidad-mailing.service.ts). */
 export const REMITENTE_CAMPANAS = 'contacto@amsodentmedical.cl';
 export function remitenteCampanas(): string {
   const v = String(process.env.CAMPANAS_REMITENTE || '').trim().toLowerCase();
