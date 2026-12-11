@@ -1,8 +1,9 @@
-import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { GmailApiService } from '../correos/gmail-api.service';
 import { remitenteCampanas } from '../mailings/mailings.service';
-import { correTareasDeFondo, MOTIVO_SIN_FONDO } from '../rol-proceso';
+import { correTareasDeFondo, MOTIVO_SIN_FONDO, rolProceso } from '../rol-proceso';
+import { MonitorService } from '../monitor/monitor.service';
 import { ContactoFlujo, conCambio, pasosDe, sinTabla } from './campanas-flujo';
 import { cambioRespuestaCorreo, consultasGmail, correoDeCabecera, CorreoRecibido, esRespuestaAutomatica, primeraRespuesta, respuestaCuentaDesde } from './campanas-correo';
 import { buscarRecibidosImap, credImapPara } from './campanas-imap';
@@ -31,6 +32,7 @@ const T_CONT = 'campanas_flujo_contactos';
 const BARRIDO_MS = 10 * 60_000;
 const ESPERA_ENTRE_REVISIONES_MS = 2 * 60_000;
 const MAX_POR_CONSULTA = 200;
+const REPETIR_FALLA_MS = 60 * 60_000;
 
 export interface BuzonRevisado {
   email: string;
@@ -72,11 +74,23 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private corriendo = false;
   private ultimaPorCampana = new Map<number, number>();
+  private ultimaFalla = { texto: '', en: 0 };
 
   constructor(
     private supabase: SupabaseService,
     private gmail: GmailApiService,
+    @Optional() private monitor?: MonitorService,
   ) {}
+
+  /* (2026-12-10) Lo que pasa en el proceso de fondo queda también en el monitor
+     (monitor_logs / panel Monitoreo): sin eso solo se veía en los logs de Railway. */
+  private registrar(nivel: 'info' | 'warn', mensaje: string, metadata?: Record<string, any>) {
+    try {
+      this.monitor?.registrar({ nivel, tipo: 'correo', mensaje: `Respuestas de campañas (${rolProceso()}): ${mensaje}`, metadata });
+    } catch {
+      /* el monitor nunca debe romper la revisión */
+    }
+  }
 
   private get db() {
     return this.supabase.getClient();
@@ -90,6 +104,7 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (!this.configurado()) {
       this.logger.log('Respuestas por correo de campañas: sin cuenta de servicio de Google ni clave SMTP de contacto@ para leer por IMAP, el «Respondió» se marca a mano.');
+      if (correTareasDeFondo()) this.registrar('warn', `el barrido no corre: sin cuenta de servicio de Google ni clave SMTP de ${remitenteCampanas()} (SMTP_USER / SMTP_PASS) en este proceso.`);
       return;
     }
     if (!correTareasDeFondo()) {
@@ -100,6 +115,9 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('Respuestas por correo de campañas: barrido DESACTIVADO (CAMPANAS_RESPUESTAS_AUTO=off).');
       return;
     }
+    const via = this.gmail.configuradoDWD() ? 'cuenta de servicio de Google' : 'IMAP con la clave SMTP';
+    this.logger.log(`Respuestas por correo de campañas: barrido cada 10 min (${via}).`);
+    this.registrar('info', `barrido activo cada 10 min (lee ${remitenteCampanas()} con ${via}${this.gmail.configuradoDWD() && credImapPara(remitenteCampanas()) ? '; si falla, por IMAP' : ''}).`);
     this.timer = setInterval(() => void this.barrer(), BARRIDO_MS);
     this.timer.unref?.();
     setTimeout(() => void this.barrer(), 90_000).unref?.();
@@ -114,13 +132,27 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
     this.corriendo = true;
     try {
       const r = await this.revisar();
-      if (r.marcados.length) this.logger.log(`Respuestas por correo de campañas: ${r.marcados.length} contacto(s) marcados como que respondieron.`);
-      for (const b of r.buzones) if (!b.ok) this.logger.warn(`Respuestas por correo de campañas: ${b.error}`);
+      if (r.marcados.length) {
+        this.logger.log(`Respuestas por correo de campañas: ${r.marcados.length} contacto(s) marcados como que respondieron.`);
+        this.registrar('info', `${r.marcados.length} contacto(s) marcados como «Respondió».`, { marcados: r.marcados.slice(0, 50) });
+      }
+      const fallas = r.buzones.filter((b) => !b.ok).map((b) => b.error || b.email);
+      for (const f of fallas) this.logger.warn(`Respuestas por correo de campañas: ${f}`);
+      if (fallas.length) this.avisarFalla(fallas.join(' · '));
     } catch (e: any) {
       this.logger.warn(`Respuestas por correo de campañas: el barrido falló: ${e?.message || e}`);
+      this.avisarFalla(`el barrido falló: ${String(e?.message || e).slice(0, 300)}`);
     } finally {
       this.corriendo = false;
     }
+  }
+
+  /* La misma falla, como mucho una vez por hora en el monitor. */
+  private avisarFalla(texto: string) {
+    const ahora = Date.now();
+    if (texto === this.ultimaFalla.texto && ahora - this.ultimaFalla.en < REPETIR_FALLA_MS) return;
+    this.ultimaFalla = { texto, en: ahora };
+    this.registrar('warn', texto);
   }
 
   /**
@@ -222,17 +254,26 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
         }
         info.correos += lista.length;
       };
+      const porImap = async () => anotar(await buscarRecibidosImap(imapContacto!, correos, new Date(desde), MAX_POR_CONSULTA));
       try {
         if (modo === 'imap') {
-          anotar(await buscarRecibidosImap(imapContacto!, correos, new Date(desde), MAX_POR_CONSULTA));
+          await porImap();
         } else {
-          for (const consulta of consultasGmail(correos, new Date(desde))) {
-            anotar(await this.gmail.buscarRecibidos({ modo: 'dwd', email: buzon }, consulta, MAX_POR_CONSULTA));
+          try {
+            for (const consulta of consultasGmail(correos, new Date(desde))) {
+              anotar(await this.gmail.buscarRecibidos({ modo: 'dwd', email: buzon }, consulta, MAX_POR_CONSULTA));
+            }
+          } catch (e: any) {
+            // contacto@ sin delegación (o sin buzón en Workspace): se lee por IMAP con la clave SMTP.
+            if (buzon !== contacto || !imapContacto) throw e;
+            this.logger.warn(`Respuestas por correo de campañas: ${motivoBuzon(buzon, e, 'dwd')} Se lee por IMAP.`);
+            info.correos = 0;
+            await porImap();
           }
         }
       } catch (e: any) {
         info.ok = false;
-        info.error = motivoBuzon(buzon, e, modo);
+        info.error = motivoBuzon(buzon, e, modo === 'dwd' && buzon === contacto && imapContacto ? 'imap' : modo);
       }
       resultado.buzones.push(info);
     }
