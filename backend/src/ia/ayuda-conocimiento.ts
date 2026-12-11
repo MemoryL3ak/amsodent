@@ -2071,6 +2071,13 @@ girasol 🌻). Hoy ayuda en:
     despachar») o Starken, Blue Express, entrega inmediata u otro, con su N° de
     seguimiento (no pasan por choferes; el N° se puede agregar después en la
     lista de despachos de la solicitud).
+    ARCHIVOS ADJUNTOS (10-12-2026): al registrar la solicitud y en cada
+    comentario, «Adjuntar archivos»: hasta 5 de 10 MB (fotos, PDF, Excel, Word
+    o video corto); con archivos el comentario puede ir sin texto. Se ven bajo
+    la descripción del reclamo o bajo su comentario; fotos, PDF y videos se
+    abren en una pestaña, el resto se descarga. En el portal el cliente adjunta
+    al enviar la solicitud y ve los suyos y los de comentarios visibles para
+    él. Migración 20261212_postventa_adjuntos.sql (bucket privado «postventa»).
   · GESTIÓN DE COMPRAS: en «Por comprar», «Ticket postventa» por producto (si
     está en varias cotizaciones se elige cuál); el ticket queda a cargo de
     quien CREÓ la cotización, con el producto marcado. «Consolidado Compras»

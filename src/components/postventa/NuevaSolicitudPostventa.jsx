@@ -4,6 +4,7 @@ import { MessageSquareWarning, PackagePlus, Search, X } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
+import { ElegirAdjuntos, cuerpoConAdjuntos } from "./AdjuntosPostventa";
 import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, esInternoPv, fechaCorta, llevaSeguimientoPv, quien } from "./postventaComun";
 
 /* ── Ventana «Nueva solicitud de postventa» (2026-11-26) ─────────────────────
@@ -21,7 +22,10 @@ import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, esIn
    (2026-12-10) Si el documento afectado es una guía de despacho, la casilla
    «Requiere despacho Post Venta» pide además un despacho más de esa guía
    (con su nota): se registra la solicitud y enseguida el despacho, igual que
-   con el botón «Despacho Post Venta» del detalle (despachos-postventa). */
+   con el botón «Despacho Post Venta» del detalle (despachos-postventa).
+
+   (2026-12-10) Archivos adjuntos (fotos, PDF, Excel…): hasta 5; con archivos
+   el envío va en multipart (AdjuntosPostventa.jsx → cuerpoConAdjuntos). */
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 4 };
@@ -64,6 +68,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
   const [notaDespacho, setNotaDespacho] = useState("");
   const [empresaDespacho, setEmpresaDespacho] = useState("Despacho interno");
   const [seguimiento, setSeguimiento] = useState("");
+  const [archivos, setArchivos] = useState([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -122,7 +127,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
     setEnviando(true);
     setError("");
     try {
-      const r = await api.post("/postventa", {
+      const datos = {
         cliente_rut: cliente.rut,
         cliente_nombre: cliente.nombre,
         licitacion_id: licId ? Number(licId) : null,
@@ -132,7 +137,9 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
         productos,
         ...(contexto?.es_admin && vendedor ? { vendedor_email: vendedor } : {}),
         ...(porCreador ? { responsable: "creador_cotizacion" } : {}),
-      });
+      };
+      const fd = cuerpoConAdjuntos(datos, archivos);
+      const r = fd ? await api.postForm("/postventa", fd) : await api.post("/postventa", datos);
       const sol = r?.solicitud || null;
       // La solicitud ya quedó; si el despacho falla se avisa y se puede pedir desde su detalle.
       let despacho = null;
@@ -150,6 +157,8 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
           despacho = { ok: false, texto: ` Pero el despacho Post Venta no se pudo pedir (${e?.message || "error"}): pídelo desde el detalle de la solicitud con «Despacho Post Venta».` };
         }
       }
+      // Los archivos que no alcanzaron a quedar se avisan junto al resultado.
+      if (r?.adjuntos_error) despacho = { ok: false, texto: `${despacho?.texto || ""} Los archivos adjuntos no quedaron: ${r.adjuntos_error}` };
       onCreada?.(sol, despacho);
     } catch (e) {
       setError(e?.message || "No se pudo registrar la solicitud.");
@@ -298,6 +307,12 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
           <div>
             <span style={etiqueta}>Descripción del reclamo *</span>
             <textarea className="input campo-descripcion-postventa" value={descripcion} onChange={(e) => setDescripcion(e.target.value.slice(0, 2000))} disabled={enviando} rows={3} placeholder="Qué pasó, cuándo y qué pide el cliente" style={{ width: "100%", height: "auto", minHeight: 76, padding: "8px 10px", resize: "vertical" }} />
+          </div>
+
+          {/* (2026-12-10) Archivos adjuntos */}
+          <div>
+            <span style={etiqueta}>Archivos adjuntos (opcional)</span>
+            <ElegirAdjuntos archivos={archivos} onCambiar={setArchivos} onError={setError} disabled={enviando} compacto />
           </div>
 
           {/* Productos afectados */}

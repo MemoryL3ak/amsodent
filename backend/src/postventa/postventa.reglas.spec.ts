@@ -1,5 +1,12 @@
 import {
   ACCIONES,
+  ADJUNTOS_MAX,
+  ADJUNTO_MAX_BYTES,
+  adjuntoVisibleCliente,
+  cuerpoMultipart,
+  nombreAdjunto,
+  validarAdjunto,
+  validarAdjuntos,
   CATEGORIAS,
   ESTADOS,
   categoriasPortal,
@@ -403,5 +410,45 @@ describe('(2026-12-10) acción pendiente para el creador y el responsable', () =
     const portal = { ...base, origen: 'portal', creada_por: 'cliente@x.cl' };
     expect(accionPendiente(portal, { tipo: 'comentario', usuario_email: 'cliente@x.cl' }, 'resp@a.cl')?.tipo).toBe('responder');
     expect(accionPendiente(portal, { tipo: 'comentario', usuario_email: 'resp@a.cl' }, 'cliente@x.cl')).toBeNull();
+  });
+});
+
+describe('adjuntos de postventa (2026-12-10)', () => {
+  it('acepta imágenes, PDF, Excel, Word y video; rechaza otros', () => {
+    expect(validarAdjunto({ nombre: 'foto.JPG', bytes: 1000 })).toEqual({ extension: 'jpg' });
+    expect(validarAdjunto({ nombre: 'guia.pdf', bytes: 1000 })).toEqual({ extension: 'pdf' });
+    expect(validarAdjunto({ nombre: 'video.mp4', bytes: 1000 })).toEqual({ extension: 'mp4' });
+    expect('error' in validarAdjunto({ nombre: 'virus.exe', bytes: 1000 })).toBe(true);
+    expect('error' in validarAdjunto({ nombre: 'sin-extension', bytes: 1000 })).toBe(true);
+  });
+
+  it('rechaza archivos vacíos o de más de 10 MB, y más de 5 a la vez', () => {
+    expect('error' in validarAdjunto({ nombre: 'a.pdf', bytes: 0 })).toBe(true);
+    expect('error' in validarAdjunto({ nombre: 'a.pdf', bytes: ADJUNTO_MAX_BYTES + 1 })).toBe(true);
+    const muchos = Array.from({ length: ADJUNTOS_MAX + 1 }, (_, i) => ({ nombre: `f${i}.png`, bytes: 10 }));
+    expect('error' in validarAdjuntos(muchos)).toBe(true);
+    expect(validarAdjuntos(muchos.slice(0, ADJUNTOS_MAX))).toEqual({ extensiones: Array(ADJUNTOS_MAX).fill('png') });
+    expect(validarAdjuntos([])).toEqual({ extensiones: [] });
+  });
+
+  it('el cliente ve sus archivos y los de mensajes visibles, nunca los internos', () => {
+    const visibles = new Set([10]);
+    expect(adjuntoVisibleCliente({ origen: 'portal', gestion_id: null }, visibles)).toBe(true);
+    expect(adjuntoVisibleCliente({ origen: 'plataforma', gestion_id: null }, visibles)).toBe(false);
+    expect(adjuntoVisibleCliente({ origen: 'plataforma', gestion_id: 10 }, visibles)).toBe(true);
+    expect(adjuntoVisibleCliente({ origen: 'plataforma', gestion_id: 11 }, visibles)).toBe(false);
+  });
+
+  it('lee los datos del multipart o el JSON de siempre', () => {
+    expect(cuerpoMultipart({ datos: '{"categoria":"otros","productos":[{"sku":"A"}]}' })).toEqual({ categoria: 'otros', productos: [{ sku: 'A' }] });
+    expect(cuerpoMultipart({ datos: 'no es json' })).toEqual({});
+    expect(cuerpoMultipart({ detalle: 'hola' })).toEqual({ detalle: 'hola' });
+    expect(cuerpoMultipart(undefined)).toEqual({});
+  });
+
+  it('limpia el nombre del archivo y corrige el latin1 de multer', () => {
+    expect(nombreAdjunto(Buffer.from('cañería.pdf', 'utf8').toString('latin1'))).toBe('cañería.pdf');
+    expect(nombreAdjunto('a/b:c.pdf')).toBe('a-b-c.pdf');
+    expect(nombreAdjunto('')).toBe('archivo');
   });
 });

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, MessageSquareWarning, Plus, X } from "lucide-react";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
+import { ElegirAdjuntos, ListaAdjuntos, abrirAdjunto, cuerpoConAdjuntos } from "./AdjuntosPostventa";
 import { CATEGORIAS_POSTVENTA, NOMBRE_AFECTADO, esAbierta, estadoPostventa, fechaCorta, fechaHora, numero, textoDocumentoAfectado } from "./postventaComun";
 
 /* ── Postventa en el portal del cliente (2026-11-26) ─────────────────────────
@@ -49,6 +50,7 @@ function NuevaSolicitudPortal({ apiRequest, categorias, onCerrar, onEnviada }) {
   const [descripcion, setDescripcion] = useState("");
   const [sugeridos, setSugeridos] = useState({ clave: "", productos: [] });
   const [productos, setProductos] = useState([]);
+  const [archivos, setArchivos] = useState([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -91,16 +93,16 @@ function NuevaSolicitudPortal({ apiRequest, categorias, onCerrar, onEnviada }) {
     setError("");
     try {
       const [clase, id] = afectado ? afectado.split(":") : [];
-      const r = await apiRequest("/postventa-portal/solicitudes", {
-        method: "POST",
-        body: JSON.stringify({
-          categoria,
-          descripcion: descripcion.trim(),
-          ...(clase === "doc" ? { documento_id: Number(id) } : clase === "ped" ? { pedido_id: Number(id) } : {}),
-          productos,
-        }),
-      });
-      onEnviada?.(r?.solicitud || null);
+      const datos = {
+        categoria,
+        descripcion: descripcion.trim(),
+        ...(clase === "doc" ? { documento_id: Number(id) } : clase === "ped" ? { pedido_id: Number(id) } : {}),
+        productos,
+      };
+      // (2026-12-10) Con archivos va en multipart: sin Content-Type (lo pone el navegador).
+      const fd = cuerpoConAdjuntos(datos, archivos);
+      const r = await apiRequest("/postventa-portal/solicitudes", fd ? { method: "POST", body: fd, skipJson: true } : { method: "POST", body: JSON.stringify(datos) });
+      onEnviada?.(r?.solicitud || null, r?.adjuntos_error || null);
     } catch (e) {
       setError(e?.message || "No se pudo enviar la solicitud.");
       setEnviando(false);
@@ -136,6 +138,11 @@ function NuevaSolicitudPortal({ apiRequest, categorias, onCerrar, onEnviada }) {
           <div>
             <span style={est.etiqueta}>Productos y cantidades afectados (opcional)</span>
             <ProductosAfectados key={afectado || "sin-documento"} sugeridos={productosCotizacion} onCambiar={setProductos} disabled={enviando} claseInput="" estiloInput={{ ...est.campo, height: 34, padding: "0 10px" }} />
+          </div>
+          <div>
+            <span style={est.etiqueta}>Fotos o documentos (opcional)</span>
+            <ElegirAdjuntos archivos={archivos} onCambiar={setArchivos} onError={setError} disabled={enviando} etiqueta="Adjuntar archivos" estiloBoton={{ ...est.secundario, padding: "7px 12px", fontSize: 12.5 }} />
+            <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 5 }}>Por ejemplo, fotos del producto o de la caja. Hasta 5 archivos de 10 MB.</div>
           </div>
           {error && <div style={{ fontSize: 12.5, color: "#b91c1c", fontWeight: 600 }}>{error}</div>}
         </div>
@@ -192,6 +199,7 @@ export default function PostventaPortal({ apiRequest, eventoRefrescar = "portal-
   const paginaActual = Math.min(pagina, paginas);
   const visibles = filtradas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
   const sinModulo = datos?.listo === false;
+  const abrirArchivo = (a) => abrirAdjunto(a, () => apiRequest(`/postventa-portal/adjuntos/${a.id}/url`), (m) => setToast?.({ type: "error", titulo: "No se pudo abrir el archivo", mensaje: m }));
 
   const kpi = (etiqueta, valor, detalle, color) => (
     <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderTop: `3px solid ${color}`, borderRadius: 12, padding: "12px 14px", minWidth: 0 }}>
@@ -213,10 +221,13 @@ export default function PostventaPortal({ apiRequest, eventoRefrescar = "portal-
           apiRequest={apiRequest}
           categorias={categorias}
           onCerrar={() => setNueva(false)}
-          onEnviada={(s) => {
+          onEnviada={(s, errorArchivos) => {
             setNueva(false);
             // El toast del portal usa { type, titulo, mensaje }.
-            setToast?.({ type: "success", titulo: "Solicitud enviada", mensaje: s ? `Recibimos tu solicitud de postventa N° ${s.id}. Te avisaremos cada avance.` : "Recibimos tu solicitud." });
+            const base = s ? `Recibimos tu solicitud de postventa N° ${s.id}. Te avisaremos cada avance.` : "Recibimos tu solicitud.";
+            setToast?.(errorArchivos
+              ? { type: "warning", titulo: "Solicitud enviada sin archivos", mensaje: `${base} Pero los archivos no se pudieron guardar: envíaselos a tu ejecutivo.` }
+              : { type: "success", titulo: "Solicitud enviada", mensaje: base });
             setFiltro("");
             setPagina(1);
             if (s) setAbierta(s.id);
@@ -303,6 +314,7 @@ export default function PostventaPortal({ apiRequest, eventoRefrescar = "portal-
                                     <div style={{ background: "#fff", border: "1px solid #eef2f7", borderRadius: 10, padding: "10px 12px", minWidth: 0 }}>
                                       <span style={est.etiqueta}>Tu solicitud</span>
                                       <div style={{ fontSize: 13, color: "#334155", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{s.descripcion}</div>
+                                      <ListaAdjuntos adjuntos={(s.adjuntos || []).filter((a) => a.gestion_id == null)} onAbrir={abrirArchivo} estilo={{ marginTop: 8 }} />
                                       {s.creada_por_nombre && <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 6 }}>Enviada por {s.creada_por_nombre}</div>}
                                       {s.productos.length > 0 && (
                                         <div style={{ marginTop: 10 }}>
@@ -332,6 +344,7 @@ export default function PostventaPortal({ apiRequest, eventoRefrescar = "portal-
                                           <div key={g.id} style={{ fontSize: 12.5, borderLeft: `3px solid ${g.tipo === "cambio_estado" ? "#e2e8f0" : TEAL}`, paddingLeft: 9 }}>
                                             <strong style={{ color: "#0f172a" }}>{g.titulo}{g.documento_numero ? ` · N° ${g.documento_numero}` : ""}</strong>
                                             {g.detalle && <div style={{ color: "#475569", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{g.detalle}</div>}
+                                            <ListaAdjuntos adjuntos={(s.adjuntos || []).filter((a) => a.gestion_id === g.id)} onAbrir={abrirArchivo} />
                                             <div style={{ fontSize: 11.5, color: "#94a3b8" }}>{fechaHora(g.fecha)}</div>
                                           </div>
                                         ))}

@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import AccionPostventa from "./AccionPostventa";
 import DespachoPostventa from "./DespachoPostventa";
+import { ElegirAdjuntos, ListaAdjuntos, abrirAdjunto, cuerpoConAdjuntos } from "./AdjuntosPostventa";
 import { ACCIONES_POSTVENTA, esAbierta, estadoPostventa, fechaHora, numero, quien, textoDocumentoAfectado } from "./postventaComun";
 
 /* ── Detalle y gestión de una solicitud de postventa (2026-11-26) ────────────
@@ -16,7 +17,11 @@ import { ACCIONES_POSTVENTA, esAbierta, estadoPostventa, fechaHora, numero, quie
 
    En las solicitudes que vinieron del portal se indica qué ve el cliente: los
    cambios de estado y los documentos emitidos siempre; un comentario, solo si
-   se marca «Visible para el cliente». */
+   se marca «Visible para el cliente».
+
+   (2026-12-10) Archivos adjuntos: los del reclamo van bajo la descripción y
+   los de cada comentario, bajo ese comentario. Se comenta con archivos
+   (hasta 5) y el texto pasa a ser opcional. */
 
 const ICONO_ACCION = { nota_credito: FileText, factura: Receipt, guia_despacho: Truck };
 const titulo = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", marginBottom: 6 };
@@ -36,6 +41,7 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
   const [cierre, setCierre] = useState(null); // null | { estado, texto }
   const [comentario, setComentario] = useState("");
   const [visible, setVisible] = useState(false);
+  const [archivos, setArchivos] = useState([]);
   // (2026-12-10) Punto 14: pedir un despacho «Post Venta» sobre una guía de la solicitud.
   const [despacho, setDespacho] = useState(false);
 
@@ -78,11 +84,17 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
   const est = estadoPostventa(s.estado);
   const docAfectado = textoDocumentoAfectado(s);
 
+  const adjuntos = detalle.adjuntos || [];
+  const adjuntosDe = (gestionId) => adjuntos.filter((a) => (a.gestion_id ?? null) === gestionId);
+  const abrir = (a) => abrirAdjunto(a, () => api.get(`/postventa/adjuntos/${a.id}/url`), (m) => onAviso?.({ type: "error", message: m }));
+  const puedeComentar = comentario.trim().length >= 2 || archivos.length > 0;
+
   async function enviarComentario() {
-    const texto = comentario.trim();
-    if (texto.length < 2) return;
-    const ok = await ejecutar("comentario", () => api.post(`/postventa/${s.id}/comentario`, { detalle: texto, visible_cliente: delPortal && visible }));
-    if (ok) { setComentario(""); setVisible(false); }
+    if (!puedeComentar) return;
+    const datos = { detalle: comentario.trim(), visible_cliente: delPortal && visible };
+    const fd = cuerpoConAdjuntos(datos, archivos);
+    const ok = await ejecutar("comentario", () => (fd ? api.postForm(`/postventa/${s.id}/comentario`, fd) : api.post(`/postventa/${s.id}/comentario`, datos)));
+    if (ok) { setComentario(""); setVisible(false); setArchivos([]); }
   }
   async function confirmarCierre() {
     if (!cierre || cierre.texto.trim().length < 3) return;
@@ -120,6 +132,7 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
       <div style={{ ...bloque, flex: "1 1 340px" }}>
         <div style={titulo}>Reclamo</div>
         <div style={{ fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginBottom: 8 }}>{s.descripcion}</div>
+        {adjuntosDe(null).length > 0 && <ListaAdjuntos adjuntos={adjuntosDe(null)} onAbrir={abrir} estilo={{ marginTop: -2, marginBottom: 8 }} />}
         {dato("Categoría", s.categoria_nombre)}
         {dato("Cliente", <>{s.cliente_nombre || "—"} <span style={{ color: "var(--text-muted)" }}>· {s.cliente_rut_formateado}</span></>)}
         {dato("Cotización", s.licitacion_id ? (
@@ -244,6 +257,7 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
                     )}
                   </div>
                   {g.detalle && !(g.tipo === "cambio_estado" && g.estado_nuevo === "en_gestion") && <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-soft)" }}>{g.detalle}</div>}
+                  <ListaAdjuntos adjuntos={adjuntosDe(g.id)} onAbrir={abrir} />
                   {sinDocumento && (
                     <button type="button" onClick={() => setAccion({ clave: g.tipo, gestion: g })} disabled={!!ocupado} style={{ display: "inline-flex", alignItems: "center", gap: 5, border: "none", background: "transparent", color: "#b45309", fontWeight: 700, fontSize: 12, cursor: "pointer", padding: "2px 0", fontFamily: "inherit" }} title="Elige el documento emitido o escribe su número">
                       <Link2 size={12} /> Sin documento: asociar
@@ -258,13 +272,14 @@ export default function DetalleSolicitudPostventa({ id, contexto, puedeEmitir, p
         {/* Comentario */}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
           <textarea className="input campo-comentario-postventa" value={comentario} onChange={(e) => setComentario(e.target.value.slice(0, 1500))} disabled={!!ocupado} rows={1} placeholder="Agregar un comentario a la bitácora…" style={{ flex: "1 1 240px", minWidth: 0, height: "auto", minHeight: 36, padding: "8px 10px", resize: "vertical" }} />
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+            <ElegirAdjuntos archivos={archivos} onCambiar={setArchivos} onError={(m) => m && onAviso?.({ type: "error", message: m })} disabled={!!ocupado} compacto etiqueta="Adjuntar" />
             {delPortal && (
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-soft)", cursor: "pointer" }} title="Si lo marcas, el cliente lo lee en su portal y recibe el aviso">
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-soft)", cursor: "pointer" }} title="Si lo marcas, el cliente lo lee en su portal (con sus archivos) y recibe el aviso">
                 <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} disabled={!!ocupado} /> Visible para el cliente
               </label>
             )}
-            <button type="button" className="btn btn-secondary btn-sm btn-comentar-postventa" onClick={enviarComentario} disabled={!!ocupado || comentario.trim().length < 2}>{ocupado === "comentario" ? "Guardando…" : "Comentar"}</button>
+            <button type="button" className="btn btn-secondary btn-sm btn-comentar-postventa" onClick={enviarComentario} disabled={!!ocupado || !puedeComentar}>{ocupado === "comentario" ? "Guardando…" : "Comentar"}</button>
           </div>
         </div>
       </div>
