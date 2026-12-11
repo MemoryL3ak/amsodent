@@ -128,6 +128,22 @@ export function puedeVer(pago: { solicitada_por?: string | null }, u: UsuarioPp,
   return !!yo && yo === correoValido(pago?.solicitada_por);
 }
 
+/* ── Eliminar una actividad del timeline (2026-12-10) ──────────────────────
+   Pedido de Ariel: «en pago a proveedores agrega un botón en cada actividad
+   para eliminar». Quienes gestionan los pagos (Ruth, Damaris, administración)
+   eliminan cualquiera; el resto, solo sus propios comentarios. Eliminar una
+   actividad de estado (tomada, pago, rechazo…) solo la quita del timeline:
+   el estado de la solicitud no cambia. */
+export function puedeEliminarActividad(
+  act: { tipo?: string | null; usuario_email?: string | null },
+  u: UsuarioPp,
+  gestores: string[] = gestoresPagos(),
+): boolean {
+  if (esGestor(u, gestores)) return true;
+  const yo = correoValido(u?.email);
+  return !!yo && act?.tipo === 'comentario' && yo === correoValido(act?.usuario_email);
+}
+
 /* ── Estados ────────────────────────────────────────────────────────────────
    pendiente → en_gestion (un gestor la toma) → resuelta (pagada | rechazada).
    Se puede resolver sin haberla tomado y una resuelta se puede reabrir: vuelve

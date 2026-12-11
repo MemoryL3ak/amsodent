@@ -1,4 +1,5 @@
 import {
+  puedeEliminarActividad,
   ARCHIVO_MAX_BYTES,
   ESTADOS,
   GESTORES_POR_DEFECTO,
@@ -459,5 +460,23 @@ describe('Pagos a proveedores: utilidades', () => {
     expect(sinTabla({ code: 'PGRST205', message: "Could not find the table 'public.pagos_proveedores' in the schema cache" })).toBe(true);
     expect(sinTabla({ code: '42P01', message: 'relation "pagos_proveedores" does not exist' })).toBe(true);
     expect(sinTabla({ code: '23514', message: 'violates check constraint' })).toBe(false);
+  });
+
+  describe('eliminar una actividad del timeline (2026-12-10)', () => {
+    const gestores = ['ruth@amsodentmedical.cl'];
+    const gestor = { email: 'ruth@amsodentmedical.cl', esAdmin: false } as any;
+    const admin = { email: 'jefe@amsodentmedical.cl', esAdmin: true } as any;
+    const vendedor = { email: 'ana@amsodentmedical.cl', esAdmin: false } as any;
+
+    it('quien gestiona los pagos (y administración) elimina cualquiera', () => {
+      expect(puedeEliminarActividad({ tipo: 'pago', usuario_email: 'otra@x.cl' }, gestor, gestores)).toBe(true);
+      expect(puedeEliminarActividad({ tipo: 'creada', usuario_email: 'otra@x.cl' }, admin, gestores)).toBe(true);
+    });
+
+    it('el resto solo sus propios comentarios', () => {
+      expect(puedeEliminarActividad({ tipo: 'comentario', usuario_email: 'Ana@AmsodentMedical.cl' }, vendedor, gestores)).toBe(true);
+      expect(puedeEliminarActividad({ tipo: 'comentario', usuario_email: 'otra@x.cl' }, vendedor, gestores)).toBe(false);
+      expect(puedeEliminarActividad({ tipo: 'creada', usuario_email: 'ana@amsodentmedical.cl' }, vendedor, gestores)).toBe(false);
+    });
   });
 });

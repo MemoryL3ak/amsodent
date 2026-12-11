@@ -238,6 +238,11 @@ y contabilidad.
 · Tablero de tres columnas: «Solicitudes / Pendientes», «En gestión» y
   «Resueltas» (pagada o rechazada). Al abrir una solicitud se ve su línea de
   tiempo: creación, comentarios con adjuntos, toma, pago, rechazo, reapertura.
+· Eliminar una actividad (desde el 10-12-2026): botón de basurero en cada
+  actividad del timeline, con confirmación. Ruth, Damaris y administración
+  eliminan cualquiera; los demás, solo sus comentarios. Se borra su adjunto;
+  si es de estado (tomada, pago, rechazo) solo sale del timeline, el estado
+  de la solicitud no cambia.
 · Quién gestiona: Ruth y Damaris (y los administradores) ven todas, las toman,
   registran el pago (fecha, medio, N° de comprobante, comprobante adjunto) o
   las rechazan con motivo; una resuelta se puede reabrir. Los demás solo ven
