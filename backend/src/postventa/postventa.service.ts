@@ -197,10 +197,11 @@ export class PostventaService {
       }
     }
     const todas = veTodas(u);
+    // (2026-12-11) La lista del equipo va para todos: cualquiera que registre una solicitud elige el responsable.
     let vendedores: { email: string; nombre: string; rol: string }[] = [{ email: u.email, nombre: u.nombre, rol: '' }];
-    if (todas) {
-      const { data } = await this.db.from('profiles').select('email, nombre, rol, bloqueado').order('nombre', { ascending: true }).limit(500);
-      vendedores = ((data || []) as any[])
+    const { data: equipo } = await this.db.from('profiles').select('email, nombre, rol, bloqueado').order('nombre', { ascending: true }).limit(500);
+    if (equipo?.length) {
+      vendedores = (equipo as any[])
         .filter((p) => p?.bloqueado !== true && correoValido(p?.email))
         .map((p) => ({ email: correoValido(p.email) as string, nombre: String(p.nombre || '').trim() || String(p.email), rol: String(p.rol || '') }));
     }
@@ -694,9 +695,10 @@ export class PostventaService {
       creadorCotizacion: ref.lic?.creado_por,
       vendedorCartera: await vendedorDeCartera(this.db as any, rut).catch(() => null),
     });
+    // (2026-12-11) Cualquiera que registre puede cambiar el responsable propuesto (antes solo un admin).
     const pedido = correoValido(body?.vendedor_email);
-    if (u.esAdmin && pedido && pedido !== propuesto) await this.exigirUsuarioInterno(pedido);
-    const vendedor = vendedorAlCrear({ propuesto, pedido, esAdmin: u.esAdmin, creador: u.email, origen: 'plataforma' });
+    if (pedido && pedido !== propuesto) await this.exigirUsuarioInterno(pedido);
+    const vendedor = vendedorAlCrear({ propuesto, pedido, creador: u.email, origen: 'plataforma' });
 
     // (2026-12-10) Los archivos se validan y suben antes de crear la solicitud.
     const subidos = await this.subirAdjuntos(files);
@@ -1201,7 +1203,6 @@ export class PostventaService {
         creadorCotizacion: ref.lic?.creado_por,
         vendedorCartera: await vendedorDeCartera(this.db as any, rut).catch(() => null),
       }),
-      esAdmin: false,
       origen: 'portal',
     });
     const razon = String(payload.razon_social || '').trim();

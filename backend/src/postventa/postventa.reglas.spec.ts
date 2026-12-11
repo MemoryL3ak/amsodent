@@ -176,15 +176,20 @@ describe('Postventa: vendedor responsable', () => {
     expect(vendedorPropuesto({ vendedorCotizacion: 'sin correo' })).toBeNull();
   });
 
-  it('solo un administrador puede elegir otro responsable', () => {
-    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'otro@a.cl', esAdmin: true, creador: 'adm@a.cl', origen: 'plataforma' })).toBe('otro@a.cl');
-    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'otro@a.cl', esAdmin: false, creador: 'ana@a.cl', origen: 'plataforma' })).toBe('v@a.cl');
-    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'no es correo', esAdmin: true, creador: 'adm@a.cl', origen: 'plataforma' })).toBe('v@a.cl');
+  it('en la plataforma quien registra puede elegir otro responsable (no solo un administrador)', () => {
+    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'otro@a.cl', creador: 'adm@a.cl', origen: 'plataforma' })).toBe('otro@a.cl');
+    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'Otro@A.cl', creador: 'ana@a.cl', origen: 'plataforma' })).toBe('otro@a.cl');
+    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'no es correo', creador: 'adm@a.cl', origen: 'plataforma' })).toBe('v@a.cl');
+    expect(vendedorAlCrear({ propuesto: 'v@a.cl', creador: 'ana@a.cl', origen: 'plataforma' })).toBe('v@a.cl');
+  });
+
+  it('el cliente del portal no elige responsable', () => {
+    expect(vendedorAlCrear({ propuesto: 'v@a.cl', pedido: 'otro@a.cl', creador: 'cliente@clinica.cl', origen: 'portal' })).toBe('v@a.cl');
   });
 
   it('sin propuesta: en la plataforma queda quien la registra; en el portal, sin asignar', () => {
-    expect(vendedorAlCrear({ propuesto: null, esAdmin: false, creador: 'Ana@a.cl', origen: 'plataforma' })).toBe('ana@a.cl');
-    expect(vendedorAlCrear({ propuesto: null, esAdmin: false, creador: 'cliente@clinica.cl', origen: 'portal' })).toBeNull();
+    expect(vendedorAlCrear({ propuesto: null, creador: 'Ana@a.cl', origen: 'plataforma' })).toBe('ana@a.cl');
+    expect(vendedorAlCrear({ propuesto: null, creador: 'cliente@clinica.cl', origen: 'portal' })).toBeNull();
   });
 });
 

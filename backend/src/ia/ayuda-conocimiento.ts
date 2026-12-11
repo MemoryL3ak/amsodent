@@ -1117,6 +1117,9 @@ nuevo. Una factura sin fecha de vencimiento no tiene semáforo ni avisos.
 ### Despachos y Choferes (/despachos-choferes)
 Choferes (contacto, patente, credenciales del portal), asignación de viajes,
 rutas y estadísticas. KPIs: choferes, por despachar, viajes activos, en ruta.
+Acceso: admin y quien tenga «Despachos y Choferes» en su perfil de permisos
+(desde el 11-12-2026 el perfil basta; antes la pantalla fallaba sin ser
+admin). «Tracking en Vivo» se abre con su propio permiso o con este.
 Desde el 8-12-2026: SIN la pestaña «Saldo OC» (el saldo de cada cotización
 está en Trazabilidad → «Saldo por consumir»). RETIROS A DEMANDA: «Nuevo
 retiro» crea un viaje para ir a buscar algo (qué se retira, dirección, día
@@ -1848,6 +1851,10 @@ girasol 🌻). Hoy ayuda en:
   otros). «Nueva solicitud»: cliente, cotización, factura o guía afectada,
   categoría, descripción y productos. Queda «Ingresada» y avisa en la campana
   al vendedor responsable (el de la cotización o el asignado al cliente).
+  Desde el 11-12-2026 quien registra la solicitud puede cambiar el responsable
+  en «Vendedor responsable» (por defecto viene el propuesto); antes solo un
+  administrador. Cambiarlo después, en el detalle, sigue siendo de
+  administración.
   Gestión: «Tomar» (pasa a «En gestión»), comentarios y tres acciones:
   emisión de nota de crédito, de otra factura o de guía de despacho, que abren
   la ventana de emisión habitual (simular → emitir) y dejan el documento

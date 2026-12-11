@@ -16,7 +16,15 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { ChoferesService } from './choferes.service';
 import { ChoferPortalGuard } from './choferes.guard';
-import { AdminGuard } from '../auth/admin.guard';
+import { ModuloGuard } from '../auth/modulo.guard';
+
+/* (2026-12-11) Pedido de Ariel: «habilitar el módulo logística a Pancho». Las
+   rutas internas eran solo admin (AdminGuard) aunque el módulo se asigna por
+   perfil: quien tenía el permiso veía el menú y la pantalla fallaba. Ahora pasa
+   el admin y quien tenga el módulo en su perfil (ModuloGuard deja pasar al
+   admin siempre). Tracking en Vivo usa solo el mapa y el recorrido. */
+const Despachos = ModuloGuard('despachos_choferes', 'Despachos y Choferes');
+const DespachosOTracking = ModuloGuard(['despachos_choferes', 'tracking_choferes'], 'Tracking en Vivo');
 
 function ipDe(req: any): string | null {
   return (
@@ -27,8 +35,8 @@ function ipDe(req: any): string | null {
 }
 
 // IMPORTANTE: las rutas literales se declaran ANTES de cualquier `:id` para que
-// Nest no las confunda. El módulo es admin-only (AdminGuard) salvo el portal
-// del chofer (ChoferPortalGuard) y los endpoints públicos de login/recuperación.
+// Nest no las confunda. Lo interno es del módulo Despachos y Choferes (admin o
+// perfil con el módulo) salvo el portal del chofer (ChoferPortalGuard) y los endpoints públicos de login/recuperación.
 @Controller('choferes')
 export class ChoferesController {
   constructor(private choferes: ChoferesService) {}
@@ -107,32 +115,32 @@ export class ChoferesController {
   }
 
   // ── Admin: guías internas + viajes + tracking ────────────────────────
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('guias-disponibles')
   async guiasDisponibles() {
     return this.choferes.listarGuiasInternasDisponibles();
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('despachos/pendientes')
   async despachosPendientes() {
     return this.choferes.listarDespachosPendientes();
   }
 
   // (2026-12-08) Quitar guías del listado «Por despachar» (sin borrarlas) y devolverlas.
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('despachos/descartar')
   async descartarDespachos(@Req() req: any, @Body() body: any) {
     return this.choferes.descartarDespachos(body, req?.user?.email || null);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('despachos/descartados')
   async despachosDescartados() {
     return this.choferes.listarDescartados();
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('despachos/restaurar')
   async restaurarDespachos(@Body() body: any) {
     return this.choferes.restaurarDespachos(body);
@@ -140,49 +148,49 @@ export class ChoferesController {
 
   // (2026-12-08) Ruta del día de un chofer (despachos y retiros en orden).
   // (2026-12-10) Proveedores con sus direcciones para el viaje libre y el retiro.
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('proveedores')
   async proveedores() {
     return this.choferes.proveedoresParaViajes();
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('rutas')
   async rutaDelDia(@Query('chofer_id') choferId: string, @Query('fecha') fecha: string) {
     return this.choferes.rutaDelDia(String(choferId || ''), String(fecha || ''));
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Put('rutas')
   async guardarRuta(@Req() req: any, @Body() body: any) {
     return this.choferes.guardarRuta(body, req?.user?.email || null);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('viajes')
   async listarViajes(@Query('chofer_id') choferId?: string, @Query('estado') estado?: string) {
     return this.choferes.listarViajes({ chofer_id: choferId, estado });
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('viajes')
   async crearViaje(@Req() req: any, @Body() body: any) {
     return this.choferes.crearViaje(body, req?.user?.email || null);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(DespachosOTracking)
   @Get('viajes/:id')
   async obtenerViaje(@Param('id') id: string) {
     return this.choferes.obtenerViaje(id);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(DespachosOTracking)
   @Get('viajes/:id/recorrido')
   async recorridoViaje(@Param('id') id: string) {
     return this.choferes.recorridoViaje(id);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Put('viajes/:id/estado')
   async cambiarEstadoViaje(
     @Req() req: any,
@@ -197,25 +205,25 @@ export class ChoferesController {
     );
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Put('viajes/:id')
   async actualizarViaje(@Req() req: any, @Param('id') id: string, @Body() body: any) {
     return this.choferes.actualizarViaje(id, body, req?.user?.email || null);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('viajes/:id/cancelar')
   async cancelarViaje(@Req() req: any, @Param('id') id: string) {
     return this.choferes.cancelarViaje(id, req?.user?.email || null);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(DespachosOTracking)
   @Get('tracking/snapshot')
   async snapshot() {
     return this.choferes.snapshotMapa();
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('estadisticas')
   async estadisticas(
     @Query('dias') dias?: string,
@@ -226,13 +234,13 @@ export class ChoferesController {
   }
 
   // ── Admin: accesos y recuperaciones ──────────────────────────────────
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('accesos')
   async listarAccesos() {
     return this.choferes.listarChoferes();
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('accesos/habilitar')
   async habilitarAcceso(
     @Req() req: any,
@@ -241,13 +249,13 @@ export class ChoferesController {
     return this.choferes.habilitarAcceso({ ...body, adminEmail: req?.user?.email || null });
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('accesos/deshabilitar')
   async deshabilitarAcceso(@Body() body: { chofer_id?: string; rut?: string }) {
     return this.choferes.deshabilitarAcceso(body);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post('accesos/regenerar-clave')
   async regenerarClave(
     @Req() req: any,
@@ -263,38 +271,38 @@ export class ChoferesController {
     return this.choferes.regenerarClave({ ...body, adminEmail: req?.user?.email || null });
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get('recuperaciones')
   async listarRecuperaciones(@Query('estado') estado?: string) {
     return this.choferes.listarRecuperaciones(estado);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Put('recuperaciones/:id/resolver')
   async resolverRecuperacion(@Req() req: any, @Param('id', ParseIntPipe) id: number) {
     return this.choferes.resolverRecuperacion(id, req?.user?.email || null);
   }
 
   // ── Admin: CRUD de choferes ──────────────────────────────────────────
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Get()
   async listarChoferes() {
     return this.choferes.listarChoferes();
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post()
   async crearChofer(@Body() body: any) {
     return this.choferes.crearChofer(body);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Put(':id')
   async actualizarChofer(@Param('id') id: string, @Body() body: any) {
     return this.choferes.actualizarChofer(id, body);
   }
 
-  @UseGuards(AdminGuard)
+  @UseGuards(Despachos)
   @Post(':id/desactivar')
   async desactivarChofer(@Param('id') id: string) {
     return this.choferes.desactivarChofer(id);

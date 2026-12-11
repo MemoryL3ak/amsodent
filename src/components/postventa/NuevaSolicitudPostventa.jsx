@@ -11,8 +11,9 @@ import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, esIn
    Se elige el cliente (por nombre o RUT), opcionalmente la cotización afectada
    y, de ella, la factura o guía; luego la categoría, la descripción y los
    productos afectados. El vendedor responsable se propone solo (el de la
-   cotización o, si no hay, el asignado al cliente); un administrador puede
-   elegir otro. El servidor vuelve a validar todo (postventa.service.ts).
+   cotización o, si no hay, el asignado al cliente); quien registra puede
+   elegir otro (2026-12-11; antes solo un administrador). El servidor vuelve a
+   validar todo (postventa.service.ts).
 
    (2026-12-03) `inicial` = { cliente: { rut, nombre, rut_formateado }, licitacion_id }
    abre la ventana con el cliente y la cotización ya elegidos: así se levanta
@@ -135,7 +136,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
         categoria,
         descripcion: descripcion.trim(),
         productos,
-        ...(contexto?.es_admin && vendedor ? { vendedor_email: vendedor } : {}),
+        ...(vendedor ? { vendedor_email: vendedor } : {}),
         ...(porCreador ? { responsable: "creador_cotizacion" } : {}),
       };
       const fd = cuerpoConAdjuntos(datos, archivos);
@@ -292,16 +293,10 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
             </div>
             <div style={{ flex: "1 1 240px", minWidth: 0 }}>
               <span style={etiqueta}>Vendedor responsable</span>
-              {contexto?.es_admin ? (
-                <DropdownSelect
-                  value={vendedor} onChange={setVendedor} disabled={enviando} minWidth={280} style={{ width: "100%" }}
-                  options={[{ value: "", label: `Propuesto: ${quien(propuesto)}`, detalle: origenPropuesto }, ...(contexto?.vendedores || []).map((v) => ({ value: v.email, label: v.nombre, detalle: v.email }))]}
-                />
-              ) : (
-                <div className="input" style={{ display: "flex", alignItems: "center", background: "var(--bg)", color: "var(--text-soft)", width: "100%" }} title={origenPropuesto}>
-                  {quien(propuesto)}
-                </div>
-              )}
+              <DropdownSelect
+                value={vendedor} onChange={setVendedor} disabled={enviando} minWidth={280} style={{ width: "100%" }}
+                options={[{ value: "", label: `Propuesto: ${quien(propuesto)}`, detalle: origenPropuesto }, ...(contexto?.vendedores || []).filter((v) => v.email !== propuesto).map((v) => ({ value: v.email, label: v.nombre, detalle: v.email }))]}
+              />
             </div>
           </div>
           <div>
