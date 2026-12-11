@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { MonitorService } from '../monitor/monitor.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { esRolAdmin, permisosDeUsuario } from '../auth/permisos';
 import {
@@ -31,6 +32,7 @@ import {
   nombreMedioPago,
   nombreResultado,
   nombreTipoDocumento,
+  puedeEliminarActividad,
   puedeTransicionar,
   puedeVer,
   sinTabla,
@@ -99,7 +101,10 @@ function nombreArchivo(original: any): string {
 export class PagosProveedoresService {
   private readonly logger = new Logger(PagosProveedoresService.name);
 
-  constructor(private supabase: SupabaseService) {}
+  constructor(
+    private supabase: SupabaseService,
+    @Optional() private monitor?: MonitorService,
+  ) {}
 
   private get db() {
     return this.supabase.getClient();
@@ -409,6 +414,35 @@ export class PagosProveedoresService {
     const firmada = await this.db.storage.from(BUCKET).createSignedUrl(String((act as any).archivo_path), 600, { download: nombre });
     if (firmada.error || !firmada.data?.signedUrl) throw new BadRequestException('No se pudo generar el enlace del archivo.');
     return { url: firmada.data.signedUrl, file_name: (act as any).archivo_nombre || null };
+  }
+
+  /* (2026-12-10) Elimina una actividad del timeline (y su archivo). No cambia
+     el estado de la solicitud. Queda constancia en el monitor (quién, qué). */
+  async eliminarActividad(actividadId: number, u: UsuarioCtx) {
+    const { data: act, error } = await this.db.from(T_ACT).select('*').eq('id', Number(actividadId)).maybeSingle();
+    if (error) throw this.fallo(error);
+    if (!act) throw new NotFoundException('Esa actividad ya no existe: recarga la solicitud.');
+    const pago = await this.cargar(Number((act as any).pago_id), u);
+    if (!puedeEliminarActividad(act as any, u)) {
+      throw new ForbiddenException('Solo puedes eliminar tus propios comentarios; las demás actividades las eliminan quienes gestionan los pagos.');
+    }
+    const { error: eD } = await this.db.from(T_ACT).delete().eq('id', Number((act as any).id));
+    if (eD) throw this.fallo(eD);
+    if ((act as any).archivo_path) await this.descartar({ archivo_path: String((act as any).archivo_path), archivo_nombre: String((act as any).archivo_nombre || '') });
+    const resumen = `${nombreActividad((act as any).tipo)}${(act as any).detalle ? `: «${String((act as any).detalle).slice(0, 120)}»` : ''}`;
+    this.logger.log(`Pago ${pago.id}: ${u.email} eliminó la actividad ${(act as any).id} (${resumen})`);
+    try {
+      this.monitor?.registrar({
+        nivel: 'info',
+        tipo: 'sistema',
+        mensaje: `Pagos a proveedores: ${u.email} eliminó del timeline de la solicitud N° ${pago.id} la actividad «${resumen}».`.slice(0, 600),
+        usuario_email: u.email || undefined,
+        metadata: { pago_id: Number(pago.id), actividad: act },
+      } as any);
+    } catch {
+      /* el monitor nunca rompe la acción */
+    }
+    return this.detalleDe(pago);
   }
 
   /* ── Timeline y avisos ────────────────────────────────────────────────── */

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
@@ -35,6 +35,12 @@ export class PagosProveedoresController {
   @Get('actividades/:id/archivo')
   async archivoDeActividad(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     return this.pagos.urlArchivo(id, await this.pagos.usuario(req));
+  }
+
+  // (2026-12-10) Eliminar una actividad del timeline (gestores: cualquiera; el resto: sus comentarios).
+  @Delete('actividades/:id')
+  async eliminarActividad(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.pagos.eliminarActividad(id, await this.pagos.usuario(req));
   }
 
   @Get()

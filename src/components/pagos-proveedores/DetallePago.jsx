@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Banknote, CalendarClock, CheckCircle2, Download, FilePlus2, Flame, Hand, MessageSquare, RotateCcw, X, XCircle } from "lucide-react";
+import { Banknote, CalendarClock, CheckCircle2, Download, FilePlus2, Flame, Hand, MessageSquare, RotateCcw, Trash2, X, XCircle } from "lucide-react";
+import ConfirmModal from "../ConfirmModal";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import AdjuntarArchivo from "./AdjuntarArchivo";
@@ -40,7 +41,9 @@ const dato = (nombre, valor) => (
   </div>
 );
 
-function Timeline({ actividades, onDescargar, bajando }) {
+/* (2026-12-10) Cada actividad tiene su botón para eliminarla (con confirmación):
+   quien gestiona los pagos, cualquiera; el resto, sus propios comentarios. */
+function Timeline({ actividades, onDescargar, bajando, puedeEliminar, onEliminar, ocupado }) {
   if (!actividades.length) return <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Todavía no hay actividades.</div>;
   return (
     <ol className="pp-timeline" style={{ listStyle: "none", margin: 0, padding: 0 }}>
@@ -61,6 +64,19 @@ function Timeline({ actividades, onDescargar, bajando }) {
               <div style={{ display: "flex", gap: "2px 8px", flexWrap: "wrap", alignItems: "baseline" }}>
                 <strong style={{ color: a.tipo === "comentario" ? "var(--text)" : t.color }}>{a.tipo_nombre}</strong>
                 <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{persona(a.usuario_nombre, a.usuario_email)} · {fechaHora(a.created_at)}</span>
+                {puedeEliminar?.(a) && (
+                  <button
+                    type="button"
+                    className="pp-eliminar-actividad"
+                    onClick={() => onEliminar?.(a)}
+                    disabled={!!ocupado}
+                    title="Eliminar esta actividad del timeline"
+                    aria-label="Eliminar esta actividad"
+                    style={{ ...conIcono, marginLeft: "auto", border: "none", background: "transparent", color: "#b91c1c", cursor: ocupado ? "default" : "pointer", padding: 3, borderRadius: 6, opacity: ocupado ? 0.5 : 0.75 }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
               </div>
               {a.detalle && <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-soft)", marginTop: 2 }}>{a.detalle}</div>}
               {a.tiene_archivo && (
@@ -99,6 +115,7 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
   const [comentario, setComentario] = useState("");
   const [archivoComentario, setArchivoComentario] = useState(null);
   const [bajando, setBajando] = useState(null);
+  const [porEliminar, setPorEliminar] = useState(null); // actividad a eliminar (confirmación)
 
   useEffect(() => {
     let vivo = true;
@@ -190,6 +207,24 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
     if (ok) { setComentario(""); setArchivoComentario(null); }
   }
 
+  // (2026-12-10) Eliminar una actividad: el servidor vuelve a revisar el permiso.
+  const yo = String(contexto?.usuario_email || "").toLowerCase();
+  const puedeEliminar = (a) => esGestor || (a.tipo === "comentario" && !!yo && String(a.usuario_email || "").toLowerCase() === yo);
+  async function eliminarActividad() {
+    const a = porEliminar;
+    if (!a) return;
+    setPorEliminar(null);
+    await ejecutar("eliminar", () => api.delete(`/pagos-proveedores/actividades/${a.id}`), "Actividad eliminada del timeline.");
+  }
+  const mensajeEliminar = (a) => {
+    if (!a) return "";
+    const que = a.tipo === "comentario" ? "este comentario" : `la actividad «${a.tipo_nombre}»`;
+    const texto = a.detalle ? ` («${String(a.detalle).slice(0, 120)}${String(a.detalle).length > 120 ? "…" : ""}»)` : "";
+    const archivo = a.tiene_archivo ? ` También se borra su archivo adjunto (${a.archivo_nombre || "archivo"}).` : "";
+    const estado = a.tipo === "comentario" ? "" : " Solo sale del timeline: el estado de la solicitud no cambia.";
+    return `¿Eliminar ${que}${texto} de ${persona(a.usuario_nombre, a.usuario_email)}?${archivo}${estado} No se puede deshacer.`;
+  };
+
   const chip = p ? chipEstado(p) : null;
   const semaforo = p ? semaforoVencimiento(p, hoy) : null;
   const resultado = p?.estado === "resuelta" ? RESULTADOS_PAGO[p.resultado] : null;
@@ -248,7 +283,7 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
               <div style={{ flex: "1.5 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
                 <div style={bloque}>
                   <div style={titulo}>Timeline de actividades</div>
-                  <Timeline actividades={detalle.actividades || []} onDescargar={descargar} bajando={bajando} />
+                  <Timeline actividades={detalle.actividades || []} onDescargar={descargar} bajando={bajando} puedeEliminar={puedeEliminar} onEliminar={setPorEliminar} ocupado={ocupado} />
                 </div>
 
                 <div className="pp-acciones-pago" style={bloque}>
@@ -356,6 +391,15 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
           )}
         </div>
       </div>
+      <ConfirmModal
+        open={!!porEliminar}
+        title="Eliminar actividad"
+        message={mensajeEliminar(porEliminar)}
+        confirmText="Eliminar"
+        confirmTone="danger"
+        onConfirm={eliminarActividad}
+        onCancel={() => setPorEliminar(null)}
+      />
     </div>,
     document.body,
   );
