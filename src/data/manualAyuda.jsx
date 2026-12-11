@@ -584,7 +584,7 @@ export const GRUPOS_MANUAL = [
         ],
         funciones: [
           "SLA de despacho: 3 días hábiles desde la fecha de la OC, con feriados chilenos (\"Quedan N días háb.\" o \"vencido\").",
-          "Saldo por consumir (desde el 8-12-2026): es el monto NETO de la cotización menos el de sus guías de despacho (antes era OC − guías). La celda muestra el neto de la cotización, el de las guías y, si hay, el de la OC.",
+          "Saldo por consumir: es el monto NETO de las órdenes de compra cargadas menos el de sus guías de despacho (OC − guías). Entre el 8 y el 10-12-2026 se calculó como cotización − guías; volvió a OC − guías. La celda muestra el neto de las OC y el de las guías; sin OC aparece «—».",
           "Cliente particular (desde el 8-12-2026): en las cotizaciones de tipo de compra «Cliente particular» ya no está el botón «Emitir factura» de la guía: se usa solo «Emitir Boleta/Factura».",
           "Pendiente por Despachar = monto OC − guías de los ciclos abiertos.",
           "Buscar por número de documento: los campos «N° Orden de Compra», «N° Guía de Despacho» (desde el 28-11-2026) y «N° Factura» muestran las cotizaciones que tienen un documento con ese número, o parte de él. Si se llena más de uno, deben cumplirse todos. Mientras se busca por número no se aplican los botones de «Filtrar por documentos»; los demás filtros (período, estado de ciclo, cliente, vendedor) sí. La cotización encontrada se muestra completa, con todas sus guías y facturas.",
