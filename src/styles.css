@@ -3157,6 +3157,27 @@ img, video, canvas { height: auto; }
 /* Mientras se guarda, los botones de la ventana se ven apagados. */
 .sgp-modal .btn:disabled { opacity: .55; cursor: default; }
 .sgp-pie-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+/* Registrar pago de entidad pública (2026-12-10): mismo diseño, con 7 formas
+   de pago, la tarjeta en dos campos y los datos del factoring en morado. */
+.sgp-cuotas.sgp-cuotas-publica { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.sgp-factoring {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed #c4b5fd;
+  border-radius: 12px;
+  background: #faf5ff;
+}
+.sgp-factoring-titulo {
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+  color: #6d28d9;
+}
+@media (max-width: 640px) {
+  .sgp-cuotas.sgp-cuotas-publica { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 640px) {
   .sgp-fondo { padding: 8px; }

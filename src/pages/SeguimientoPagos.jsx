@@ -7,10 +7,10 @@ import Toast from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
 import DateFilter from "../components/DateFilter";
 import DropdownSelect from "../components/ui/DropdownSelect";
-import { Eye, CheckCircle2, Circle, AlertTriangle, ArrowUpDown, ArrowUp, ArrowDown, Download, ChevronDown, Upload, FileMinus, Mail, Copy, ExternalLink, X, Pencil, User, Landmark, ListChecks } from "lucide-react";
+import { Eye, CheckCircle2, Circle, AlertTriangle, ArrowUpDown, ArrowUp, ArrowDown, Download, ChevronDown, Upload, FileMinus, Mail, Copy, ExternalLink, X, Pencil, User, Landmark, ListChecks, Check, CreditCard, Banknote, FileText, FileCheck, HandCoins } from "lucide-react";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import SeguimientoPagoParticular from "../components/SeguimientoPagoParticular";
-import { MEDIOS_PARTICULAR, OPCIONES_CUOTAS, esPagoTarjeta, limitarCuotas, planDeFactura, soloDigitos } from "../lib/pagosParticular";
+import { MEDIOS_PARTICULAR, OPCIONES_CUOTAS, esPagoTarjeta, fechaDelPago, limitarCuotas, medioDelPago, planDeFactura, recibidoDelPago, soloDigitos } from "../lib/pagosParticular";
 import EstadoBsaleBadge from "../components/EstadoBsale";
 import { useEstadosBsale } from "../lib/estadosBsale";
 import {
@@ -49,6 +49,26 @@ const FORMAS_PAGO = [
   { value: "transbank", label: "Tarjeta · Transbank" },
   { value: "getnet", label: "Tarjeta · Getnet" },
 ];
+
+// Tarjetas de la ventana «Registrar pago» (mismo diseño que la del particular).
+const ICONO_FORMA_PAGO = {
+  transferencia: Landmark,
+  cheque: FileText,
+  vale_vista: FileCheck,
+  efectivo: Banknote,
+  factoring: HandCoins,
+  transbank: CreditCard,
+  getnet: CreditCard,
+};
+const NOTA_FORMA_PAGO = {
+  transferencia: "A la cuenta corriente",
+  cheque: "Depositado en el banco",
+  vale_vista: "Documento bancario",
+  efectivo: "Pago en caja",
+  factoring: "Cesión de la factura",
+  transbank: "Tarjeta, con o sin cuotas",
+  getnet: "Tarjeta, con o sin cuotas",
+};
 
 // Medios con que se registra un pago ya recibido (factoring no es un pago del
 // cliente: se marca en la factura).
@@ -2721,179 +2741,261 @@ export default function SeguimientoPagos() {
         document.body
       )}
 
-      {facturaPago && createPortal(
-        <div
-          onClick={guardando ? undefined : cancelarPago}
-          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.55)", zIndex: 11000, display: "flex", padding: 16, overflowY: "auto" }}
-        >
-          {/* Sin `overflow: hidden`: el calendario de la fecha puede asomar
-              fuera de la ventana; si no cabe en pantalla, se desplaza el fondo. */}
-          <form
-            className="modal-registrar-pago"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); confirmarPago(facturaPago); }}
-            style={{ width: 480, maxWidth: "100%", margin: "auto", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", boxShadow: "var(--shadow-lg)" }}
+      {/* (2026-12-10) Registrar pago de entidad pública: mismo diseño que la
+          ventana del cliente particular (clases `sgp-`). Los campos y el
+          guardado (confirmarPago) son los de siempre. */}
+      {facturaPago && (() => {
+        const f = facturaPago;
+        const cuenta = cuentaDe(f);
+        const saldo = saldoMostrado(f);
+        const aCobrar = Math.max(0, Math.round(Number(cuenta.base || 0) - Number(cuenta.nc || 0) - Number(cuenta.multas || 0)));
+        const pagado = Math.round(Number(cuenta.pagado || 0));
+        const completo = saldo <= TOLERANCIA_SALDO;
+        const pctAvance = completo ? 100 : aCobrar > 0 ? Math.max(0, Math.min(100, Math.round((pagado / aCobrar) * 100))) : 0;
+        // Del más antiguo al más reciente, como en la ventana del particular.
+        const pagosPrevios = [...pagosDeFactura(f)].reverse();
+        const chip = f.pagada
+          ? { texto: "Pagada", clase: "ok" }
+          : cuenta.abonos > 0
+            ? { texto: "Pago parcial", clase: "cuotas" }
+            : { texto: "Pendiente de pago", clase: "pend" };
+        const tarjeta = esPagoTarjeta(formaPago);
+        const factoring = formaPago === "factoring";
+        const fechaCL = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString("es-CL") : "Sin fecha");
+        const etiquetaForma = (v) => FORMAS_PAGO.find((x) => x.value === v)?.label || v;
+        const campoMonto = (valor, onCambio, props = {}) => (
+          <input
+            className="input"
+            inputMode="numeric"
+            placeholder="$0"
+            value={valor ? `$${soloDigitos(valor).toLocaleString("es-CL")}` : ""}
+            onChange={(e) => onCambio(e.target.value.replace(/[^\d]/g, ""))}
+            disabled={guardando}
+            {...props}
+          />
+        );
+        return createPortal(
+          <div
+            className="sgp-fondo"
+            onMouseDown={(e) => { if (e.target === e.currentTarget && !guardando) cancelarPago(); }}
           >
-            <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--border)" }}>
-              <strong style={{ fontSize: 15 }}>{facturaPago.pagada ? "Registrar abono" : "Registrar pago"}</strong>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2, overflowWrap: "anywhere" }}>
-                Factura {facturaPago.numero || "S/N"} · {licMap[facturaPago.licitacion_id]?.nombre_entidad || ""}
-              </div>
-            </div>
-            <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                <div style={{ fontSize: 13, fontWeight: 600, flex: "1 1 150px", minWidth: 0 }}>
-                  Fecha de pago
-                  <div style={{ marginTop: 4 }}>
-                    <DateFilter value={fechaPago} onChange={cambiarFechaPago} placeholder="Fecha de pago" disabled={guardando} />
+            <form
+              className="sgp-modal modal-registrar-pago"
+              role="dialog"
+              aria-modal="true"
+              aria-label={f.pagada ? "Registrar abono" : "Registrar pago"}
+              onSubmit={(e) => { e.preventDefault(); confirmarPago(f); }}
+            >
+              <div className="sgp-head">
+                <span className="sgp-head-ico"><CreditCard size={20} /></span>
+                <div className="sgp-head-txt">
+                  <div className="sgp-head-titulo">
+                    <strong>{f.pagada ? "Registrar abono" : "Registrar pago"}</strong>
+                    <span className={`sgp-chip sgp-chip-${chip.clase}`}>{chip.texto}</span>
                   </div>
+                  <span className="sgp-head-sub">Factura {f.numero || "S/N"} · {licMap[f.licitacion_id]?.nombre_entidad || ""}</span>
                 </div>
-                <div style={{ fontSize: 13, fontWeight: 600, flex: "1 1 190px", minWidth: 0 }}>
-                  Forma de pago
-                  <div style={{ marginTop: 4 }}>
-                    <DropdownSelect value={formaPago} onChange={setFormaPago} options={FORMAS_PAGO} disabled={guardando} minWidth={190} style={{ width: "100%" }} />
-                  </div>
-                </div>
+                <button type="button" className="sgp-icono-btn" onClick={cancelarPago} disabled={guardando} aria-label="Cerrar"><X size={17} /></button>
               </div>
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                {/* (Punto 6) Banco receptor — todas las formas salvo efectivo */}
-                {formaPago !== "efectivo" && (
-                  <div style={{ fontSize: 13, fontWeight: 600, flex: "1 1 150px", minWidth: 0 }}>
-                    Banco que recibe
-                    <div style={{ marginTop: 4 }}>
-                      <DropdownSelect value={bancoPago} onChange={setBancoPago} options={BANCOS} disabled={guardando} minWidth={150} style={{ width: "100%" }} />
+
+              <div className="sgp-cuerpo">
+                {/* Resumen de la cuenta de esta factura */}
+                <div>
+                  <div className="sgp-resumen">
+                    <div className="sgp-dato">
+                      <span>Total a cobrar</span>
+                      <strong>{fmtCLP(aCobrar)}</strong>
+                      {(cuenta.nc > 0 || cuenta.multas > 0) && (
+                        <em>Factura {fmtCLP(cuenta.base)}{cuenta.nc > 0 ? ` − N.C. ${fmtCLP(cuenta.nc)}` : ""}{cuenta.multas > 0 ? ` − multas ${fmtCLP(cuenta.multas)}` : ""}</em>
+                      )}
+                    </div>
+                    <div className="sgp-dato">
+                      <span>Pagado</span>
+                      <strong className="sgp-ok">{fmtCLP(pagado)}</strong>
+                      {cuenta.comision > 0 && <em>Incluye comisión del medio {fmtCLP(cuenta.comision)}</em>}
+                    </div>
+                    <div className="sgp-dato">
+                      <span>Saldo por pagar</span>
+                      <strong className={saldo > TOLERANCIA_SALDO ? "sgp-falta" : saldo < -TOLERANCIA_SALDO ? "sgp-exceso" : "sgp-ok"}>{fmtCLP(saldo)}</strong>
+                      {saldo < -TOLERANCIA_SALDO && <em>Hay un pago en exceso</em>}
+                    </div>
+                    <div className="sgp-dato">
+                      <span>Pagos ingresados</span>
+                      <strong>{cuenta.abonos || 0}</strong>
+                      {Number(f.cuotas_total) > 1 && <em>Pactada en {Number(f.cuotas_total)} cuotas</em>}
                     </div>
                   </div>
-                )}
-                <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 190px", minWidth: 0 }}>
-                  Monto del pago (opcional)
-                  <input
-                    className="input"
-                    inputMode="numeric"
-                    placeholder="$0"
-                    value={montoPago ? `$${Number(String(montoPago).replace(/[^\d]/g, "")).toLocaleString("es-CL")}` : ""}
-                    onChange={(e) => setMontoPago(e.target.value.replace(/[^\d]/g, ""))}
-                    disabled={guardando}
-                    style={{ marginTop: 4, width: "100%" }}
-                  />
-                </label>
-              </div>
-              {esPagoTarjeta(formaPago) && (
-                <>
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, flex: "2 1 170px", minWidth: 0 }} title="Lo que Transbank/Getnet descontó antes de depositar. No se recibió, pero no es deuda del cliente.">
-                      Comisión del medio (opcional)
-                      <input
-                        className="input"
-                        inputMode="numeric"
-                        placeholder="$0"
-                        value={comisionPago ? `$${Number(String(comisionPago).replace(/[^\d]/g, "")).toLocaleString("es-CL")}` : ""}
-                        onChange={(e) => setComisionPago(e.target.value.replace(/[^\d]/g, ""))}
-                        disabled={guardando}
-                        style={{ marginTop: 4, width: "100%" }}
-                      />
-                    </label>
-                    <div style={{ fontSize: 13, fontWeight: 600, flex: "1 1 130px", minWidth: 0 }} title="En cuántas cuotas pagó el cliente (hasta 12).">
-                      Cuotas
-                      <div style={{ marginTop: 4 }}>
+                  <div className="sgp-avance">
+                    <div className="sgp-avance-barra"><span style={{ width: `${pctAvance}%` }} /></div>
+                    <span>{pctAvance}% pagado</span>
+                  </div>
+                </div>
+
+                {/* Forma de pago */}
+                <section>
+                  <h4 className="sgp-titulo">Forma de pago</h4>
+                  <div className="sgp-medios">
+                    {FORMAS_PAGO.map((m) => {
+                      const Icono = ICONO_FORMA_PAGO[m.value] || Landmark;
+                      const activo = formaPago === m.value;
+                      return (
+                        <button
+                          key={m.value}
+                          type="button"
+                          className={`sgp-medio${activo ? " activo" : ""}`}
+                          onClick={() => setFormaPago(m.value)}
+                          disabled={guardando}
+                          aria-pressed={activo}
+                        >
+                          <span className="sgp-medio-ico"><Icono size={17} /></span>
+                          <span className="sgp-medio-txt">
+                            <strong>{esPagoTarjeta(m.value) ? m.label.replace(/^Tarjeta · /, "") : m.label}</strong>
+                            <em>{NOTA_FORMA_PAGO[m.value]}</em>
+                          </span>
+                          {activo && <Check size={14} className="sgp-medio-check" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {tarjeta && (
+                    <div className="sgp-cuotas sgp-cuotas-publica">
+                      <label className="sgp-campo">
+                        <span className="sgp-etq" title="Lo que Transbank/Getnet descontó antes de depositar. No se recibió, pero no es deuda del cliente.">Comisión del medio (opcional)</span>
+                        {campoMonto(comisionPago, setComisionPago)}
+                      </label>
+                      <div className="sgp-campo">
+                        <span className="sgp-etq" title="En cuántas cuotas pagó el cliente (hasta 12).">Cuotas</span>
                         <DropdownSelect value={String(limitarCuotas(cuotasPago))} onChange={setCuotasPago} options={OPCIONES_CUOTAS} disabled={guardando} minWidth={130} style={{ width: "100%" }} />
                       </div>
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                    En «Monto» va lo que efectivamente se depositó. Con cuotas, registra cada depósito como un abono.
-                  </div>
-                </>
-              )}
-              {formaPago === "factoring" && (
-                <div style={{ border: "1px solid #e9d5ff", background: "#faf5ff", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: "#6d28d9", textTransform: "uppercase", letterSpacing: ".4px" }}>
-                    Datos del factoring
-                  </div>
-                  <label style={{ fontSize: 13, fontWeight: 600 }}>
-                    Empresa de factoring (opcional)
-                    <input
-                      className="input"
-                      list="empresas-factoring"
-                      placeholder="Empresa…"
-                      value={factEmpresa}
-                      onChange={(e) => setFactEmpresa(e.target.value)}
-                      disabled={guardando}
-                      style={{ marginTop: 4, width: "100%" }}
-                    />
-                    <datalist id="empresas-factoring">
-                      {empresasFactoring.map((e) => <option key={e} value={e} />)}
-                    </datalist>
-                  </label>
-                  {/* (2026-12-09) Margen en % o en pesos: al escribir uno se calcula el otro. */}
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 120px", minWidth: 0 }} title="Porcentaje que cobra la empresa de factoring sobre el monto de la factura">
-                      Margen (%)
-                      <input
-                        className="input"
-                        inputMode="decimal"
-                        placeholder="0"
-                        value={factMargen}
-                        onChange={(e) => cambiarMargenPct(e.target.value)}
-                        disabled={guardando}
-                        style={{ marginTop: 4, width: "100%" }}
-                      />
-                    </label>
-                    <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 120px", minWidth: 0 }} title="Monto que cobra la empresa de factoring; el % se calcula solo sobre el monto con IVA de la factura">
-                      Margen ($)
-                      <input
-                        className="input"
-                        inputMode="numeric"
-                        placeholder="$0"
-                        value={factMargenMonto ? `$${Number(factMargenMonto).toLocaleString("es-CL")}` : ""}
-                        onChange={(e) => cambiarMargenMonto(e.target.value)}
-                        disabled={guardando || !(montoBaseFactura(facturaPago) > 0)}
-                        style={{ marginTop: 4, width: "100%" }}
-                      />
-                    </label>
-                  </div>
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <label style={{ fontSize: 13, fontWeight: 600, flex: "1 1 100px", minWidth: 0 }} title="Días desde la fecha de pago hasta el vencimiento del factoring">
-                      Plazo (días)
-                      <input
-                        className="input"
-                        inputMode="numeric"
-                        placeholder="0"
-                        value={factPlazo}
-                        onChange={(e) => cambiarPlazoFactoring(e.target.value)}
-                        disabled={guardando}
-                        style={{ marginTop: 4, width: "100%" }}
-                      />
-                    </label>
-                    <div style={{ fontSize: 13, fontWeight: 600, flex: "1 1 140px", minWidth: 0 }}>
-                      Vence el
-                      <div style={{ marginTop: 4 }}>
-                        <DateFilter value={factVence} onChange={cambiarVenceFactoring} placeholder="Vencimiento" disabled={guardando} />
+                      <div className="sgp-calculo">
+                        En «Monto recibido» va lo que efectivamente se depositó. Con cuotas, registra cada depósito como un abono.
                       </div>
                     </div>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                    El margen y el plazo son obligatorios. Escribe el margen en % o en pesos, y el plazo en días o con
-                    la fecha: cada par se calcula solo
-                    {montoBaseFactura(facturaPago) > 0 ? ` (el margen, sobre los ${fmtCLP(montoBaseFactura(facturaPago))} con IVA de la factura)` : ""}.
-                    {" "}Estos datos quedan en el módulo Factoring.
-                  </div>
-                </div>
-              )}
-              <div style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                Si el monto no cubre el total a cobrar, la factura queda «pendiente de pago».
+                  )}
+
+                  {factoring && (
+                    <div className="sgp-factoring">
+                      <div className="sgp-factoring-titulo">Datos del factoring</div>
+                      <div className="sgp-form-grid">
+                        <label className="sgp-campo sgp-campo-ancho">
+                          <span className="sgp-etq">Empresa de factoring (opcional)</span>
+                          <input
+                            className="input"
+                            list="empresas-factoring"
+                            placeholder="Empresa…"
+                            value={factEmpresa}
+                            onChange={(e) => setFactEmpresa(e.target.value)}
+                            disabled={guardando}
+                          />
+                          <datalist id="empresas-factoring">
+                            {empresasFactoring.map((e) => <option key={e} value={e} />)}
+                          </datalist>
+                        </label>
+                        {/* (2026-12-09) Margen en % o en pesos: al escribir uno se calcula el otro. */}
+                        <label className="sgp-campo">
+                          <span className="sgp-etq" title="Porcentaje que cobra la empresa de factoring sobre el monto de la factura">Margen (%)</span>
+                          <input className="input" inputMode="decimal" placeholder="0" value={factMargen} onChange={(e) => cambiarMargenPct(e.target.value)} disabled={guardando} />
+                        </label>
+                        <label className="sgp-campo">
+                          <span className="sgp-etq" title="Monto que cobra la empresa de factoring; el % se calcula solo sobre el monto con IVA de la factura">Margen ($)</span>
+                          {campoMonto(factMargenMonto, cambiarMargenMonto, { disabled: guardando || !(montoBaseFactura(f) > 0) })}
+                        </label>
+                        <label className="sgp-campo">
+                          <span className="sgp-etq" title="Días desde la fecha de pago hasta el vencimiento del factoring">Plazo (días)</span>
+                          <input className="input" inputMode="numeric" placeholder="0" value={factPlazo} onChange={(e) => cambiarPlazoFactoring(e.target.value)} disabled={guardando} />
+                        </label>
+                        <div className="sgp-campo">
+                          <span className="sgp-etq">Vence el</span>
+                          <DateFilter value={factVence} onChange={cambiarVenceFactoring} placeholder="Vencimiento" disabled={guardando} />
+                        </div>
+                      </div>
+                      <div className="sgp-form-nota">
+                        El margen y el plazo son obligatorios. Escribe el margen en % o en pesos, y el plazo en días o con
+                        la fecha: cada par se calcula solo
+                        {montoBaseFactura(f) > 0 ? ` (el margen, sobre los ${fmtCLP(montoBaseFactura(f))} con IVA de la factura)` : ""}.
+                        {" "}Estos datos quedan en el módulo Factoring.
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Seguimiento: lo que ya entró y el pago que se ingresa ahora */}
+                <section>
+                  <h4 className="sgp-titulo">Seguimiento de pagos</h4>
+                  <ol className="sgp-linea">
+                    {pagosPrevios.map((doc, i) => {
+                      const comision = Math.round(Number(doc.comision_pago || 0));
+                      return (
+                        <li key={doc.id} className="sgp-item sgp-pagada">
+                          <span className="sgp-marca"><Check size={16} strokeWidth={3} /></span>
+                          <div className="sgp-card">
+                            <div className="sgp-card-top">
+                              <div>
+                                <div className="sgp-card-titulo">
+                                  {pagosPrevios.length > 1 ? `Pago ${i + 1}` : "Pago"}
+                                  <span className="sgp-etiqueta-medio">{etiquetaForma(medioDelPago(doc))}</span>
+                                </div>
+                                <div className="sgp-card-sub">Pagado el {fechaCL(fechaDelPago(doc))}</div>
+                              </div>
+                              <div className="sgp-card-monto">{fmtCLP(recibidoDelPago(doc) + comision)}</div>
+                            </div>
+                            {comision > 0 && (
+                              <div className="sgp-card-datos">
+                                <span>Recibido <strong>{fmtCLP(recibidoDelPago(doc))}</strong></span>
+                                <span>Comisión del medio <strong>{fmtCLP(comision)}</strong></span>
+                              </div>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                    <li className="sgp-item sgp-pendiente sgp-siguiente">
+                      <span className="sgp-marca">{pagosPrevios.length + 1}</span>
+                      <div className="sgp-form">
+                        <div className="sgp-form-titulo">{f.pagada ? "Ingresar abono" : "Ingresar pago"}</div>
+                        <div className="sgp-form-grid">
+                          <div className="sgp-campo">
+                            <span className="sgp-etq">Fecha del pago</span>
+                            <DateFilter value={fechaPago} onChange={cambiarFechaPago} placeholder="Fecha de pago" disabled={guardando} />
+                          </div>
+                          <label className="sgp-campo">
+                            <span className="sgp-etq" title="Lo que efectivamente entró a la cuenta, con IVA">Monto recibido (opcional)</span>
+                            {campoMonto(montoPago, setMontoPago)}
+                          </label>
+                          {/* (Punto 6) Banco receptor — todas las formas salvo efectivo */}
+                          {formaPago !== "efectivo" && (
+                            <div className="sgp-campo sgp-campo-ancho">
+                              <span className="sgp-etq">Banco que recibe</span>
+                              <DropdownSelect value={bancoPago} onChange={setBancoPago} options={BANCOS} disabled={guardando} minWidth={150} style={{ width: "100%" }} />
+                            </div>
+                          )}
+                        </div>
+                        {tarjeta && (
+                          <div className="sgp-form-nota">
+                            Recibido + comisión = lo que pagó el cliente: {fmtCLP(soloDigitos(montoPago) + soloDigitos(comisionPago))}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  </ol>
+                </section>
               </div>
-            </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap", padding: "14px 20px", borderTop: "1px solid var(--border)", background: "var(--bg)", borderRadius: "0 0 var(--radius-lg) var(--radius-lg)" }}>
-              <button type="button" onClick={cancelarPago} disabled={guardando} className="btn btn-secondary">Cancelar</button>
-              <button type="submit" disabled={guardando} className="btn btn-primary">
-                {guardando ? "Guardando…" : "Confirmar pago"}
-              </button>
-            </div>
-          </form>
-        </div>,
-        document.body
-      )}
+
+              <div className="sgp-pie">
+                <span>Los montos van con IVA. Si el monto no cubre el total a cobrar, la factura queda «pendiente de pago».</span>
+                <div className="sgp-pie-botones">
+                  <button type="button" onClick={cancelarPago} disabled={guardando} className="btn btn-secondary">Cancelar</button>
+                  <button type="submit" disabled={guardando} className="btn btn-primary">
+                    <CheckCircle2 size={15} /> {guardando ? "Guardando…" : "Confirmar pago"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>,
+          document.body
+        );
+      })()}
 
       {pagosDe && (
         <ModalPagosFactura
