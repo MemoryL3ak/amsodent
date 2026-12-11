@@ -44,6 +44,18 @@ export const NOMBRE_DOCUMENTO = {
 };
 
 /* Tipos de documento que se pueden señalar como afectados (factura_boleta se guarda como «factura»). */
+/* (2026-12-10) Tipo de despacho del despacho Post Venta (mismo listado que la guía).
+   Solo el interno pasa por choferes; los externos llevan N° de seguimiento. */
+export const EMPRESAS_DESPACHO_PV = [
+  { value: "Despacho interno", label: "Despacho interno", detalle: "Chofer propio: queda en «Por despachar» de Despachos y Choferes" },
+  { value: "Starken", label: "Starken" },
+  { value: "Blue Express", label: "Blue Express" },
+  { value: "Entrega inmediata", label: "Entrega inmediata", detalle: "Retira o se entrega en el momento: sin N° de seguimiento" },
+  { value: "Otro", label: "Otro transporte" },
+];
+export const esInternoPv = (empresa) => !empresa || empresa === "Despacho interno";
+export const llevaSeguimientoPv = (empresa) => !!empresa && !["Despacho interno", "Entrega inmediata"].includes(empresa);
+
 export const TIPOS_DOCUMENTO_AFECTABLE = ["factura", "factura_boleta", "guia_despacho", "orden_compra"];
 export const NOMBRE_AFECTADO = { factura: "Factura", guia_despacho: "Guía de despacho", orden_compra: "Orden de compra" };
 

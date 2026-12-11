@@ -4,7 +4,7 @@ import { MessageSquareWarning, PackagePlus, Search, X } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
-import { NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, fechaCorta, quien } from "./postventaComun";
+import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, esInternoPv, fechaCorta, llevaSeguimientoPv, quien } from "./postventaComun";
 
 /* ── Ventana «Nueva solicitud de postventa» (2026-11-26) ─────────────────────
    Se elige el cliente (por nombre o RUT), opcionalmente la cotización afectada
@@ -62,6 +62,8 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
   const [vendedor, setVendedor] = useState("");
   const [conDespacho, setConDespacho] = useState(false);
   const [notaDespacho, setNotaDespacho] = useState("");
+  const [empresaDespacho, setEmpresaDespacho] = useState("Despacho interno");
+  const [seguimiento, setSeguimiento] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -137,8 +139,13 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
       if (pideDespacho && sol?.id) {
         const numero = guiaSel.numero || guiaSel.id;
         try {
-          await api.post(`/despachos-postventa/${sol.id}`, { documento_id: Number(guiaSel.id), nota: notaDespacho.trim() });
-          despacho = { ok: true, texto: ` Despacho Post Venta de la guía ${numero} pedido: quedó en «Por despachar» de Despachos y Choferes.` };
+          const d = await api.post(`/despachos-postventa/${sol.id}`, { documento_id: Number(guiaSel.id), nota: notaDespacho.trim(), empresa_despacho: empresaDespacho, n_seguimiento: llevaSeguimientoPv(empresaDespacho) ? seguimiento.trim() : "" });
+          despacho = {
+            ok: true,
+            texto: d?.interno === false
+              ? ` Despacho Post Venta de la guía ${numero} registrado por ${d.empresa_despacho}${d.n_seguimiento ? ` (N° de seguimiento ${d.n_seguimiento})` : ""}.`
+              : ` Despacho Post Venta de la guía ${numero} pedido: quedó en «Por despachar» de Despachos y Choferes.`,
+          };
         } catch (e) {
           despacho = { ok: false, texto: ` Pero el despacho Post Venta no se pudo pedir (${e?.message || "error"}): pídelo desde el detalle de la solicitud con «Despacho Post Venta».` };
         }
@@ -241,13 +248,27 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
                 <span style={{ minWidth: 0 }}>
                   <span style={{ fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}><PackagePlus size={14} style={{ color: "#9d174d" }} /> Requiere despacho Post Venta</span>
                   <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)" }}>
-                    Un despacho más de la guía N° {guiaSel.numero || "s/n"} (re-envío, cambio, faltante…). Queda en «Por despachar» de Despachos y Choferes, marcado «Post Venta», hasta que se le asigne chofer.
+                    Un despacho más de la guía N° {guiaSel.numero || "s/n"} (re-envío, cambio, faltante…), marcado «Post Venta». Si es despacho interno queda en «Por despachar» de Despachos y Choferes hasta que se le asigne chofer; si va por otro transporte, queda registrado con su N° de seguimiento.
                   </span>
                 </span>
               </label>
               {conDespacho && (
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                    <span style={etiqueta}>Tipo de despacho *</span>
+                    <DropdownSelect value={empresaDespacho} onChange={(v) => { setEmpresaDespacho(v); if (!llevaSeguimientoPv(v)) setSeguimiento(""); }} disabled={enviando} minWidth={300} style={{ width: "100%" }} options={EMPRESAS_DESPACHO_PV} />
+                  </div>
+                  {llevaSeguimientoPv(empresaDespacho) && (
+                    <label style={{ flex: "1 1 200px", minWidth: 0 }}>
+                      <span style={etiqueta}>N° de seguimiento (tracking)</span>
+                      <input className="input campo-seguimiento-postventa" value={seguimiento} onChange={(e) => setSeguimiento(e.target.value.slice(0, 80))} disabled={enviando} placeholder="Si aún no lo tienes, se agrega después" style={{ width: "100%" }} />
+                    </label>
+                  )}
+                </div>
+              )}
+              {conDespacho && (
                 <div>
-                  <span style={etiqueta}>Nota del despacho * (la ve el chofer)</span>
+                  <span style={etiqueta}>Nota del despacho *{esInternoPv(empresaDespacho) ? " (la ve el chofer)" : ""}</span>
                   <textarea className="input campo-nota-despacho-postventa" value={notaDespacho} onChange={(e) => setNotaDespacho(e.target.value.slice(0, 1000))} disabled={enviando} rows={2} placeholder="Qué se envía o por qué" style={{ width: "100%", height: "auto", minHeight: 56, padding: "8px 10px", resize: "vertical" }} />
                 </div>
               )}
@@ -290,7 +311,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "11px 18px", borderTop: "1px solid var(--border)", background: "var(--bg)" }}>
           <span style={{ fontSize: 12, color: "var(--text-muted)", flex: "1 1 240px", minWidth: 0 }}>
-            La solicitud queda «Ingresada» y el vendedor responsable recibe el aviso en su campana.{pideDespacho ? " El despacho Post Venta queda en «Por despachar»." : ""}
+            La solicitud queda «Ingresada» y el vendedor responsable recibe el aviso en su campana.{pideDespacho ? (esInternoPv(empresaDespacho) ? " El despacho Post Venta queda en «Por despachar»." : ` El despacho Post Venta queda registrado por ${empresaDespacho}.`) : ""}
           </span>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-secondary" onClick={onCerrar} disabled={enviando}>Cancelar</button>

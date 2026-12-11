@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { DespachosPostventaService } from './despachos-postventa.service';
@@ -20,5 +20,11 @@ export class DespachosPostventaController {
   @Post(':solicitudId')
   crear(@Param('solicitudId', ParseIntPipe) solicitudId: number, @Req() req: any, @Body() body: any) {
     return this.servicio.crear(solicitudId, req, body);
+  }
+
+  // (2026-12-10) N° de seguimiento de un despacho Post Venta por transporte externo.
+  @Put(':solicitudId/despachos/:despachoId')
+  seguimiento(@Param('solicitudId', ParseIntPipe) solicitudId: number, @Param('despachoId', ParseIntPipe) despachoId: number, @Req() req: any, @Body() body: any) {
+    return this.servicio.actualizarSeguimiento(solicitudId, despachoId, req, body);
   }
 }

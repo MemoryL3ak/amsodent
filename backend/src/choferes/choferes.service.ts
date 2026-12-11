@@ -610,13 +610,16 @@ export class ChoferesService {
   private async adicionalesPendientes(): Promise<any[]> {
     const { data, error } = await this.client
       .from('despachos_adicionales')
-      .select('id, documento_id, nota, post_venta, postventa_solicitud_id, creado_por, created_at')
+      .select('*')
       .is('viaje_id', null)
       .is('descartado_at', null)
       .order('created_at', { ascending: false })
       .limit(300);
     if (error || !data?.length) return [];
-    const docIds = [...new Set(data.map((a: any) => Number(a.documento_id)))];
+    // (2026-12-10) Solo los internos esperan chofer; los de Starken, Blue Express… no (NULL = interno).
+    const internos = data.filter((a: any) => !a.empresa_despacho || esInterno(a.empresa_despacho));
+    if (!internos.length) return [];
+    const docIds = [...new Set(internos.map((a: any) => Number(a.documento_id)))];
     const { data: docs } = await this.client
       .from('licitacion_documentos')
       .select('id, licitacion_id, numero, fecha_oc, n_seguimiento')
@@ -627,7 +630,7 @@ export class ChoferesService {
       ? await this.client.from('licitaciones').select('id, id_licitacion, nombre, nombre_entidad, comuna').in('id', licIds)
       : { data: [] as any[] };
     const licMap = new Map((lics || []).map((l: any) => [l.id, l]));
-    return data.map((a: any) => {
+    return internos.map((a: any) => {
       const d: any = docMap.get(Number(a.documento_id)) || {};
       const lic: any = licMap.get(d.licitacion_id) || {};
       return {
@@ -841,6 +844,7 @@ export class ChoferesService {
       if (!a) throw new NotFoundException('Ese despacho adicional ya no existe.');
       if (a.viaje_id) throw new BadRequestException('Ese despacho adicional ya tiene chofer: recarga la pantalla.');
       if (a.descartado_at) throw new BadRequestException('Ese despacho adicional se quitó del listado.');
+      if (a.empresa_despacho && !esInterno(a.empresa_despacho)) throw new BadRequestException(`Ese despacho Post Venta va por ${a.empresa_despacho}: no lleva chofer.`);
       adicional = a;
       row.despacho_adicional_id = adicionalId;
       row.post_venta = a.post_venta === true;

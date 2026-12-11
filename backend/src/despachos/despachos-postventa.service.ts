@@ -23,15 +23,56 @@ import { esAbierta, puedeVer, sinTabla, MIGRACION_POSTVENTA, UsuarioPv } from '.
    Tabla despachos_adicionales (migración
    20261210_despachos_proveedores_postventa.sql): sin ella, se avisa. */
 
+/* (2026-12-10) Tipo de despacho y N° de seguimiento (migración
+   20261211_despachos_adicionales_transporte.sql). Pedido de Ariel: «permitir
+   agregar el tipo de despacho (interno, starken, etc) y el número de
+   tracking». Solo el interno espera chofer en «Por despachar»; los externos
+   quedan registrados con su N° de seguimiento (que se puede agregar después). */
+export const EMPRESAS_DESPACHO_PV = ['Despacho interno', 'Starken', 'Blue Express', 'Entrega inmediata', 'Otro'] as const;
+export const INTERNO = 'Despacho interno';
+const SIN_SEGUIMIENTO = ['despacho interno', 'entrega inmediata'];
+export const MIGRACION_TRANSPORTE =
+  'Falta aplicar la migración 20261211_despachos_adicionales_transporte.sql en Supabase: sin ella el despacho Post Venta solo puede ser interno.';
+
+/** Empresa elegida (de la lista; por omisión, despacho interno). NULL guardado = interno. */
+export function empresaDespachoPv(v: any): string {
+  const t = String(v ?? '').trim().toLowerCase();
+  if (!t) return INTERNO;
+  const e = EMPRESAS_DESPACHO_PV.find((x) => x.toLowerCase() === t);
+  if (!e) throw new BadRequestException(`Tipo de despacho no válido: «${String(v).slice(0, 40)}».`);
+  return e;
+}
+
+export function esDespachoInterno(empresa: any): boolean {
+  return !String(empresa ?? '').trim() || String(empresa).trim().toLowerCase() === 'despacho interno';
+}
+
+/** N° de seguimiento: solo para transportes que lo tienen. */
+export function seguimientoPv(empresa: string, v: any): string | null {
+  if (SIN_SEGUIMIENTO.includes(String(empresa).toLowerCase())) return null;
+  const t = String(v ?? '').trim().slice(0, 80);
+  return t || null;
+}
+
 export const MIGRACION_ADICIONALES =
   'Falta aplicar la migración 20261210_despachos_proveedores_postventa.sql en Supabase: sin ella no se pueden pedir despachos Post Venta.';
 const NOTA_MAX = 1000;
 
 type UsuarioCtx = UsuarioPv & { nombre: string };
 
+const faltaColumna = (e: any) => /^(42703|PGRST204)$/.test(String(e?.code || '')) || /empresa_despacho|n_seguimiento|schema cache|could not find/i.test(String(e?.message || ''));
+
 /** Estado del despacho pedido, en palabras corrientes (función pura). */
-export function estadoDespachoAdicional(a: { viaje_id?: string | null; descartado_at?: string | null }, viaje?: { estado?: string | null } | null): string {
+export function estadoDespachoAdicional(
+  a: { viaje_id?: string | null; descartado_at?: string | null; empresa_despacho?: string | null; n_seguimiento?: string | null },
+  viaje?: { estado?: string | null } | null,
+): string {
   if (a?.descartado_at && !a?.viaje_id) return 'Quitado del listado';
+  // Transporte externo: no pasa por choferes.
+  if (!esDespachoInterno(a?.empresa_despacho)) {
+    if (String(a?.empresa_despacho).trim().toLowerCase() === 'entrega inmediata') return 'Entrega inmediata';
+    return a?.n_seguimiento ? 'Enviado' : 'Falta N° de seguimiento';
+  }
   if (!a?.viaje_id) return 'Por despachar';
   return String(viaje?.estado || 'Asignado');
 }
@@ -150,6 +191,9 @@ export class DespachosPostventaService {
           created_at: a.created_at || null,
           creado_por: a.creado_por || null,
           estado: estadoDespachoAdicional(a, v),
+          empresa_despacho: a.empresa_despacho || INTERNO,
+          n_seguimiento: a.n_seguimiento || null,
+          interno: esDespachoInterno(a.empresa_despacho),
           chofer_nombre: v?.chofer_nombre || null,
           entregado_at: v?.entregado_at || null,
         };
@@ -168,18 +212,27 @@ export class DespachosPostventaService {
     if (nota.length < 3) throw new BadRequestException('Escribe una nota para el despacho (qué se envía o por qué).');
     const guia = (await this.guiasDe(sol)).find((g) => Number(g.id) === docId);
     if (!guia) throw new BadRequestException('Esa guía no es de la cotización de esta solicitud.');
+    const empresa = empresaDespachoPv(body?.empresa_despacho);
+    const seguimiento = seguimientoPv(empresa, body?.n_seguimiento);
+    const interno = esDespachoInterno(empresa);
 
-    const { data: nuevo, error } = await this.db
+    const base = {
+      documento_id: docId,
+      nota,
+      post_venta: true,
+      postventa_solicitud_id: Number(sol.id),
+      creado_por: u.email || null,
+    };
+    let { data: nuevo, error } = await this.db
       .from('despachos_adicionales')
-      .insert({
-        documento_id: docId,
-        nota,
-        post_venta: true,
-        postventa_solicitud_id: Number(sol.id),
-        creado_por: u.email || null,
-      })
+      .insert({ ...base, empresa_despacho: empresa, n_seguimiento: seguimiento })
       .select('*')
       .single();
+    // Sin la migración del transporte: el interno se guarda igual (NULL = interno); el externo, no.
+    if (error && faltaColumna(error)) {
+      if (!interno) throw new BadRequestException(MIGRACION_TRANSPORTE);
+      ({ data: nuevo, error } = await this.db.from('despachos_adicionales').insert(base).select('*').single());
+    }
     if (error) throw new BadRequestException(sinTabla(error) ? MIGRACION_ADICIONALES : error.message);
 
     // Bitácora de la solicitud: comentario interno (best-effort).
@@ -188,7 +241,10 @@ export class DespachosPostventaService {
       const { error: eG } = await this.db.from('postventa_gestiones').insert({
         solicitud_id: Number(sol.id),
         tipo: 'comentario',
-        detalle: `Se pidió un despacho Post Venta de la guía ${numero} (queda en «Por despachar» de Despachos y Choferes). Nota: ${nota}`.slice(0, 1500),
+        detalle: (interno
+          ? `Se pidió un despacho Post Venta de la guía ${numero} (despacho interno: queda en «Por despachar» de Despachos y Choferes). Nota: ${nota}`
+          : `Se registró un despacho Post Venta de la guía ${numero} por ${empresa}${seguimiento ? ` (N° de seguimiento ${seguimiento})` : ' (sin N° de seguimiento todavía)'}. Nota: ${nota}`
+        ).slice(0, 1500),
         visible_cliente: false,
         usuario_email: u.email || null,
         usuario_nombre: u.nombre || null,
@@ -198,7 +254,37 @@ export class DespachosPostventaService {
     } catch (e: any) {
       this.logger.warn(`Postventa ${sol.id}: el despacho ${nuevo?.id} quedó creado pero no se anotó en la bitácora: ${e?.message || e}`);
     }
-    this.logger.log(`Postventa ${sol.id}: despacho Post Venta ${nuevo?.id} sobre la guía ${docId} pedido por ${u.email}`);
-    return { ok: true, id: Number(nuevo.id) };
+    this.logger.log(`Postventa ${sol.id}: despacho Post Venta ${nuevo?.id} (${empresa}) sobre la guía ${docId} pedido por ${u.email}`);
+    return { ok: true, id: Number(nuevo!.id), empresa_despacho: empresa, n_seguimiento: seguimiento, interno };
+  }
+
+  /** N° de seguimiento (y/o transporte) de un despacho externo ya registrado: suele llegar después. */
+  async actualizarSeguimiento(solicitudId: number, despachoId: number, req: any, body: any) {
+    const u = await this.usuario(req);
+    const sol = await this.solicitud(solicitudId, u);
+    const { data: a, error } = await this.db.from('despachos_adicionales').select('*').eq('id', Number(despachoId)).maybeSingle();
+    if (error) throw new BadRequestException(sinTabla(error) ? MIGRACION_ADICIONALES : error.message);
+    if (!a || Number(a.postventa_solicitud_id) !== Number(sol.id)) throw new NotFoundException('Ese despacho no es de esta solicitud.');
+    if (!('empresa_despacho' in a)) throw new BadRequestException(MIGRACION_TRANSPORTE);
+    if (esDespachoInterno(a.empresa_despacho)) throw new BadRequestException('Es un despacho interno: no lleva N° de seguimiento (lo hace un chofer propio).');
+    const empresa = body?.empresa_despacho !== undefined ? empresaDespachoPv(body.empresa_despacho) : String(a.empresa_despacho);
+    if (esDespachoInterno(empresa)) throw new BadRequestException('Un despacho externo no se puede pasar a interno: pide uno nuevo desde la solicitud.');
+    const seguimiento = seguimientoPv(empresa, body?.n_seguimiento);
+    const { error: eU } = await this.db.from('despachos_adicionales').update({ empresa_despacho: empresa, n_seguimiento: seguimiento }).eq('id', Number(a.id));
+    if (eU) throw new BadRequestException(eU.message);
+    try {
+      await this.db.from('postventa_gestiones').insert({
+        solicitud_id: Number(sol.id),
+        tipo: 'comentario',
+        detalle: `Despacho Post Venta por ${empresa}: ${seguimiento ? `N° de seguimiento ${seguimiento}` : 'se quitó el N° de seguimiento'}.`,
+        visible_cliente: false,
+        usuario_email: u.email || null,
+        usuario_nombre: u.nombre || null,
+      });
+      await this.db.from('postventa_solicitudes').update({ updated_at: new Date().toISOString() }).eq('id', Number(sol.id));
+    } catch {
+      /* la bitácora es best-effort */
+    }
+    return { ok: true, empresa_despacho: empresa, n_seguimiento: seguimiento };
   }
 }
