@@ -773,9 +773,9 @@ export default function GestionCompras() {
             } : {}),
           } : null}
           onCerrar={() => setTicket(null)}
-          onCreada={(s) => {
+          onCreada={(s, despacho) => {
             setTicket(null);
-            setToast({ type: "success", message: s ? `Ticket de postventa N° ${s.id} levantado para la cotización #${ticket.cotizacion.id}${s.vendedor_email ? `: responsable ${quien(s.vendedor_email)}` : ""}. Lo sigues en Postventa.` : "Ticket de postventa levantado." });
+            setToast({ type: despacho && !despacho.ok ? "warning" : "success", message: (s ? `Ticket de postventa N° ${s.id} levantado para la cotización #${ticket.cotizacion.id}${s.vendedor_email ? `: responsable ${quien(s.vendedor_email)}` : ""}. Lo sigues en Postventa.` : "Ticket de postventa levantado.") + (despacho?.texto || "") });
           }}
         />
       )}

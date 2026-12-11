@@ -227,9 +227,9 @@ export default function Postventa() {
         <NuevaSolicitudPostventa
           contexto={contexto}
           onCerrar={() => setNueva(false)}
-          onCreada={(s) => {
+          onCreada={(s, despacho) => {
             setNueva(false);
-            setToast({ type: "success", message: s ? `Solicitud de postventa N° ${s.id} registrada${s.vendedor_email ? `: responsable ${quien(s.vendedor_email)}.` : "."}` : "Solicitud registrada." });
+            setToast({ type: despacho && !despacho.ok ? "warning" : "success", message: (s ? `Solicitud de postventa N° ${s.id} registrada${s.vendedor_email ? `: responsable ${quien(s.vendedor_email)}.` : "."}` : "Solicitud registrada.") + (despacho?.texto || "") });
             limpiar();
             if (s) setAbierta(s.id);
             cargar();
