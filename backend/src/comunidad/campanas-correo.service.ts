@@ -5,6 +5,7 @@ import { remitenteCampanas } from '../mailings/mailings.service';
 import { correTareasDeFondo, MOTIVO_SIN_FONDO } from '../rol-proceso';
 import { ContactoFlujo, conCambio, pasosDe, sinTabla } from './campanas-flujo';
 import { cambioRespuestaCorreo, consultasGmail, correoDeCabecera, CorreoRecibido, esRespuestaAutomatica, primeraRespuesta, respuestaCuentaDesde } from './campanas-correo';
+import { buscarRecibidosImap, credImapPara } from './campanas-imap';
 
 /* ── Respuestas por correo de las campañas (2026-12-10) ──────────────────────
    Lee el buzón de contacto@ (y el de quien envió cada mailing) con la cuenta
@@ -19,8 +20,10 @@ import { cambioRespuestaCorreo, consultasGmail, correoDeCabecera, CorreoRecibido
        y sin hacer esperar la pantalla más de unos segundos);
      · con el botón «Revisar respuestas» de la campaña, que además cuenta qué
        buzones pudo leer (si contacto@ no se puede leer, ahí se ve por qué).
-   Sin GOOGLE_SERVICE_ACCOUNT_JSON + GOOGLE_WORKSPACE_DOMAIN no lee nada: el
-   «Respondió» se sigue marcando a mano. CAMPANAS_RESPUESTAS_AUTO=off apaga el
+   Lee con la cuenta de servicio de Google (GOOGLE_SERVICE_ACCOUNT_JSON +
+   GOOGLE_WORKSPACE_DOMAIN) o, si no está, lee contacto@ por IMAP con la clave
+   SMTP del servidor (campanas-imap.ts; así funciona en producción desde el
+   10-12-2026). Sin ninguna de las dos no lee nada y el «Respondió» se marca a mano. CAMPANAS_RESPUESTAS_AUTO=off apaga el
    barrido de fondo (el botón sigue funcionando). */
 
 const T_CAMP = 'campanas_flujo';
@@ -46,7 +49,13 @@ export interface ResultadoRevision {
 }
 
 /** Lo que Google responde cuando el buzón no se puede leer, en palabras corrientes. */
-function motivoBuzon(email: string, e: any): string {
+function motivoBuzon(email: string, e: any, modo: 'dwd' | 'imap' = 'dwd'): string {
+  if (modo === 'imap') {
+    if (e?.authenticationFailed || /AUTHENTICATIONFAILED|Invalid credentials|Application-specific password/i.test(`${e?.responseText || ''} ${e?.message || ''}`)) {
+      return `La clave de ${email} (SMTP_PASS en el servidor) no sirve para leer el buzón por IMAP: revisa que sea una clave de aplicación vigente.`;
+    }
+    return `No se pudo leer ${email} por IMAP: ${String(e?.responseText || e?.message || e).slice(0, 200)}`;
+  }
   const txt = `${e?.response?.data?.error_description || ''} ${e?.response?.data?.error?.message || ''} ${e?.message || e}`.trim();
   if (/unauthorized_client|not authorized|Client is unauthorized/i.test(txt)) {
     return `Google no autoriza a la plataforma a leer ${email}: en la consola de Google Workspace, la delegación de la cuenta de servicio debe incluir el permiso gmail.modify.`;
@@ -73,13 +82,14 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
     return this.supabase.getClient();
   }
 
+  /** Con la cuenta de servicio de Google, o al menos con la clave IMAP de contacto@. */
   configurado(): boolean {
-    return this.gmail.configuradoDWD();
+    return this.gmail.configuradoDWD() || !!credImapPara(remitenteCampanas());
   }
 
   onModuleInit() {
     if (!this.configurado()) {
-      this.logger.log('Respuestas por correo de campañas: sin GOOGLE_SERVICE_ACCOUNT_JSON / GOOGLE_WORKSPACE_DOMAIN, el «Respondió» se marca a mano.');
+      this.logger.log('Respuestas por correo de campañas: sin cuenta de servicio de Google ni clave SMTP de contacto@ para leer por IMAP, el «Respondió» se marca a mano.');
       return;
     }
     if (!correTareasDeFondo()) {
@@ -133,7 +143,7 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
   async revisar(opts: { campanaId?: number } = {}): Promise<ResultadoRevision> {
     const resultado: ResultadoRevision = { configurado: this.configurado(), mensaje: null, campanas: 0, en_curso: 0, buzones: [], marcados: [] };
     if (!resultado.configurado) {
-      resultado.mensaje = 'El servidor no tiene configurada la cuenta de servicio de Google (GOOGLE_SERVICE_ACCOUNT_JSON y GOOGLE_WORKSPACE_DOMAIN): no puede leer contacto@. Mientras tanto, marca «Respondió» a mano.';
+      resultado.mensaje = `El servidor no puede leer ${remitenteCampanas()}: no tiene la cuenta de servicio de Google (GOOGLE_SERVICE_ACCOUNT_JSON y GOOGLE_WORKSPACE_DOMAIN) ni la clave SMTP de esa casilla (SMTP_USER / SMTP_PASS) para leerla por IMAP. Mientras tanto, marca «Respondió» a mano.`;
       return resultado;
     }
 
@@ -171,19 +181,23 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
 
     // Buzones: contacto@ para todas; el de quien envió el mailing, para las suyas
     // (antes del 2026-12-10 el «Responder a» era quien enviaba).
+    // Sin cuenta de servicio, contacto@ se lee por IMAP con la clave SMTP (el
+    // buzón de quien envió solo se puede leer con la cuenta de servicio).
     const contacto = remitenteCampanas();
+    const imapContacto = credImapPara(contacto);
+    const modoDe = (b: string): 'dwd' | 'imap' | null => (this.gmail.puedeImpersonar(b) ? 'dwd' : b === contacto && imapContacto ? 'imap' : null);
     const buzones = new Map<string, Set<number>>();
     for (const camp of campanas) {
       if (!porCampana.has(Number(camp.id))) continue;
       const creador = String(envios.get(Number(camp.envio_id))?.creado_por || '').trim().toLowerCase();
       for (const b of [contacto, creador]) {
-        if (!b || !this.gmail.puedeImpersonar(b)) continue;
+        if (!b || !modoDe(b)) continue;
         if (!buzones.has(b)) buzones.set(b, new Set());
         buzones.get(b)!.add(Number(camp.id));
       }
     }
-    if (!this.gmail.puedeImpersonar(contacto)) {
-      resultado.buzones.push({ email: contacto, ok: false, correos: 0, error: `${contacto} no es del dominio de Google Workspace configurado (${this.gmail.dominioWorkspace() || 'sin dominio'}).` });
+    if (!modoDe(contacto)) {
+      resultado.buzones.push({ email: contacto, ok: false, correos: 0, error: `${contacto} no es del dominio de Google Workspace configurado (${this.gmail.dominioWorkspace() || 'sin dominio'}) ni es la casilla SMTP del servidor.` });
     }
 
     const recibidos: CorreoRecibido[] = [];
@@ -201,17 +215,24 @@ export class CampanasCorreoService implements OnModuleInit, OnModuleDestroy {
       }
       if (!correos.length) continue;
       const info: BuzonRevisado = { email: buzon, ok: true, correos: 0, error: null };
+      const modo = modoDe(buzon)!;
+      const anotar = (lista: { id: string; from: string; asunto: string; fecha: string; snippet: string; cabeceras: Record<string, string> }[]) => {
+        for (const m of lista) {
+          recibidos.push({ id: m.id, de: correoDeCabecera(m.from), asunto: m.asunto, fecha: m.fecha, extracto: m.snippet, automatica: esRespuestaAutomatica(m.cabeceras, m.asunto), buzon });
+        }
+        info.correos += lista.length;
+      };
       try {
-        for (const consulta of consultasGmail(correos, new Date(desde))) {
-          const lista = await this.gmail.buscarRecibidos({ modo: 'dwd', email: buzon }, consulta, MAX_POR_CONSULTA);
-          for (const m of lista) {
-            recibidos.push({ id: m.id, de: correoDeCabecera(m.from), asunto: m.asunto, fecha: m.fecha, extracto: m.snippet, automatica: esRespuestaAutomatica(m.cabeceras, m.asunto), buzon });
+        if (modo === 'imap') {
+          anotar(await buscarRecibidosImap(imapContacto!, correos, new Date(desde), MAX_POR_CONSULTA));
+        } else {
+          for (const consulta of consultasGmail(correos, new Date(desde))) {
+            anotar(await this.gmail.buscarRecibidos({ modo: 'dwd', email: buzon }, consulta, MAX_POR_CONSULTA));
           }
-          info.correos += lista.length;
         }
       } catch (e: any) {
         info.ok = false;
-        info.error = motivoBuzon(buzon, e);
+        info.error = motivoBuzon(buzon, e, modo);
       }
       resultado.buzones.push(info);
     }
