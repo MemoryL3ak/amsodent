@@ -243,6 +243,10 @@ y contabilidad.
   eliminan cualquiera; los demás, solo sus comentarios. Se borra su adjunto;
   si es de estado (tomada, pago, rechazo) solo sale del timeline, el estado
   de la solicitud no cambia.
+· Eliminar la solicitud completa (desde el 10-12-2026): «Eliminar solicitud»
+  bajo «Acciones», con confirmación: borra datos, todo el timeline y los
+  adjuntos. Ruth, Damaris y administración, cualquiera; quien la pidió, la
+  suya mientras siga «Pendiente». No se puede deshacer.
 · Quién gestiona: Ruth y Damaris (y los administradores) ven todas, las toman,
   registran el pago (fecha, medio, N° de comprobante, comprobante adjunto) o
   las rechazan con motivo; una resuelta se puede reabrir. Los demás solo ven

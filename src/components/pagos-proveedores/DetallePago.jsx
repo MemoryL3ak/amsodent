@@ -100,7 +100,7 @@ function Timeline({ actividades, onDescargar, bajando, puedeEliminar, onEliminar
   );
 }
 
-export default function DetallePago({ id, contexto, accionInicial = null, hoy, onCerrar, onCambio }) {
+export default function DetallePago({ id, contexto, accionInicial = null, hoy, onCerrar, onCambio, onEliminada }) {
   const [detalle, setDetalle] = useState(null);
   const [errorCarga, setErrorCarga] = useState("");
   const [ocupado, setOcupado] = useState("");
@@ -116,6 +116,7 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
   const [archivoComentario, setArchivoComentario] = useState(null);
   const [bajando, setBajando] = useState(null);
   const [porEliminar, setPorEliminar] = useState(null); // actividad a eliminar (confirmación)
+  const [borrarSolicitud, setBorrarSolicitud] = useState(false); // eliminar la solicitud completa (confirmación)
 
   useEffect(() => {
     let vivo = true;
@@ -215,6 +216,21 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
     if (!a) return;
     setPorEliminar(null);
     await ejecutar("eliminar", () => api.delete(`/pagos-proveedores/actividades/${a.id}`), "Actividad eliminada del timeline.");
+  }
+  // (2026-12-10) Eliminar la solicitud COMPLETA: gestores cualquiera; quien la pidió, la suya mientras siga pendiente.
+  const puedeEliminarSolicitud = !!p && (esGestor || (p.estado === "pendiente" && !!yo && String(p.solicitada_por || "").toLowerCase() === yo));
+  async function eliminarSolicitud() {
+    setBorrarSolicitud(false);
+    if (!p || ocupado) return;
+    setOcupado("borrar");
+    setAviso(null);
+    try {
+      await api.delete(`/pagos-proveedores/${p.id}`);
+      onEliminada?.(p);
+    } catch (e) {
+      error(e?.message || "No se pudo eliminar la solicitud.");
+      setOcupado("");
+    }
   }
   const mensajeEliminar = (a) => {
     if (!a) return "";
@@ -385,6 +401,15 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
                   {aviso && (
                     <div role="status" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 600, color: aviso.tipo === "error" ? "#dc2626" : "#15803d" }}>{aviso.texto}</div>
                   )}
+
+                  {puedeEliminarSolicitud && (
+                    <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dashed var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 12, color: "var(--text-muted)", flex: "1 1 220px", minWidth: 0 }}>Elimina la solicitud completa: sus datos, todo el timeline y los archivos adjuntos.</span>
+                      <button type="button" className="btn btn-secondary btn-sm pp-btn-eliminar-solicitud" disabled={!!ocupado} onClick={() => setBorrarSolicitud(true)} style={{ ...conIcono, color: "#b91c1c" }}>
+                        <Trash2 size={14} /> {ocupado === "borrar" ? "Eliminando…" : "Eliminar solicitud"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -399,6 +424,15 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
         confirmTone="danger"
         onConfirm={eliminarActividad}
         onCancel={() => setPorEliminar(null)}
+      />
+      <ConfirmModal
+        open={borrarSolicitud}
+        title={`Eliminar la solicitud de pago N° ${id}`}
+        message={p ? `¿Eliminar la solicitud de pago a ${p.proveedor_nombre || "este proveedor"} por ${clp(p.monto)}? Se borran sus datos, todo el timeline (${(detalle?.actividades || []).length} actividad${(detalle?.actividades || []).length === 1 ? "" : "es"}) y los archivos adjuntos. No se puede deshacer.` : ""}
+        confirmText="Eliminar solicitud"
+        confirmTone="danger"
+        onConfirm={eliminarSolicitud}
+        onCancel={() => setBorrarSolicitud(false)}
       />
     </div>,
     document.body,

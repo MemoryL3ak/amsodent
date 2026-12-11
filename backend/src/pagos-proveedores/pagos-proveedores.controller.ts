@@ -54,6 +54,12 @@ export class PagosProveedoresController {
     return this.pagos.crear(await this.pagos.usuario(req), body || {}, file);
   }
 
+  // (2026-12-10) Eliminar la solicitud completa (timeline y archivos incluidos).
+  @Delete(':id')
+  async eliminar(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.pagos.eliminarPago(id, await this.pagos.usuario(req));
+  }
+
   @Get(':id')
   async detalle(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     return this.pagos.detalle(id, await this.pagos.usuario(req));
