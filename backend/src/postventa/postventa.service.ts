@@ -46,7 +46,17 @@ import {
   vendedorAlCrear,
   vendedorPropuesto,
   accionPendiente,
+  MIGRACION_ADJUNTOS,
+  adjuntoVisibleCliente,
+  nombreAdjunto,
+  validarAdjuntos,
 } from './postventa.reglas';
+
+type Archivos = Express.Multer.File[] | undefined;
+type AdjuntoSubido = { archivo_path: string; archivo_nombre: string; mime: string | null; bytes: number };
+type QuienSube = { email: string | null; nombre: string | null; origen: 'plataforma' | 'portal' };
+const T_ADJ = 'postventa_adjuntos';
+const BUCKET_ADJ = 'postventa';
 
 /* ============================================================================
    Postventa — 2026-11-26
@@ -305,6 +315,127 @@ export class PostventaService {
   }
 
   /* La solicitud, si existe y el usuario puede verla. */
+  /* ── Archivos adjuntos (2026-12-10) ──────────────────────────────────────
+     Al crear la solicitud y en cada comentario. Se validan todos ANTES de
+     escribir nada; se suben al bucket privado y, si después algo falla, se
+     borran (`descartarAdjuntos`). Sin la migración se avisa con claridad. */
+  private async subirAdjuntos(files: Archivos): Promise<AdjuntoSubido[]> {
+    const lista = (files || []).filter((f) => f && (f.buffer?.length || f.size));
+    if (!lista.length) return [];
+    const nombres = lista.map((f) => nombreAdjunto(f.originalname));
+    const v = validarAdjuntos(lista.map((f, i) => ({ nombre: nombres[i], bytes: f.buffer?.length || f.size })));
+    if ('error' in v) throw new BadRequestException(v.error);
+    const { error: eTabla } = await this.db.from(T_ADJ).select('id').limit(1);
+    if (eTabla) throw new BadRequestException(sinTabla(eTabla) ? MIGRACION_ADJUNTOS : eTabla.message);
+    const subidos: AdjuntoSubido[] = [];
+    try {
+      for (let i = 0; i < lista.length; i++) {
+        const f = lista[i];
+        const ruta = `${new Date().toISOString().slice(0, 7)}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${v.extensiones[i]}`;
+        const { error } = await this.db.storage.from(BUCKET_ADJ).upload(ruta, f.buffer, { contentType: f.mimetype || 'application/octet-stream', upsert: false });
+        if (error) throw new BadRequestException(/bucket/i.test(String(error.message)) ? MIGRACION_ADJUNTOS : `No se pudo subir «${nombres[i]}»: ${error.message}`);
+        subidos.push({ archivo_path: ruta, archivo_nombre: nombres[i], mime: f.mimetype || null, bytes: f.buffer?.length || f.size || 0 });
+      }
+    } catch (e) {
+      await this.descartarAdjuntos(subidos);
+      throw e;
+    }
+    return subidos;
+  }
+
+  private async descartarAdjuntos(subidos: AdjuntoSubido[]) {
+    if (!subidos.length) return;
+    await this.db.storage.from(BUCKET_ADJ).remove(subidos.map((a) => a.archivo_path)).then(() => undefined, () => undefined);
+  }
+
+  /* Deja las filas de los archivos ya subidos. Si falla, se borran del bucket
+     y se devuelve el problema (la solicitud o el comentario ya quedaron). */
+  private async registrarAdjuntos(subidos: AdjuntoSubido[], solicitudId: number, gestionId: number | null, quien: QuienSube): Promise<string | null> {
+    if (!subidos.length) return null;
+    const { error } = await this.db.from(T_ADJ).insert(
+      subidos.map((a) => ({
+        solicitud_id: solicitudId,
+        gestion_id: gestionId,
+        archivo_path: a.archivo_path,
+        archivo_nombre: a.archivo_nombre,
+        mime: a.mime,
+        bytes: a.bytes,
+        origen: quien.origen,
+        subido_por: quien.email,
+        subido_por_nombre: quien.nombre,
+      })),
+    );
+    if (!error) return null;
+    this.logger.warn(`Postventa ${solicitudId}: no se guardaron ${subidos.length} adjunto(s): ${error.message}`);
+    await this.descartarAdjuntos(subidos);
+    return sinTabla(error) ? MIGRACION_ADJUNTOS : `Los archivos no se pudieron guardar: ${error.message}`;
+  }
+
+  private adjunto(a: any) {
+    return {
+      id: Number(a.id),
+      solicitud_id: Number(a.solicitud_id),
+      gestion_id: a.gestion_id != null ? Number(a.gestion_id) : null,
+      nombre: String(a.archivo_nombre || 'archivo'),
+      mime: a.mime || null,
+      bytes: a.bytes != null ? Number(a.bytes) : null,
+      origen: String(a.origen || 'plataforma'),
+      subido_por_nombre: a.subido_por_nombre || null,
+      created_at: a.created_at || null,
+    };
+  }
+
+  /* Adjuntos de varias solicitudes. Sin la migración, ninguno (no rompe la pantalla). */
+  private async adjuntosDe(ids: number[]): Promise<any[]> {
+    const out: any[] = [];
+    for (let i = 0; i < ids.length; i += 250) {
+      const { data, error } = await this.db.from(T_ADJ).select('*').in('solicitud_id', ids.slice(i, i + 250)).order('id', { ascending: true }).limit(2000);
+      if (error) {
+        if (sinTabla(error)) return [];
+        throw new BadRequestException(error.message);
+      }
+      out.push(...((data || []) as any[]));
+    }
+    return out;
+  }
+
+  private async urlFirmada(a: any) {
+    // Fotos, PDF y videos se ven en el navegador; el resto se descarga con su nombre.
+    const seVe = /\.(pdf|png|jpe?g|webp|gif|mp4|mov|txt)$/i.test(String(a.archivo_nombre || ''));
+    const firmada = await this.db.storage.from(BUCKET_ADJ).createSignedUrl(String(a.archivo_path), 600, seVe ? undefined : { download: String(a.archivo_nombre || '') || true });
+    if (firmada.error || !firmada.data?.signedUrl) throw new BadRequestException('No se pudo generar el enlace del archivo.');
+    return { url: firmada.data.signedUrl, nombre: a.archivo_nombre || null };
+  }
+
+  private async cargarAdjunto(id: number): Promise<any> {
+    const { data, error } = await this.db.from(T_ADJ).select('*').eq('id', Number(id)).maybeSingle();
+    if (error) throw new BadRequestException(sinTabla(error) ? MIGRACION_ADJUNTOS : error.message);
+    if (!data) throw new NotFoundException('Ese archivo ya no existe.');
+    return data;
+  }
+
+  /* Enlace de un adjunto para quien puede ver la solicitud. */
+  async urlAdjunto(id: number, u: UsuarioCtx) {
+    const a = await this.cargarAdjunto(id);
+    await this.cargar(Number(a.solicitud_id), u);
+    return this.urlFirmada(a);
+  }
+
+  /* Lo mismo desde el portal: solo de una solicitud propia y si el cliente lo ve. */
+  async portalUrlAdjunto(rutIn: string, id: number) {
+    const rut = normalizarRut(rutIn);
+    const a = await this.cargarAdjunto(id);
+    const { data: sol } = await this.db.from(T_SOL).select('id, cliente_rut, origen').eq('id', Number(a.solicitud_id)).maybeSingle();
+    if (!sol || normalizarRut((sol as any).cliente_rut) !== rut || (sol as any).origen !== 'portal') throw new ForbiddenException('Ese archivo no es de tu cuenta.');
+    const visibles = new Set<number>();
+    if (a.gestion_id != null) {
+      const { data: g } = await this.db.from(T_GES).select('id, visible_cliente').eq('id', Number(a.gestion_id)).maybeSingle();
+      if ((g as any)?.visible_cliente === true) visibles.add(Number(a.gestion_id));
+    }
+    if (!adjuntoVisibleCliente(a, visibles)) throw new ForbiddenException('Ese archivo no es de tu cuenta.');
+    return this.urlFirmada(a);
+  }
+
   private async cargar(id: number, u: UsuarioCtx): Promise<any> {
     const { data, error } = await this.db.from(T_SOL).select('*').eq('id', Number(id)).maybeSingle();
     if (error) throw this.fallo(error);
@@ -370,16 +501,19 @@ export class PostventaService {
 
   async detalle(id: number, u: UsuarioCtx) {
     const sol = await this.cargar(id, u);
-    const [gestiones, lic, documentos] = await Promise.all([
+    const [gestiones, lic, documentos, adjuntos] = await Promise.all([
       this.gestionesDe(Number(sol.id)),
       this.cotizacion(sol.licitacion_id),
       this.documentosDe(sol.licitacion_id),
+      this.adjuntosDe([Number(sol.id)]),
     ]);
     return {
       solicitud: this.fila(sol, gestiones.filter((g) => esAccion(g.tipo))),
       gestiones: gestiones.map((g) => this.gestion(g)),
       cotizacion: lic ? this.resumenCotizacion(lic) : null,
       documentos,
+      // (2026-12-10) gestion_id nulo = adjunto de la solicitud; con valor = de ese comentario.
+      adjuntos: adjuntos.map((a) => this.adjunto(a)),
     };
   }
 
@@ -538,7 +672,7 @@ export class PostventaService {
   }
 
   /* ── Crear (plataforma) ───────────────────────────────────────────────── */
-  async crear(u: UsuarioCtx, body: any) {
+  async crear(u: UsuarioCtx, body: any, files?: Archivos) {
     const v = validarNueva(body);
     if ('error' in v) throw new BadRequestException(v.error);
     const rut = normalizarRut(body?.cliente_rut);
@@ -564,6 +698,8 @@ export class PostventaService {
     if (u.esAdmin && pedido && pedido !== propuesto) await this.exigirUsuarioInterno(pedido);
     const vendedor = vendedorAlCrear({ propuesto, pedido, esAdmin: u.esAdmin, creador: u.email, origen: 'plataforma' });
 
+    // (2026-12-10) Los archivos se validan y suben antes de crear la solicitud.
+    const subidos = await this.subirAdjuntos(files);
     const { data, error } = await this.db
       .from(T_SOL)
       .insert({
@@ -583,10 +719,14 @@ export class PostventaService {
       })
       .select('*')
       .single();
-    if (error) throw this.fallo(error);
-    this.logger.log(`Postventa: solicitud ${data.id} (${data.categoria}) de ${rut} registrada por ${u.email}; responsable ${vendedor || 'sin asignar'}`);
+    if (error) {
+      await this.descartarAdjuntos(subidos);
+      throw this.fallo(error);
+    }
+    this.logger.log(`Postventa: solicitud ${data.id} (${data.categoria}) de ${rut} registrada por ${u.email}; responsable ${vendedor || 'sin asignar'}${subidos.length ? `; ${subidos.length} archivo(s)` : ''}`);
+    const adjuntosError = await this.registrarAdjuntos(subidos, Number(data.id), null, { email: u.email || null, nombre: u.nombre || null, origen: 'plataforma' });
     await this.avisarNueva(data, u.email);
-    return { solicitud: this.fila(data) };
+    return { solicitud: this.fila(data), adjuntos: subidos.length, adjuntos_error: adjuntosError };
   }
 
   private async nombreDe(email: string): Promise<string> {
@@ -822,13 +962,24 @@ export class PostventaService {
     return { tomada_at: new Date().toISOString(), tomada_por: u.email || null, vendedor_email: correoValido(u.email) || correoValido(sol.vendedor_email) };
   }
 
-  async comentar(id: number, u: UsuarioCtx, body: any) {
+  async comentar(id: number, u: UsuarioCtx, body: any, files?: Archivos) {
     const sol = await this.cargar(id, u);
     const detalle = String(body?.detalle ?? '').trim();
-    if (detalle.length < 2) throw new BadRequestException('Escribe el comentario.');
+    const conArchivos = (files || []).length > 0;
+    // (2026-12-10) Con archivos, el texto es opcional.
+    if (detalle.length < 2 && !conArchivos) throw new BadRequestException('Escribe el comentario o adjunta un archivo.');
     if (detalle.length > DETALLE_MAX) throw new BadRequestException(`El comentario no puede pasar de ${DETALLE_MAX} caracteres.`);
-    const visible = body?.visible_cliente === true && sol.origen === 'portal';
-    await this.anotar(sol, u, { tipo: 'comentario', detalle, visible_cliente: visible });
+    const visible = (body?.visible_cliente === true || body?.visible_cliente === 'true') && sol.origen === 'portal';
+    const subidos = await this.subirAdjuntos(files);
+    let g: any;
+    try {
+      g = await this.anotar(sol, u, { tipo: 'comentario', detalle: detalle || null, visible_cliente: visible });
+    } catch (e) {
+      await this.descartarAdjuntos(subidos);
+      throw e;
+    }
+    const adjuntosError = await this.registrarAdjuntos(subidos, Number(sol.id), Number(g.id), { email: u.email || null, nombre: u.nombre || null, origen: 'plataforma' });
+    if (adjuntosError) throw new BadRequestException(`El comentario quedó, pero sin sus archivos: ${adjuntosError}`);
     await this.tocar(Number(sol.id));
     if (visible) await this.avisarCliente(sol, u, { tipo: 'comentario' });
     await this.avisarCreador(sol, u, 'comentario');
@@ -964,10 +1115,18 @@ export class PostventaService {
         porSolicitud.set(k, [...(porSolicitud.get(k) || []), g]);
       }
     }
+    // (2026-12-10) Archivos que el cliente ve: los suyos y los de los mensajes que se le mostraron.
+    const visibles = new Set<number>([...porSolicitud.values()].flat().map((g) => Number(g.id)));
+    const adjPorSolicitud = new Map<number, any[]>();
+    for (const a of await this.adjuntosDe(ids)) {
+      if (!adjuntoVisibleCliente(a, visibles)) continue;
+      const k = Number(a.solicitud_id);
+      adjPorSolicitud.set(k, [...(adjPorSolicitud.get(k) || []), { id: Number(a.id), gestion_id: a.gestion_id != null ? Number(a.gestion_id) : null, nombre: String(a.archivo_nombre || 'archivo'), bytes: a.bytes != null ? Number(a.bytes) : null }]);
+    }
     return {
       listo: true,
       categorias: CATEGORIAS.map((c) => ({ clave: c.clave, nombre: c.nombre })),
-      solicitudes: filas.map((s) => solicitudParaCliente(s, porSolicitud.get(Number(s.id)) || [])),
+      solicitudes: filas.map((s) => ({ ...solicitudParaCliente(s, porSolicitud.get(Number(s.id)) || []), adjuntos: adjPorSolicitud.get(Number(s.id)) || [] })),
     };
   }
 
@@ -1016,7 +1175,7 @@ export class PostventaService {
     return { productos: await this.productosDe(Number(lic.id)) };
   }
 
-  async portalCrear(payload: PortalPayload, body: any) {
+  async portalCrear(payload: PortalPayload, body: any, files?: Archivos) {
     const rut = normalizarRut(payload?.rut);
     if (rut.length < 2) throw new ForbiddenException('Sesión del portal inválida.');
     const v = validarNueva(body);
@@ -1048,6 +1207,7 @@ export class PostventaService {
     const razon = String(payload.razon_social || '').trim();
     const quien = String(payload.usuario_nombre || '').trim() || 'Cuenta principal';
 
+    const subidos = await this.subirAdjuntos(files);
     const { data, error } = await this.db
       .from(T_SOL)
       .insert({
@@ -1069,7 +1229,11 @@ export class PostventaService {
       })
       .select('*')
       .single();
-    if (error) throw this.fallo(error);
+    if (error) {
+      await this.descartarAdjuntos(subidos);
+      throw this.fallo(error);
+    }
+    const adjuntosError = await this.registrarAdjuntos(subidos, Number(data.id), null, { email: correoValido(payload.usuario_email), nombre: quien, origen: 'portal' });
     this.logger.log(`Postventa: solicitud ${data.id} (${data.categoria}) enviada desde el portal por ${rut} (${quien}); responsable ${vendedor || 'sin asignar'}`);
 
     await this.pedidosFlujo.anotarActividad({
@@ -1082,6 +1246,6 @@ export class PostventaService {
       metadata: { postventa_id: Number(data.id), categoria: data.categoria },
     });
     await this.avisarNueva(data, null);
-    return { solicitud: solicitudParaCliente(data, []) };
+    return { solicitud: solicitudParaCliente(data, []), adjuntos: subidos.length, adjuntos_error: adjuntosError };
   }
 }

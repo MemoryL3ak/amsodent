@@ -1,7 +1,14 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../auth/auth.guard';
 import { ModuloGuard } from '../auth/modulo.guard';
 import { PostventaService } from './postventa.service';
+import { ADJUNTOS_MAX, ADJUNTO_MAX_BYTES, cuerpoMultipart } from './postventa.reglas';
+
+/* (2026-12-10) Crear y comentar aceptan archivos (multipart, campo «archivos»,
+   hasta 5 de 10 MB); los datos van en «datos» como JSON. Sin archivos sigue
+   llegando el JSON de siempre. */
+export const archivosPostventa = () => FilesInterceptor('archivos', ADJUNTOS_MAX, { limits: { fileSize: ADJUNTO_MAX_BYTES } });
 
 /* (2026-11-26) Postventa, lado plataforma: entra el administrador o quien
    tenga «postventa» entre sus permisos (perfil o rol). Qué solicitudes ve
@@ -54,8 +61,15 @@ export class PostventaController {
   }
 
   @Post()
-  async crear(@Body() body: any, @Req() req: any) {
-    return this.postventa.crear(await this.postventa.usuario(req), body || {});
+  @UseInterceptors(archivosPostventa())
+  async crear(@Body() body: any, @UploadedFiles() files: Express.Multer.File[], @Req() req: any) {
+    return this.postventa.crear(await this.postventa.usuario(req), cuerpoMultipart(body), files);
+  }
+
+  // (2026-12-10) Enlace firmado (10 min) de un archivo adjunto.
+  @Get('adjuntos/:id/url')
+  async urlAdjunto(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.postventa.urlAdjunto(id, await this.postventa.usuario(req));
   }
 
   @Get(':id')
@@ -75,8 +89,9 @@ export class PostventaController {
   }
 
   @Post(':id/comentario')
-  async comentar(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
-    return this.postventa.comentar(id, await this.postventa.usuario(req), body || {});
+  @UseInterceptors(archivosPostventa())
+  async comentar(@Param('id', ParseIntPipe) id: number, @Body() body: any, @UploadedFiles() files: Express.Multer.File[], @Req() req: any) {
+    return this.postventa.comentar(id, await this.postventa.usuario(req), cuerpoMultipart(body), files);
   }
 
   @Post(':id/accion')

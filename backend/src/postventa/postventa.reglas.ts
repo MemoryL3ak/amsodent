@@ -427,3 +427,68 @@ export function faltanMejoras(error: any): boolean {
 export function sinTabla(error: any): boolean {
   return /(schema cache|does not exist|not find|PGRST205|PGRST204|42P01|42703)/i.test(`${error?.code} ${error?.message}`);
 }
+
+/* ── Archivos adjuntos (2026-12-10) ───────────────────────────────────────
+   Pedido de Ariel: «toda solicitud de post venta, tanto en la creación como
+   en los comentarios, permita agregar algún archivo». Hasta 5 por vez, de
+   10 MB cada uno: fotos del producto, PDF, Excel, Word o un video corto. */
+export const MIGRACION_ADJUNTOS = 'Falta aplicar la migración 20261212_postventa_adjuntos.sql en Supabase: sin ella no se pueden adjuntar archivos.';
+export const ADJUNTOS_MAX = 5;
+export const ADJUNTO_MAX_BYTES = 10 * 1024 * 1024;
+export const EXTENSIONES_ADJUNTO = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'heic', 'xls', 'xlsx', 'csv', 'doc', 'docx', 'txt', 'mp4', 'mov'];
+
+/* El nombre llega de multer en latin1: se pasa a UTF-8 cuando corresponde. */
+export function nombreAdjunto(original: any): string {
+  const crudo = String(original || 'archivo');
+  let nombre = crudo;
+  try {
+    const utf8 = Buffer.from(crudo, 'latin1').toString('utf8');
+    if (!utf8.includes('�')) nombre = utf8;
+  } catch {
+    /* se deja como vino */
+  }
+  return nombre.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim().slice(0, 160) || 'archivo';
+}
+
+export function validarAdjunto(a: { nombre: any; bytes: any }): { error: string } | { extension: string } {
+  const nombre = String(a?.nombre || '');
+  const extension = nombre.includes('.') ? (nombre.split('.').pop() || '').toLowerCase() : '';
+  if (!EXTENSIONES_ADJUNTO.includes(extension)) return { error: `«${nombre || 'archivo'}» no se puede adjuntar: sirven imágenes, PDF, Excel, Word o video (${EXTENSIONES_ADJUNTO.join(', ')}).` };
+  const bytes = Number(a?.bytes) || 0;
+  if (bytes <= 0) return { error: `«${nombre}» está vacío.` };
+  if (bytes > ADJUNTO_MAX_BYTES) return { error: `«${nombre}» supera los 10 MB.` };
+  return { extension };
+}
+
+export function validarAdjuntos(lista: { nombre: any; bytes: any }[]): { error: string } | { extensiones: string[] } {
+  const archivos = Array.isArray(lista) ? lista : [];
+  if (archivos.length > ADJUNTOS_MAX) return { error: `Puedes adjuntar hasta ${ADJUNTOS_MAX} archivos a la vez.` };
+  const extensiones: string[] = [];
+  for (const a of archivos) {
+    const v = validarAdjunto(a);
+    if ('error' in v) return v;
+    extensiones.push(v.extension);
+  }
+  return { extensiones };
+}
+
+/* ¿El cliente ve este adjunto en su portal? Los que subió él, y los de un
+   comentario que se le mostró. Nunca los internos. */
+export function adjuntoVisibleCliente(adj: { origen?: any; gestion_id?: any }, gestionesVisibles: Set<number>): boolean {
+  if (adj?.origen === 'portal' && adj?.gestion_id == null) return true;
+  return adj?.gestion_id != null && gestionesVisibles.has(Number(adj.gestion_id));
+}
+
+/* El cuerpo multipart trae los datos como texto JSON en «datos». Sin archivos
+   el frontend manda JSON de siempre y se usa tal cual. */
+export function cuerpoMultipart(body: any): any {
+  if (body && typeof body.datos === 'string') {
+    try {
+      const datos = JSON.parse(body.datos);
+      return datos && typeof datos === 'object' ? datos : {};
+    } catch {
+      return {};
+    }
+  }
+  return body || {};
+}
