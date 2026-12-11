@@ -2058,7 +2058,9 @@ girasol 🌻). Hoy ayuda en:
     «Postventa» cuántas tienen novedades o algo pendiente. «Despacho Post
     Venta» en el detalle de una solicitud abierta pide un despacho nuevo sobre
     una guía de la cotización, con nota: queda «Por despachar» en Despachos y
-    Choferes, marcado Post Venta con el N° de solicitud.
+    Choferes, marcado Post Venta con el N° de solicitud. También al registrar
+    la solicitud: si el documento afectado es una guía de despacho, la casilla
+    «Requiere despacho Post Venta» (con nota) lo pide al mismo tiempo.
   · GESTIÓN DE COMPRAS: en «Por comprar», «Ticket postventa» por producto (si
     está en varias cotizaciones se elige cuál); el ticket queda a cargo de
     quien CREÓ la cotización, con el producto marcado. «Consolidado Compras»

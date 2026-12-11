@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquareWarning, Search, X } from "lucide-react";
+import { MessageSquareWarning, PackagePlus, Search, X } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
@@ -16,7 +16,12 @@ import { NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, fechaCorta, quien } from "
    (2026-12-03) `inicial` = { cliente: { rut, nombre, rut_formateado }, licitacion_id }
    abre la ventana con el cliente y la cotización ya elegidos: así se levanta
    un ticket desde Gestión de compras. El documento afectado también puede ser
-   la orden de compra del cliente. */
+   la orden de compra del cliente.
+
+   (2026-12-10) Si el documento afectado es una guía de despacho, la casilla
+   «Requiere despacho Post Venta» pide además un despacho más de esa guía
+   (con su nota): se registra la solicitud y enseguida el despacho, igual que
+   con el botón «Despacho Post Venta» del detalle (despachos-postventa). */
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 4 };
@@ -55,6 +60,8 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
   const [descripcion, setDescripcion] = useState("");
   const [productos, setProductos] = useState([]);
   const [vendedor, setVendedor] = useState("");
+  const [conDespacho, setConDespacho] = useState(false);
+  const [notaDespacho, setNotaDespacho] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -103,7 +110,10 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
   const propuesto = creadorCot || cotSel?.vendedor || cartera || contexto?.usuario_email || "";
   const origenPropuesto = creadorCot ? "Quien creó la cotización" : cotSel?.vendedor ? "Vendedor de la cotización" : cartera ? "Vendedor asignado del cliente" : "Quien registra la solicitud";
   const manual = doc === "manual";
-  const completo = !!cliente && !!categoria && descripcion.trim().length >= 5 && (!manual || docNumero.trim().length > 0) && !enviando;
+  // (2026-12-10) Despacho Post Venta: solo con una guía de despacho de la cotización.
+  const guiaSel = useMemo(() => docsAfectables.find((d) => String(d.id) === String(doc) && d.tipo === "guia_despacho") || null, [docsAfectables, doc]);
+  const pideDespacho = !!guiaSel && conDespacho;
+  const completo = !!cliente && !!categoria && descripcion.trim().length >= 5 && (!manual || docNumero.trim().length > 0) && (!pideDespacho || notaDespacho.trim().length >= 3) && !enviando;
 
   async function guardar() {
     if (!completo) return;
@@ -121,7 +131,19 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
         ...(contexto?.es_admin && vendedor ? { vendedor_email: vendedor } : {}),
         ...(porCreador ? { responsable: "creador_cotizacion" } : {}),
       });
-      onCreada?.(r?.solicitud || null);
+      const sol = r?.solicitud || null;
+      // La solicitud ya quedó; si el despacho falla se avisa y se puede pedir desde su detalle.
+      let despacho = null;
+      if (pideDespacho && sol?.id) {
+        const numero = guiaSel.numero || guiaSel.id;
+        try {
+          await api.post(`/despachos-postventa/${sol.id}`, { documento_id: Number(guiaSel.id), nota: notaDespacho.trim() });
+          despacho = { ok: true, texto: ` Despacho Post Venta de la guía ${numero} pedido: quedó en «Por despachar» de Despachos y Choferes.` };
+        } catch (e) {
+          despacho = { ok: false, texto: ` Pero el despacho Post Venta no se pudo pedir (${e?.message || "error"}): pídelo desde el detalle de la solicitud con «Despacho Post Venta».` };
+        }
+      }
+      onCreada?.(sol, despacho);
     } catch (e) {
       setError(e?.message || "No se pudo registrar la solicitud.");
       setEnviando(false);
@@ -211,6 +233,27 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
             </div>
           )}
 
+          {/* (2026-12-10) Despacho Post Venta de la guía elegida. */}
+          {guiaSel && (
+            <div className="bloque-despacho-postventa" style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", background: conDespacho ? "#fdf2f8" : "var(--bg)", display: "flex", flexDirection: "column", gap: 8 }}>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: enviando ? "default" : "pointer", fontSize: 13 }}>
+                <input type="checkbox" checked={conDespacho} disabled={enviando} onChange={(e) => setConDespacho(e.target.checked)} style={{ marginTop: 2 }} />
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}><PackagePlus size={14} style={{ color: "#9d174d" }} /> Requiere despacho Post Venta</span>
+                  <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)" }}>
+                    Un despacho más de la guía N° {guiaSel.numero || "s/n"} (re-envío, cambio, faltante…). Queda en «Por despachar» de Despachos y Choferes, marcado «Post Venta», hasta que se le asigne chofer.
+                  </span>
+                </span>
+              </label>
+              {conDespacho && (
+                <div>
+                  <span style={etiqueta}>Nota del despacho * (la ve el chofer)</span>
+                  <textarea className="input campo-nota-despacho-postventa" value={notaDespacho} onChange={(e) => setNotaDespacho(e.target.value.slice(0, 1000))} disabled={enviando} rows={2} placeholder="Qué se envía o por qué" style={{ width: "100%", height: "auto", minHeight: 56, padding: "8px 10px", resize: "vertical" }} />
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Categoría y descripción */}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 240px", minWidth: 0 }}>
@@ -247,11 +290,11 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "11px 18px", borderTop: "1px solid var(--border)", background: "var(--bg)" }}>
           <span style={{ fontSize: 12, color: "var(--text-muted)", flex: "1 1 240px", minWidth: 0 }}>
-            La solicitud queda «Ingresada» y el vendedor responsable recibe el aviso en su campana.
+            La solicitud queda «Ingresada» y el vendedor responsable recibe el aviso en su campana.{pideDespacho ? " El despacho Post Venta queda en «Por despachar»." : ""}
           </span>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-secondary" onClick={onCerrar} disabled={enviando}>Cancelar</button>
-            <button type="button" className="btn btn-primary btn-registrar-postventa" onClick={guardar} disabled={!completo} title={completo ? "Registra la solicitud" : "Falta el cliente, la categoría o la descripción"}>
+            <button type="button" className="btn btn-primary btn-registrar-postventa" onClick={guardar} disabled={!completo} title={completo ? (pideDespacho ? "Registra la solicitud y pide el despacho Post Venta" : "Registra la solicitud") : pideDespacho && notaDespacho.trim().length < 3 ? "Falta la nota del despacho Post Venta" : "Falta el cliente, la categoría o la descripción"}>
               {enviando ? "Registrando…" : "Registrar solicitud"}
             </button>
           </div>
