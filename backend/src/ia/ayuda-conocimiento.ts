@@ -559,8 +559,9 @@ Pestaña «Por comprar»: por SKU, falta, stock, costo, valor estimado, en qué
 cotizaciones, con totales al pie; los transitorios sin SKU y lo que no está en
 el catálogo siempre por comprar. «Exportar» baja la pestaña visible en CSV.
 NOVEDADES nov 2026:
-- Columna «OC» (N° de la orden de compra de la cotización) y filtro «Entidad»
-  (pública / particular), que vale también en «Por comprar» y en el consolidado.
+- Columna «OC» (N° de la orden de compra de la cotización). El filtro «Entidad»
+  (pública / particular) se retiró el 10-12-2026: «Por comprar» y el
+  consolidado traen solo entidades públicas.
 - PROVEEDORES POR PRODUCTO: en «Por comprar», la columna «Proveedores» permite
   elegir uno o MÁS proveedores para cada producto (se guarda al marcar; desde
   el mismo desplegable se agrega un proveedor nuevo con su razón social).
@@ -2065,6 +2066,10 @@ girasol 🌻). Hoy ayuda en:
     tiene UNA FILA POR PEDIDO (producto × cotización × proveedor), con «PDF» y
     «Pedido Gestionado» (sale de la lista; «Ver gestionados» / «Deshacer»).
     «sin costo · poner» abre Actualización de precios en ese producto.
+    «Por comprar» (y con él el Consolidado y los KPIs de compra) ya no trae
+    nada de las cotizaciones de clientes particulares: solo lo que falta para
+    entidades públicas. Las particulares siguen tomando stock en el reparto y
+    se ven en Trazabilidad. Se retiró el filtro «Entidad».
   · ACTUALIZACIÓN DE PRECIOS: «× Limpiar» en el filtro de marca. Tras guardar
     un cambio de precio o costo (o resolver un alza Definitiva/Momentánea)
     aparece «Simular en cotizaciones»: lista las cotizaciones abiertas que

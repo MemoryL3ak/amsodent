@@ -106,11 +106,6 @@ const ORDENES = [
   { value: "neto", label: "Mayor monto neto" },
   { value: "cliente", label: "Cliente (A–Z)" },
 ];
-const ENTIDADES = [
-  { value: "", label: "Todas" },
-  { value: "publica", label: "Entidad pública" },
-  { value: "particular", label: "Particular" },
-];
 const PESTANAS = ["cotizaciones", "compras", "consolidado", "quiebres"];
 // (2026-12-08) Pedido de Ariel: filtro de las que tienen OC, las que no o ambas.
 const FILTRO_OC = [
@@ -407,7 +402,6 @@ export default function GestionCompras() {
   const [q, setQ] = useStickyState("gestionCompras.q", "");
   const [estado, setEstado] = useStickyState("gestionCompras.estado", "pendientes");
   const [vendedor, setVendedor] = useStickyState("gestionCompras.vendedor", "");
-  const [entidad, setEntidad] = useStickyState("gestionCompras.entidad", "");
   const [filtroOc, setFiltroOc] = useStickyState("gestionCompras.oc", "");
   const [orden, setOrden] = useStickyState("gestionCompras.orden", "antigua");
   const [desde, setDesde] = useStickyState("gestionCompras.desde", "");
@@ -439,7 +433,7 @@ export default function GestionCompras() {
     }
   }, [desde, setDesde]);
   useEffect(() => { cargar(); }, [cargar]);
-  useEffect(() => { setPagina(1); setAbiertas([]); }, [q, estado, vendedor, entidad, filtroOc, orden, pestana]);
+  useEffect(() => { setPagina(1); setAbiertas([]); }, [q, estado, vendedor, filtroOc, orden, pestana]);
 
   const texto = sinTildes(q.trim());
   const proveedores = useMemo(() => datos?.proveedores || [], [datos]);
@@ -475,16 +469,11 @@ export default function GestionCompras() {
     return [...lista].sort(cmp);
   }, [cotizacionesPublicas, estado, vendedor, filtroOc, texto, orden]);
 
-  // «Por comprar» según la entidad elegida: cada producto trae su desglose pública / particular.
-  const comprasEntidad = useMemo(
-    () => (datos?.compras || [])
-      .map((e) => {
-        const t = entidad ? e.por_tipo?.[entidad] : null;
-        return t ? { ...e, falta: t.falta, por_despachar: t.por_despachar, cotizaciones: t.cotizaciones, valor_estimado: e.costo ? Math.round(e.costo * t.falta) : null } : e;
-      })
-      .filter((e) => e.falta > 0),
-    [datos, entidad],
-  );
+  /* «Por comprar». (2026-12-10) Pedido de Ariel: «todo lo que existe en Por
+     comprar de tipo Entidad = Particular se debe eliminar». El backend ya no
+     manda nada de las particulares (siguen tomando stock); el filtro «Entidad»
+     se retiró porque solo quedan las públicas. */
+  const comprasEntidad = useMemo(() => (datos?.compras || []).filter((e) => e.falta > 0), [datos]);
   const compras = useMemo(
     () => comprasEntidad.filter((e) => !texto || sinTildes(`${e.sku} ${e.producto} ${e.cotizaciones.map((id) => `#${id}`).join(" ")} ${(e.proveedores || []).map((id) => nombreProveedor.get(id) || "").join(" ")}`).includes(texto)),
     [comprasEntidad, texto, nombreProveedor],
@@ -573,8 +562,8 @@ export default function GestionCompras() {
   const lista = pestana === "compras" ? compras : pestana === "consolidado" ? consolidado.lista : pestana === "quiebres" ? quiebres : cotizaciones;
   const visibles = lista.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   const k = datos?.kpis;
-  const hayFiltros = !!q.trim() || estado !== "pendientes" || !!vendedor || !!entidad || !!filtroOc || orden !== "antigua" || !!desde;
-  const limpiar = () => { setQ(""); setEstado("pendientes"); setVendedor(""); setEntidad(""); setFiltroOc(""); setOrden("antigua"); setDesde(""); };
+  const hayFiltros = !!q.trim() || estado !== "pendientes" || !!vendedor || !!filtroOc || orden !== "antigua" || !!desde;
+  const limpiar = () => { setQ(""); setEstado("pendientes"); setVendedor(""); setFiltroOc(""); setOrden("antigua"); setDesde(""); };
 
   // Desglose por estado para el KPI de cotizaciones (sobre lo que está en gestión, no sobre lo filtrado).
   const desglose = useMemo(() => {
@@ -941,12 +930,6 @@ export default function GestionCompras() {
             />
           </span>
         </div>
-        {(pestana === "compras" || pestana === "consolidado") && (
-          <div className="filter-field gc-filtro gc-filtro-entidad">
-            <label className="filter-label">Entidad</label>
-            <DropdownSelect value={entidad} onChange={setEntidad} minWidth={180} style={{ width: "100%" }} options={ENTIDADES} />
-          </div>
-        )}
         {pestana === "cotizaciones" && (
           <>
             <div className="filter-field gc-filtro gc-filtro-oc">
@@ -1057,7 +1040,7 @@ export default function GestionCompras() {
           pestana === "compras"
             ? comprasEntidad.length
               ? <Vacio icono={<Search size={30} />} titulo="Ningún producto calza con la búsqueda." detalle="Prueba con otro SKU, nombre, proveedor o #cotización." />
-              : <Vacio icono={<PackageCheck size={30} />} titulo="No hay nada que comprar." detalle={entidad ? "El stock alcanza para lo adjudicado a ese tipo de entidad." : "El stock del inventario alcanza para todo lo adjudicado."} />
+              : <Vacio icono={<PackageCheck size={30} />} titulo="No hay nada que comprar." detalle="El stock del inventario alcanza para todo lo adjudicado a entidades públicas." />
             : pestana === "consolidado"
               ? consolidado.total
                 ? <Vacio icono={consolidado.gestionados === consolidado.total && !texto ? <PackageCheck size={30} /> : <Search size={30} />} titulo={consolidado.gestionados === consolidado.total && !texto ? "Todos los pedidos están gestionados." : "Ningún pedido calza con la búsqueda."} />
@@ -1069,7 +1052,7 @@ export default function GestionCompras() {
                   ? <Vacio icono={<Search size={30} />} titulo="Ningún quiebre calza con la búsqueda." />
                   : <Vacio icono={<PackageCheck size={30} />} titulo="No hay quiebres de stock declarados." detalle={datos?.quiebres_listo === false ? "Falta aplicar la migración 20261106_gestion_compras_proveedores_quiebres.sql." : "Usa «Declarar quiebre de stock» cuando un producto por despachar no esté disponible: se avisa a los vendedores."} />
                 : (datos?.cotizaciones || []).length
-                  ? <Vacio icono={<Search size={30} />} titulo="Ninguna cotización calza con los filtros." detalle="Cambia el estado, la entidad, el vendedor o la fecha, o limpia los filtros." />
+                  ? <Vacio icono={<Search size={30} />} titulo="Ninguna cotización calza con los filtros." detalle="Cambia el estado, la orden de compra, el vendedor o la fecha, o limpia los filtros." />
                   : <Vacio icono={<ClipboardList size={30} />} titulo={`Todavía no hay cotizaciones adjudicadas desde el ${fechaCL(datos?.desde || datos?.inicio)}.`} />
         ) : pestana === "compras" ? (
           <div className="gc-scroll">

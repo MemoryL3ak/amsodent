@@ -44,7 +44,12 @@ import { CotizacionAfectada, GestionComprasExtrasService } from './gestion-compr
      `clave` del producto (la de «Por comprar»): con ella se guardan los
      proveedores elegidos (pestaña «Consolidado Compras») y los quiebres de
      stock declarados (pestaña «Quiebres de stock»); ver
-     gestion-compras-extras.service.ts. */
+     gestion-compras-extras.service.ts.
+   · (2026-12-10, pedido de Ariel) «Por comprar» ya no lleva nada de las
+     cotizaciones de tipo Particular (ni el consolidado ni los KPIs de compra):
+     solo lo que falta para las entidades públicas. Las particulares siguen
+     tomando stock en el reparto (es mercadería que sí sale) y se ven en
+     Trazabilidad. Se retiró el desglose `por_tipo` y el filtro «Entidad». */
 
 export const INICIO_GESTION_COMPRAS = '2026-10-16';
 
@@ -186,7 +191,7 @@ export class GestionComprasService {
     const salida: any[] = [];
     for (const c of cotizaciones) {
       const cerrada = c.ciclo_cerrado === true;
-      const tipoCot = /particular/i.test(String(c.tipo_cliente || '')) ? 'particular' : 'publica';
+      const particular = /particular/i.test(String(c.tipo_cliente || ''));
       const productos = (filasPorLic.get(Number(c.id)) || []).map((f) => {
         const enCatalogo = catalogoDe(f);
         // Si calzó por nombre con un producto con SKU, la fila toma ese SKU.
@@ -200,12 +205,11 @@ export class GestionComprasService {
         }
         const falta = cerrada ? 0 : pendiente - asignado;
         const ck = k || clave('', f.producto);
-        if (falta > 0) {
-          const e = compras.get(ck) || { sku, producto: enCatalogo?.nombre || String(f.producto || ''), producto_id: enCatalogo?.id ?? null, sin_sku: !sku, en_catalogo: !!enCatalogo, stock: enCatalogo ? enCatalogo.stock : null, costo: enCatalogo ? enCatalogo.costo : null, por_despachar: 0, falta: 0, cotizaciones: [] as number[], clave: ck, por_tipo: { publica: { falta: 0, por_despachar: 0, cotizaciones: [] as number[] }, particular: { falta: 0, por_despachar: 0, cotizaciones: [] as number[] } } };
+        // (2026-12-10) Las cotizaciones de particulares no entran en «Por comprar» (sí toman stock).
+        if (falta > 0 && !particular) {
+          const e = compras.get(ck) || { sku, producto: enCatalogo?.nombre || String(f.producto || ''), producto_id: enCatalogo?.id ?? null, sin_sku: !sku, en_catalogo: !!enCatalogo, stock: enCatalogo ? enCatalogo.stock : null, costo: enCatalogo ? enCatalogo.costo : null, por_despachar: 0, falta: 0, cotizaciones: [] as number[], clave: ck };
           e.falta += falta;
           if (!e.cotizaciones.includes(Number(c.id))) e.cotizaciones.push(Number(c.id));
-          e.por_tipo[tipoCot].falta += falta;
-          if (!e.por_tipo[tipoCot].cotizaciones.includes(Number(c.id))) e.por_tipo[tipoCot].cotizaciones.push(Number(c.id));
           compras.set(ck, e);
         }
         const fila = {
@@ -243,7 +247,7 @@ export class GestionComprasService {
         ocs: ocDocsPorLic.get(Number(c.id)) || [],
         cliente: c.nombre_entidad || '',
         rut: c.rut_entidad || '',
-        particular: /particular/i.test(String(c.tipo_cliente || '')),
+        particular,
         vendedor: c.vendedor_nombre || c.vendedor_correo || c.creado_por || '',
         vendedor_correo: String(c.vendedor_correo || c.creado_por || '').trim().toLowerCase(),
         // (2026-12-10) Quien creó la cotización: el responsable del ticket de postventa levantado desde «Por comprar».
@@ -262,12 +266,9 @@ export class GestionComprasService {
     }
     // El total por despachar de cada SKU (en todas las cotizaciones) para la lista de compras.
     for (const cot of salida) for (const p of cot.productos) {
-      if (cot.cerrada) continue; // lo que quedó sin despachar en una cerrada no se va a despachar
+      if (cot.cerrada || cot.particular) continue; // lo que quedó sin despachar en una cerrada no se va a despachar; las particulares no van en «Por comprar»
       const e = compras.get(claveCompraDe.get(p) || clave(p.sku, p.producto));
-      if (e) {
-        e.por_despachar += p.por_despachar;
-        e.por_tipo[cot.particular ? 'particular' : 'publica'].por_despachar += p.por_despachar;
-      }
+      if (e) e.por_despachar += p.por_despachar;
     }
     const listaCompras = [...compras.values()]
       .map((e) => ({ ...e, valor_estimado: e.costo ? Math.round(e.costo * e.falta) : null }))
