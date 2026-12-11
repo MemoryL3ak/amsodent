@@ -144,6 +144,19 @@ export function puedeEliminarActividad(
   return !!yo && act?.tipo === 'comentario' && yo === correoValido(act?.usuario_email);
 }
 
+/* (2026-12-10) Eliminar la solicitud completa (con su timeline y archivos):
+   quien gestiona los pagos (y administración) cualquiera; quien la pidió, la
+   suya mientras siga «Pendiente» (nadie la ha tomado). */
+export function puedeEliminarPago(
+  pago: { estado?: string | null; solicitada_por?: string | null },
+  u: UsuarioPp,
+  gestores: string[] = gestoresPagos(),
+): boolean {
+  if (esGestor(u, gestores)) return true;
+  const yo = correoValido(u?.email);
+  return !!yo && pago?.estado === 'pendiente' && yo === correoValido(pago?.solicitada_por);
+}
+
 /* ── Estados ────────────────────────────────────────────────────────────────
    pendiente → en_gestion (un gestor la toma) → resuelta (pagada | rechazada).
    Se puede resolver sin haberla tomado y una resuelta se puede reabrir: vuelve

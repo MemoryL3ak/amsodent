@@ -1,5 +1,6 @@
 import {
   puedeEliminarActividad,
+  puedeEliminarPago,
   ARCHIVO_MAX_BYTES,
   ESTADOS,
   GESTORES_POR_DEFECTO,
@@ -477,6 +478,24 @@ describe('Pagos a proveedores: utilidades', () => {
       expect(puedeEliminarActividad({ tipo: 'comentario', usuario_email: 'Ana@AmsodentMedical.cl' }, vendedor, gestores)).toBe(true);
       expect(puedeEliminarActividad({ tipo: 'comentario', usuario_email: 'otra@x.cl' }, vendedor, gestores)).toBe(false);
       expect(puedeEliminarActividad({ tipo: 'creada', usuario_email: 'ana@amsodentmedical.cl' }, vendedor, gestores)).toBe(false);
+    });
+  });
+
+  describe('eliminar la solicitud completa (2026-12-10)', () => {
+    const gestores = ['ruth@amsodentmedical.cl'];
+    const gestor = { email: 'ruth@amsodentmedical.cl', esAdmin: false } as any;
+    const admin = { email: 'jefe@amsodentmedical.cl', esAdmin: true } as any;
+    const ana = { email: 'ana@amsodentmedical.cl', esAdmin: false } as any;
+
+    it('quien gestiona los pagos (y administración) elimina cualquiera, en cualquier estado', () => {
+      expect(puedeEliminarPago({ estado: 'resuelta', solicitada_por: 'otra@x.cl' }, gestor, gestores)).toBe(true);
+      expect(puedeEliminarPago({ estado: 'en_gestion', solicitada_por: 'otra@x.cl' }, admin, gestores)).toBe(true);
+    });
+
+    it('quien la pidió, solo la suya y mientras siga pendiente', () => {
+      expect(puedeEliminarPago({ estado: 'pendiente', solicitada_por: 'Ana@AmsodentMedical.cl' }, ana, gestores)).toBe(true);
+      expect(puedeEliminarPago({ estado: 'en_gestion', solicitada_por: 'ana@amsodentmedical.cl' }, ana, gestores)).toBe(false);
+      expect(puedeEliminarPago({ estado: 'pendiente', solicitada_por: 'otra@x.cl' }, ana, gestores)).toBe(false);
     });
   });
 });

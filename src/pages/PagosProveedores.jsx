@@ -189,6 +189,11 @@ export default function PagosProveedores() {
           hoy={hoy}
           onCerrar={() => setAbierto(null)}
           onCambio={alCambiar}
+          onEliminada={(p) => {
+            setAbierto(null);
+            setPagos((prev) => (prev || []).filter((x) => x.id !== p.id));
+            setToast({ type: "success", message: `Solicitud de pago N° ${p.id} eliminada, con su timeline y sus archivos.` });
+          }}
         />
       )}
 

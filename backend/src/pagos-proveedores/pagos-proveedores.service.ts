@@ -33,6 +33,8 @@ import {
   nombreResultado,
   nombreTipoDocumento,
   puedeEliminarActividad,
+  puedeEliminarPago,
+  formatearMonto,
   puedeTransicionar,
   puedeVer,
   sinTabla,
@@ -443,6 +445,35 @@ export class PagosProveedoresService {
       /* el monitor nunca rompe la acción */
     }
     return this.detalleDe(pago);
+  }
+
+  /* (2026-12-10) Elimina la solicitud COMPLETA: la fila, su timeline (cae en
+     cascada) y los archivos del bucket. Queda rastro en el monitor. */
+  async eliminarPago(id: number, u: UsuarioCtx) {
+    const pago = await this.cargar(id, u);
+    if (!puedeEliminarPago(pago as any, u)) {
+      throw new ForbiddenException('Solo quienes gestionan los pagos eliminan una solicitud; quien la pidió puede eliminarla mientras siga «Pendiente».');
+    }
+    const { data: acts, error: eA } = await this.db.from(T_ACT).select('archivo_path').eq('pago_id', Number(pago.id)).limit(1000);
+    if (eA) throw this.fallo(eA);
+    const archivos = ((acts || []) as any[]).map((a) => String(a.archivo_path || '')).filter(Boolean);
+    const { error: eD } = await this.db.from(T_PAGOS).delete().eq('id', Number(pago.id));
+    if (eD) throw this.fallo(eD);
+    if (archivos.length) await this.db.storage.from(BUCKET).remove(archivos).then(() => undefined, () => undefined);
+    const resumen = `N° ${pago.id} a ${pago.proveedor_nombre || 'proveedor'} por ${formatearMonto(pago.monto)} (${nombreEstado(pago.estado)})`;
+    this.logger.log(`Pago ${pago.id}: ${u.email} eliminó la solicitud completa (${resumen}; ${archivos.length} archivo(s))`);
+    try {
+      this.monitor?.registrar({
+        nivel: 'info',
+        tipo: 'sistema',
+        mensaje: `Pagos a proveedores: ${u.email} eliminó la solicitud de pago ${resumen}.`.slice(0, 600),
+        usuario_email: u.email || undefined,
+        metadata: { pago, archivos: archivos.length },
+      } as any);
+    } catch {
+      /* el monitor nunca rompe la acción */
+    }
+    return { ok: true, id: Number(pago.id) };
   }
 
   /* ── Timeline y avisos ────────────────────────────────────────────────── */
