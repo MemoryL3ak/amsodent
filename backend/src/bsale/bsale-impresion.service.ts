@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { BsaleFacturacionService, EMISOR, epochAFecha } from './bsale-facturacion.service';
+import { SupabaseService } from '../supabase/supabase.service';
 
 /* ── Impresión en formato carta (2026-10-07) ─────────────────────────────────
    Pedido de Ariel: "revisar formato de impresión de guías, facturas, boletas y
@@ -27,9 +28,43 @@ const rutConPuntos = (rut: any) => {
   return `${cuerpo}-${limpio.slice(-1)}`;
 };
 
+const normDir = (s: any) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+
 @Injectable()
 export class BsaleImpresionService {
-  constructor(private facturacion: BsaleFacturacionService) {}
+  constructor(private facturacion: BsaleFacturacionService, private supabase: SupabaseService) {}
+
+  /* Dirección de despacho guardada en Bsale para una guía (su /shippings). */
+  private async despachoDeGuia(guiaBsaleId: number) {
+    const r = await this.facturacion.apiGet(`/shippings.json?documentid=${guiaBsaleId}&limit=1`);
+    const s = (r?.items || [])[0];
+    if (!String(s?.address || '').trim()) return null;
+    return {
+      direccion: String(s.address || '').trim(),
+      comuna: String(s.municipality || '').trim(),
+      ciudad: String(s.city || '').trim(),
+      destinatario: String(s.recipient || '').replace(/\s+/g, ' ').trim() || null,
+    };
+  }
+
+  /* (2026-12-11) Pedido de Ariel: «venta directa: al poner dirección de
+     despacho y emitir la factura no respeta la dirección y repite la de
+     facturación». La factura/boleta en Bsale solo lleva la dirección del
+     cliente; la de entrega quedó en la GUÍA que se emitió con ella (venta
+     directa, o la guía que se facturó). Se busca esa guía por el registro del
+     documento (licitacion_documentos.guias_ids) y se imprime su despacho. */
+  private async despachoDeGuiaEnlazada(bsaleId: number) {
+    const db = this.supabase.getClient();
+    const { data: doc } = await db.from('licitacion_documentos').select('guias_ids').eq('bsale_id', bsaleId).not('guias_ids', 'is', null).limit(1).maybeSingle();
+    const ids = ((doc as any)?.guias_ids || []).map(Number).filter(Boolean);
+    if (!ids.length) return null;
+    const { data: guias } = await db.from('licitacion_documentos').select('bsale_id').in('id', ids.slice(0, 5)).not('bsale_id', 'is', null);
+    for (const g of (guias || []) as any[]) {
+      const d = await this.despachoDeGuia(Number(g.bsale_id));
+      if (d) return d;
+    }
+    return null;
+  }
 
   get resolucion(): string {
     return process.env.BSALE_RESOLUCION_SII || 'Res. 80 del 22-08-2014';
@@ -78,17 +113,14 @@ export class BsaleImpresionService {
       : null;
     if (codigoSii === 52) {
       try {
-        const r = await this.facturacion.apiGet(`/shippings.json?documentid=${id}&limit=1`);
-        const s = (r?.items || [])[0];
-        if (String(s?.address || '').trim()) {
-          despacho = {
-            direccion: String(s.address || '').trim(),
-            comuna: String(s.municipality || '').trim(),
-            ciudad: String(s.city || '').trim(),
-            destinatario: String(s.recipient || '').replace(/\s+/g, ' ').trim() || null,
-          };
-        }
+        despacho = (await this.despachoDeGuia(id)) || despacho;
       } catch { /* sin el despacho se imprime la dirección del documento, como antes */ }
+    } else {
+      // Factura, boleta, notas: el despacho es el de su guía; sin guía, solo si no es la misma dirección del cliente.
+      let deGuia: typeof despacho = null;
+      try { deGuia = await this.despachoDeGuiaEnlazada(id); } catch { /* sin la guía: lo del documento */ }
+      if (deGuia) despacho = deGuia;
+      else if (despacho && normDir(`${despacho.direccion}${despacho.comuna}`) === normDir(`${c.address}${c.municipality}`)) despacho = null;
     }
     return {
       emisor: { ...EMISOR, rut: EMISOR.rut },

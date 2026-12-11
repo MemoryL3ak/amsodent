@@ -155,12 +155,16 @@ export function vendedorPropuesto(a: { vendedorCotizacion?: any; creadorCotizaci
   return correoValido(a.vendedorCotizacion) || correoValido(a.creadorCotizacion) || correoValido(a.vendedorCartera);
 }
 
-/* El responsable que queda al crear: un administrador puede elegir otro; sin
-   propuesta, una solicitud hecha en la plataforma queda a nombre de quien la
-   registra y una del portal queda sin responsable (se avisa a administración). */
-export function vendedorAlCrear(a: { propuesto: string | null; pedido?: any; esAdmin: boolean; creador?: any; origen: Origen }): string | null {
+/* El responsable que queda al crear: en la plataforma quien registra puede
+   elegir otro (2026-12-11, pedido de Ariel: «que los chicos también puedan
+   seleccionar a quién va como responsable; que traiga por defecto al vendedor
+   pero permita modificar»; antes solo un administrador). El cliente del
+   portal no elige. Sin propuesta, una solicitud hecha en la plataforma queda
+   a nombre de quien la registra y una del portal queda sin responsable (se
+   avisa a administración). */
+export function vendedorAlCrear(a: { propuesto: string | null; pedido?: any; creador?: any; origen: Origen }): string | null {
   const pedido = correoValido(a.pedido);
-  if (a.esAdmin && pedido) return pedido;
+  if (a.origen === 'plataforma' && pedido) return pedido;
   if (a.propuesto) return a.propuesto;
   return a.origen === 'plataforma' ? correoValido(a.creador) : null;
 }
