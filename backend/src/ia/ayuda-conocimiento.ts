@@ -1722,7 +1722,7 @@ girasol 🌻). Hoy ayuda en:
   con una búsqueda real antes de activarlo. Amsodent siempre va primera y no
   se puede desactivar. Requiere la migración 20260910_explorador_tiendas.
 - SALDO OC: la pestaña de Despachos y Choferes se sacó el 8-12-2026. El
-  saldo se ve en Trazabilidad → «Saldo por consumir» (neto de la cotización −
+  saldo se ve en Trazabilidad → «Saldo por consumir» (neto de las OC −
   neto de sus guías).
 - PEDIDOS DEL PORTAL (/pedidos-portal): bandeja interna con TODOS los pedidos
   generados desde el portal cliente, sin importar el origen (carrito del
@@ -2037,8 +2037,8 @@ girasol 🌻). Hoy ayuda en:
     sin precios). La pestaña «Cotizaciones» ya no muestra las de clientes
     particulares (no se borraron). Filtro «Orden de compra»: con OC, sin OC o
     ambas. Botón de ticket de postventa en cada fila.
-  · TRAZABILIDAD: «Saldo por consumir» = neto de la cotización − neto de sus
-    guías. En cotizaciones de cliente particular ya no está «Emitir factura»:
+  · TRAZABILIDAD: «Saldo por consumir» = neto de las OC − neto de sus guías
+    (del 8 al 10-12-2026 fue cotización − guías; volvió a OC − guías). En cotizaciones de cliente particular ya no está «Emitir factura»:
     solo «Emitir Boleta/Factura».
   · PORTAL DEL CLIENTE: una acción en un módulo (p. ej. recepcionar una
     factura) ya no recarga todo el portal, solo ese módulo.

@@ -1380,22 +1380,16 @@ export default function Trazabilidad() {
   // despacho cargadas. OC y guías guardan su monto neto. Si el ciclo se cerró
   // de forma forzada, el saldo por consumir queda en $0 (el valor que había al
   // momento del cierre quedó guardado en monto_forzado).
-  // (2026-12-08) Pedido de Ariel: el saldo por consumir de la tabla es el MONTO
-  // DE LA COTIZACIÓN (neto) − las guías de despacho (neto), ya no la OC − guías.
-  // La OC queda como dato debajo.
-  function netoCotizacion(lic) {
-    return Math.round(Number(lic.total_sin_iva || 0) || Number(lic.total_con_iva || 0) / 1.19);
-  }
+  // (2026-12-08 → 2026-12-10) El 8-12 pasó a «cotización − guías»; el 10-12,
+  // a pedido de Ariel («déjalo como estaba antes»), volvió a OC − guías (neto).
   function montoPorConsumir(lic) {
     const sumaOC = getOrdenes(lic.id).reduce((acc, o) => acc + Number(o.monto || 0), 0);
     const sumaGuias = getGuias(lic.id).reduce((acc, g) => acc + Number(g.monto || 0), 0);
-    const sumaCot = netoCotizacion(lic);
     return {
       hayOC: getOrdenes(lic.id).length > 0,
       sumaOC,
-      sumaCot,
       sumaGuias,
-      porConsumir: lic.ciclo_cerrado ? 0 : Math.round(sumaCot - sumaGuias),
+      porConsumir: lic.ciclo_cerrado ? 0 : Math.round(sumaOC - sumaGuias),
       // Con cuánto saldo se cerró (registro; no se contabiliza). Sale de
       // monto_forzado y, en los cierres antiguos que no lo guardaron, de los
       // documentos.
@@ -1497,8 +1491,7 @@ export default function Trazabilidad() {
       baseCobro,
       // El cierre forzado congela el saldo: lo que quedaba pendiente al momento
       // de cerrar quedó guardado en monto_forzado.
-      // (2026-12-08) Cotización (neto) − guías (neto), igual que la tabla.
-      saldoPorConsumir: lic.ciclo_cerrado ? 0 : Math.round(netoCotizacion(lic) - guiasNeto),
+      saldoPorConsumir: lic.ciclo_cerrado ? 0 : Math.round(ocNeto - guiasNeto),
       porCobrar: Math.round(baseCobro - ncBruto - multaBruto - pagadoBruto),
       ocsSinGuia,
       guiasSinFactura,
@@ -2619,9 +2612,7 @@ export default function Trazabilidad() {
         // Pendiente por despachar = OC − guías, solo de ciclos NO cerrados (no forzados).
         const pendienteDespachar = dataFiltrada.reduce((acc, l) => {
           if (l.ciclo_cerrado) return acc;
-          // (2026-12-08) La columna pasó a cotización − guías; este KPI sigue en OC − guías.
-          const m = montoPorConsumir(l);
-          return acc + Math.max(0, Math.round(m.sumaOC - m.sumaGuias));
+          return acc + Math.max(0, montoPorConsumir(l).porConsumir);
         }, 0);
         return (
           <div className="stats-row stats-6">
@@ -3106,7 +3097,7 @@ export default function Trazabilidad() {
                           >
                             {(() => {
                               const m = montoPorConsumir(lic);
-                              if (!m.sumaCot && !m.sumaGuias) {
+                              if (!m.hayOC) {
                                 return <div style={{ fontWeight: 600, color: "#94a3b8" }}>—</div>;
                               }
                               const color = m.porConsumir > 0
@@ -3131,11 +3122,10 @@ export default function Trazabilidad() {
                                       whiteSpace: "normal",
                                       overflowWrap: "anywhere",
                                     }}
-                                    title="Monto de la cotización (neto) menos guías de despacho cargadas (neto)"
+                                    title="OC cargadas (neto) menos guías de despacho cargadas (neto)"
                                   >
-                                    <div>Cotización neto ${m.sumaCot.toLocaleString("es-CL")}</div>
+                                    <div>OC neto ${m.sumaOC.toLocaleString("es-CL")}</div>
                                     <div>Guías neto ${m.sumaGuias.toLocaleString("es-CL")}</div>
-                                    {m.hayOC && <div>OC neto ${m.sumaOC.toLocaleString("es-CL")}</div>}
                                     {lic.ciclo_cerrado && (
                                       <div style={{ color: "#b91c1c", fontWeight: 600 }} title="Ciclo cerrado de forma forzada: el saldo por consumir se contabiliza en $0. Queda el registro de con cuánto se cerró.">
                                         Cierre forzado · se cerró con ${Number(m.alCerrar || 0).toLocaleString("es-CL")}
