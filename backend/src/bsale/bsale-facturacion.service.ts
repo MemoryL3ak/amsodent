@@ -1224,7 +1224,7 @@ export class BsaleFacturacionService {
 
     const { data: docsData, error: errDocs } = await db
       .from('licitacion_documentos')
-      .select('id, tipo, numero, monto, fecha_oc, fecha_factura, deriva_de_id, guias_ids, created_at')
+      .select('id, tipo, numero, monto, fecha_oc, fecha_factura, deriva_de_id, guias_ids, bsale_id, created_at')
       .eq('licitacion_id', licId)
       .in('tipo', ['orden_compra', 'guia_despacho', 'factura', 'factura_boleta', 'nota_credito']);
     if (errDocs) throw new BadRequestException(errDocs.message);
@@ -1267,6 +1267,8 @@ export class BsaleFacturacionService {
     const referencias: Referencia[] = [];
     const clientes = new Map<number, any>();
     const sucursales = new Set<number>();
+    // Guías que el sistema emitió DESDE esta cotización: su id en Bsale es el que quedó registrado.
+    let todasEmitidasAqui = elegidas.length > 0;
     const ocsSistema: string[] = []; // OC del sistema que no coinciden con la de la guía
     let primeraEmision = Infinity;
     for (const g of elegidas) {
@@ -1277,6 +1279,7 @@ export class BsaleFacturacionService {
         continue;
       }
       const { doc, detalles } = enBsale;
+      if (!(Number(g.bsale_id) > 0 && Number(g.bsale_id) === Number(doc.id))) todasEmitidasAqui = false;
       if (Number(doc.state) === 1) {
         problemas.push({ codigo: 'guia_anulada', mensaje: `La guía ${doc.number} está anulada en Bsale.` });
       }
@@ -1401,8 +1404,20 @@ export class BsaleFacturacionService {
     /* La guía se busca en Bsale solo por su número. Si su cliente no es el de
        la cotización, el número digitado apunta a OTRA guía: facturarla sería
        facturar los productos de otro cliente. (En las guías reales revisadas
-       el RUT coincide siempre.) */
-    if (cliente && normRut(lic.rut_entidad) && normRut(lic.rut_entidad) !== normRut(cliente.code)) {
+       el RUT coincide siempre.)
+       (2026-12-11) Excepción: la guía que el sistema emitió desde ESTA
+       cotización (su id en Bsale es el registrado aquí) no es un número mal
+       digitado. Pasa en Mercado Público cuando la OC la emite otra unidad
+       compradora: cotización a CENTRO MEDICO MILITAR RANCAGUA (65705920-k), OC
+       5336-39-AG26 de EJÉRCITO DE CHILE - COMANDO DE APOYO A LA FUERZA
+       (61101017-6) y guía 1068 a ese RUT. Se factura al cliente de la guía,
+       con un aviso. */
+    if (cliente && normRut(lic.rut_entidad) && normRut(lic.rut_entidad) !== normRut(cliente.code) && todasEmitidasAqui) {
+      avisos.push({
+        codigo: 'cliente_de_la_guia',
+        mensaje: `La guía ${guias.map((g) => g.numero).join(', ')} se emitió desde esta cotización a nombre de ${String(cliente.company || '').trim() || 'otro cliente'} (RUT ${cliente.code}), que no es el RUT de la cotización (${lic.nombre_entidad || 'sin nombre'}, ${lic.rut_entidad}). La factura sale a nombre de ${String(cliente.company || '').trim() || 'ese cliente'}, igual que la guía. Es normal si la orden de compra la emitió otra unidad compradora.`,
+      });
+    } else if (cliente && normRut(lic.rut_entidad) && normRut(lic.rut_entidad) !== normRut(cliente.code)) {
       problemas.push({
         codigo: 'cliente_distinto',
         mensaje: `La guía ${guias.map((g) => g.numero).join(', ')} en Bsale es de ${String(cliente.company || '').trim() || 'otro cliente'} (RUT ${cliente.code || 'sin RUT'}), y esta cotización es de ${lic.nombre_entidad || 'otro cliente'} (RUT ${lic.rut_entidad}). Revisa el número de la guía en Trazabilidad.`,
