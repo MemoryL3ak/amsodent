@@ -3097,6 +3097,18 @@ export class LicitacionesService {
       }
     }
 
+    // (2026-12-14) Pago anticipado: con el permiso «pago_sin_factura» el
+    // comprobante se carga antes de que exista la boleta o factura. Cuando
+    // esta llega, si es la única de la cotización y esos pagos sin vincular
+    // ya la cubren, queda pagada (la misma regla de arriba, al revés).
+    if (['factura', 'factura_boleta'].includes(String(body?.tipo || '')) && Number(inserted?.id) > 0 && !body?.pagada) {
+      try {
+        await this.marcarPagadaSiCubierta(Number(body.licitacion_id), Number(inserted.id));
+      } catch (e: any) {
+        console.error('[LicitacionesService] marcarPagadaSiCubierta (factura nueva) falló:', e?.message || e);
+      }
+    }
+
     return inserted;
   }
 

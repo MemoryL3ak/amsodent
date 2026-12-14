@@ -107,6 +107,12 @@ export const MODULOS: string[] = [
   // 'ordenes_compra': ver el guard del controlador). Cada persona ve lo que
   // pidió; todo lo ven y lo mueven los gestores (Ruth, Damaris, administración).
   'pagos_proveedores',
+  // (2026-12-14) Pedido de Ariel para Lisbeth: cargar en la cotización de un
+  // cliente particular un comprobante de transferencia o un pago con tarjeta
+  // SIN boleta ni factura todavía (pago anticipado). Lo tienen los
+  // administradores y quien lo traiga en su perfil; el resto sigue obligado a
+  // asociar el pago a su boleta o factura (regla de la pantalla).
+  'pago_sin_factura',
 ];
 
 // Módulos visibles para todos los roles autenticados (base comercial + comunicación).
