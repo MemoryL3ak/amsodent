@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { BsaleService } from '../bsale/bsale.service';
-import { CotizacionAfectada, GestionComprasExtrasService } from './gestion-compras-extras.service';
+import { CotizacionAfectada, GestionComprasExtrasService, PedidoVivo } from './gestion-compras-extras.service';
 
 /* ── Gestión de compras (2026-10-16) ─────────────────────────────────────────
    Pedido de Ariel: "traer todas las cotizaciones adjudicadas (desde ahora en
@@ -368,7 +368,33 @@ export class GestionComprasService {
     for (const c of r.cotizaciones) for (const p of c.productos) p.quiebre = quiebres.some((q) => esDelQuiebre(q, p));
     for (const e of r.compras) e.quiebre_id = quiebres.find((q) => esDelQuiebre(q, e))?.id ?? null;
 
-    return { ...r, proveedores, proveedores_listo: asignadas.listo, quiebres, quiebres_listo: activos.listo, pedidos_gestionados: gestionados.pedidos, pedidos_gestionados_listo: gestionados.listo };
+    /* (2026-12-14) Reclamo de Ariel: «el consolidado se está separando
+       inmediatamente sin que se dé el cierre por el botón». Cada pedido vivo
+       (producto de «Por comprar» con proveedor × cotización a la que le falta)
+       queda registrado; la pantalla muestra los registrados pendientes aunque
+       ya no falte nada, y salen solo con «Pedido Gestionado». */
+    let pedidos = gestionados.pedidos;
+    if (gestionados.registro) {
+      const vivos: PedidoVivo[] = [];
+      for (const e of r.compras) {
+        if (!e.proveedores?.length) continue;
+        for (const cid of e.cotizaciones || []) {
+          const p = porId.get(Number(cid))?.productos.find((x: any) => x.clave === e.clave);
+          if (p && Number(p.falta) > 0) vivos.push({ licitacion_id: Number(cid), clave: e.clave, sku: e.sku || '', producto: e.producto || '', cantidad: Number(p.falta), proveedor_ids: [...e.proveedores] });
+        }
+      }
+      pedidos = await this.extras.registrarPedidos(vivos, gestionados.pedidos).catch(() => gestionados.pedidos);
+    }
+
+    return {
+      ...r, proveedores, proveedores_listo: asignadas.listo, quiebres, quiebres_listo: activos.listo,
+      // Compatibilidad: solo los gestionados (pantallas abiertas con la versión anterior).
+      pedidos_gestionados: pedidos.filter((p) => p.estado === 'gestionado'),
+      pedidos_gestionados_listo: gestionados.listo,
+      // (2026-12-14) Todos los registrados, pendientes y gestionados; `pedidos_registro` = la migración 20261214 está aplicada.
+      pedidos,
+      pedidos_registro: gestionados.registro,
+    };
   }
 
   /* Declara el quiebre de stock de un producto: busca en el resumen completo

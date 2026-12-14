@@ -2093,6 +2093,9 @@ girasol 🌻). Hoy ayuda en:
     quien CREÓ la cotización, con el producto marcado. «Consolidado Compras»
     tiene UNA FILA POR PEDIDO (producto × cotización × proveedor), con «PDF» y
     «Pedido Gestionado» (sale de la lista; «Ver gestionados» / «Deshacer»).
+    Desde el 14-12-2026 el pedido queda registrado al aparecer y SOLO sale con
+    «Pedido Gestionado»: si llega stock o se despacha antes, sigue en la lista
+    con la etiqueta «Ya sin faltante» y la última cantidad que faltaba.
     «sin costo · poner» abre Actualización de precios en ese producto.
   · ACTUALIZACIÓN DE PRECIOS: «× Limpiar» en el filtro de marca. Tras guardar
     un cambio de precio o costo (o resolver un alza Definitiva/Momentánea)

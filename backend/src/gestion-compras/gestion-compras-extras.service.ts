@@ -70,6 +70,22 @@ function nombreArchivo(original: any): string {
   return nombre.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim().slice(0, 160) || 'respaldo';
 }
 
+/* (2026-12-14) Pedido del consolidado (cotización × producto) tal como quedó registrado. */
+export type PedidoRegistrado = {
+  licitacion_id: number;
+  clave: string;
+  sku: string | null;
+  producto: string | null;
+  cantidad: number | null;
+  proveedor_id: number | null; // con el que se marcó gestionado
+  proveedor_ids: number[]; // los elegidos en «Por comprar» al registrarlo
+  estado: 'pendiente' | 'gestionado';
+  usuario_email: string | null;
+  created_at: string | null;
+  gestionado_at: string | null;
+};
+export type PedidoVivo = { licitacion_id: number; clave: string; sku: string; producto: string; cantidad: number; proveedor_ids: number[] };
+
 export type CotizacionAfectada = {
   id: number;
   codigo: string | null;
@@ -174,26 +190,82 @@ export class GestionComprasExtrasService {
   /* (2026-12-10) Consolidado con una fila por pedido (cotización × producto) y
      el botón «Pedido Gestionado». `listo: false` = falta la migración
      20261210_gestion_compras_pedidos_gestionados.sql. */
-  async pedidosGestionados(): Promise<{ listo: boolean; pedidos: { licitacion_id: number; clave: string; proveedor_id: number | null; usuario_email: string | null; created_at: string | null }[] }> {
-    const { data, error } = await this.db
-      .from('gestion_compras_pedidos_gestionados')
-      .select('licitacion_id, clave, proveedor_id, usuario_email, created_at')
-      .order('id', { ascending: true })
-      .range(0, 9999);
+  /* (2026-12-14) `registro: true` = la migración 20261214 está aplicada: cada
+     pedido queda registrado al aparecer («pendiente») y sale del consolidado
+     solo con «Pedido Gestionado». Sin ella, el consolidado sigue en vivo. */
+  async pedidosGestionados(): Promise<{ listo: boolean; registro: boolean; pedidos: PedidoRegistrado[] }> {
+    const leer = (columnas: string) => this.db.from('gestion_compras_pedidos_gestionados').select(columnas).order('id', { ascending: true }).range(0, 9999);
+    let registro = true;
+    let { data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at');
+    if (error && /column|estado|proveedor_ids|gestionado_at/i.test(String(error.message)) && !this.sinTabla(error)) {
+      registro = false;
+      ({ data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, usuario_email, created_at'));
+    }
     if (error) {
       if (!this.sinTabla(error)) this.logger.warn(`Gestión de compras: no se pudieron leer los pedidos gestionados: ${error.message}`);
-      return { listo: false, pedidos: [] };
+      return { listo: false, registro: false, pedidos: [] };
     }
     return {
       listo: true,
+      registro,
       pedidos: ((data || []) as any[]).map((f) => ({
         licitacion_id: Number(f.licitacion_id),
         clave: String(f.clave || ''),
+        sku: f.sku || null,
+        producto: f.producto || null,
+        cantidad: f.cantidad != null ? Number(f.cantidad) : null,
         proveedor_id: f.proveedor_id != null ? Number(f.proveedor_id) : null,
+        proveedor_ids: Array.isArray(f.proveedor_ids) ? f.proveedor_ids.map(Number) : [],
+        estado: f.estado === 'pendiente' ? 'pendiente' : 'gestionado',
         usuario_email: f.usuario_email || null,
         created_at: f.created_at || null,
+        gestionado_at: f.gestionado_at || (f.estado === 'pendiente' ? null : f.created_at || null),
       })),
     };
+  }
+
+  /* (2026-12-14) Registra los pedidos que hoy están en el consolidado: los
+     nuevos quedan «pendiente»; de los pendientes se actualizan la cantidad
+     (la última que faltaba) y los proveedores. Los gestionados no se tocan. */
+  async registrarPedidos(vivos: PedidoVivo[], existentes: PedidoRegistrado[]): Promise<PedidoRegistrado[]> {
+    const porClave = new Map(existentes.map((p) => [`${p.licitacion_id}|${p.clave}`, p]));
+    const nuevos: any[] = [];
+    const ahora = new Date().toISOString();
+    for (const v of vivos) {
+      const previo = porClave.get(`${v.licitacion_id}|${v.clave}`);
+      if (!previo) {
+        nuevos.push({ licitacion_id: v.licitacion_id, clave: v.clave, sku: texto(v.sku, 80) || null, producto: texto(v.producto, 300) || null, cantidad: v.cantidad, proveedor_ids: v.proveedor_ids, estado: 'pendiente', actualizado_at: ahora });
+        continue;
+      }
+      if (previo.estado !== 'pendiente') continue;
+      const mismosProv = [...v.proveedor_ids].sort().join(',') === [...previo.proveedor_ids].sort().join(',');
+      if (previo.cantidad === v.cantidad && mismosProv) continue;
+      const { error } = await this.db
+        .from('gestion_compras_pedidos_gestionados')
+        .update({ cantidad: v.cantidad, proveedor_ids: v.proveedor_ids, actualizado_at: ahora })
+        .eq('licitacion_id', v.licitacion_id)
+        .eq('clave', v.clave)
+        .eq('estado', 'pendiente');
+      if (error) this.logger.warn(`Gestión de compras: no se pudo actualizar el pedido ${v.licitacion_id}/${v.clave}: ${error.message}`);
+      else Object.assign(previo, { cantidad: v.cantidad, proveedor_ids: v.proveedor_ids });
+    }
+    if (!nuevos.length) return existentes;
+    // ignoreDuplicates: si dos pantallas registran a la vez, gana la primera y nada se pisa.
+    const { data, error } = await this.db
+      .from('gestion_compras_pedidos_gestionados')
+      .upsert(nuevos, { onConflict: 'licitacion_id,clave', ignoreDuplicates: true })
+      .select('licitacion_id, clave, sku, producto, cantidad, proveedor_ids, created_at');
+    if (error) {
+      this.logger.warn(`Gestión de compras: no se pudieron registrar ${nuevos.length} pedidos del consolidado: ${error.message}`);
+      return existentes;
+    }
+    const agregados: PedidoRegistrado[] = ((data || []) as any[]).map((f) => ({
+      licitacion_id: Number(f.licitacion_id), clave: String(f.clave), sku: f.sku || null, producto: f.producto || null,
+      cantidad: f.cantidad != null ? Number(f.cantidad) : null, proveedor_id: null,
+      proveedor_ids: Array.isArray(f.proveedor_ids) ? f.proveedor_ids.map(Number) : [], estado: 'pendiente',
+      usuario_email: null, created_at: f.created_at || ahora, gestionado_at: null,
+    }));
+    return [...existentes, ...agregados];
   }
 
   /* Marca (o desmarca) un pedido como gestionado. */
@@ -207,14 +279,19 @@ export class GestionComprasExtrasService {
       if (this.sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql en Supabase.');
       throw new BadRequestException(String(error?.message || 'No se pudo guardar.'));
     };
+    const { registro } = await this.pedidosGestionados();
     if (!gestionado) {
-      const { error } = await tabla.delete().eq('licitacion_id', licId).eq('clave', clave);
+      // (2026-12-14) Con el registro, «Deshacer» lo devuelve a pendiente: sigue en el consolidado.
+      const { error } = registro
+        ? await tabla.update({ estado: 'pendiente', gestionado_at: null, usuario_email: null, proveedor_id: null, actualizado_at: new Date().toISOString() }).eq('licitacion_id', licId).eq('clave', clave)
+        : await tabla.delete().eq('licitacion_id', licId).eq('clave', clave);
       if (error) sinMigracion(error);
       return { licitacion_id: licId, clave, gestionado: false };
     }
     const proveedorId = Number(body?.proveedor_id) > 0 ? Number(body.proveedor_id) : null;
     const cantidad = Number(body?.cantidad);
-    const fila = {
+    const ahora = new Date().toISOString();
+    const fila: Record<string, any> = {
       licitacion_id: licId,
       clave,
       sku: texto(body?.sku, 80) || null,
@@ -222,14 +299,17 @@ export class GestionComprasExtrasService {
       proveedor_id: proveedorId,
       cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : null,
       usuario_email: email || null,
+      ...(registro ? { estado: 'gestionado', gestionado_at: ahora, actualizado_at: ahora } : {}),
     };
+    // La cantidad registrada se conserva si la pantalla no manda una (pedido ya sin faltante).
+    if (fila.cantidad == null) delete fila.cantidad;
     const { data, error } = await this.db
       .from('gestion_compras_pedidos_gestionados')
       .upsert(fila, { onConflict: 'licitacion_id,clave' })
-      .select('licitacion_id, clave, proveedor_id, usuario_email, created_at')
+      .select(registro ? 'licitacion_id, clave, proveedor_id, usuario_email, created_at, gestionado_at' : 'licitacion_id, clave, proveedor_id, usuario_email, created_at')
       .single();
     if (error) sinMigracion(error);
-    return { ...(data as any), gestionado: true };
+    return { ...(data as any), gestionado_at: (data as any)?.gestionado_at || (data as any)?.created_at || ahora, gestionado: true };
   }
 
   /* Alta rápida de un proveedor desde Gestión de compras (solo lo esencial; el resto se completa en Proveedores). */
