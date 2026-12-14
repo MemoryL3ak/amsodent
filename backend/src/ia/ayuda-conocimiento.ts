@@ -209,6 +209,15 @@ cartas de garantía…): los marcados van en el mismo ZIP, en la carpeta
 Pestaña «Postventa» (desde el 3-12-2026): historia de postventa de la cotización:
 cada solicitud con categoría, estado, responsable, documentos afectados y su
 línea de tiempo; permite levantar una solicitud nueva ya asociada.
+PAGO SIN BOLETA NI FACTURA (desde el 14-12-2026): en una cotización de cliente
+particular, el «Comprobante de Transferencia» y el «Pago con tarjeta» exigen
+elegir la «Boleta / Factura asociada». Los administradores y quien tenga el
+permiso "pago_sin_factura" («Cargar comprobantes de pago sin boleta o factura»,
+asignable en un perfil de permisos desde Usuarios) pueden dejarla vacía: sirve
+para un pago anticipado. El pago queda como anticipo de la cotización y, cuando
+se carga o emite su única boleta o factura, se descuenta de ella; si la cubre,
+queda pagada sola. Al resto le sigue saliendo «Debes asociar el comprobante a
+la boleta o factura del pago».
 
 ### Mercado Público (/licitaciones-disponibles)
 Explorador de la API de Mercado Público (búsqueda por texto, región, estado,

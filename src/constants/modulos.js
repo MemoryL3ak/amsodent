@@ -39,6 +39,9 @@ export const MODULOS = [
   // (2026-11-26) Postventa: reclamos de clientes y su gestión (NC, otra factura,
   // guía). Cada uno ve los suyos; con «Ver todas las cotizaciones», todos.
   { key: "postventa", label: "Postventa (reclamos de clientes y su gestión)", grupo: "Post-venta" },
+  // (2026-12-14) Cargar en la cotización un comprobante de pago sin boleta ni
+  // factura todavía (pago anticipado de un cliente particular).
+  { key: "pago_sin_factura", label: "Cargar comprobantes de pago sin boleta o factura (pago anticipado)", grupo: "Post-venta" },
   { key: "mi_correo", label: "Mi Correo", grupo: "Comunicación" },
   { key: "chat", label: "Chat Grupal", grupo: "Comunicación" },
   // "Resumen canales" se fusionó dentro de Definición de metas (2026-09):

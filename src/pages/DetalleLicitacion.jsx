@@ -583,6 +583,10 @@ export default function EditarLicitacion() {
   const [rol, setRol] = useState(null);
   // (2026-10-20) Permiso «ver_costos»: ve el costo (solo lectura) sin ser admin.
   const [verCostos, setVerCostos] = useState(false);
+  /* (2026-12-14) Permiso «pago_sin_factura» (pedido de Ariel para Lisbeth):
+     cargar un comprobante de transferencia o un pago con tarjeta sin boleta ni
+     factura todavía. Los administradores lo tienen siempre. */
+  const [pagoSinFacturaPerfil, setPagoSinFacturaPerfil] = useState(false);
   const [miCorreo, setMiCorreo] = useState("");
   const esAdmin = useMemo(() => {
     const r = (rol ?? "").toString().trim().toLowerCase();
@@ -595,6 +599,7 @@ export default function EditarLicitacion() {
     const e = (miCorreo || "").trim().toLowerCase();
     return APROBADORES_AUTORIZADOS.includes(e);
   }, [esAdmin, miCorreo]);
+  const puedePagoSinFactura = esAdmin || pagoSinFacturaPerfil;
   /* (2026-10-07) Guía de despacho desde la cotización. Al quedar adjudicada se
      habilita "Emitir guía de despacho" (desde 2026-10-15, para cualquier
      usuario: `puede_guia`; antes solo quien emite facturas). Con orden de
@@ -1075,6 +1080,7 @@ export default function EditarLicitacion() {
 
         setRol(profile.rol ?? null);
         setVerCostos(Array.isArray(profile.permisos) && profile.permisos.includes("ver_costos"));
+        setPagoSinFacturaPerfil(Array.isArray(profile.permisos) && profile.permisos.includes("pago_sin_factura"));
         setMiCorreo(profile.email || "");
 
         setVendedorCorreo((prev) => prev || profile.email || "");
@@ -1586,7 +1592,9 @@ export default function EditarLicitacion() {
       }
     }
 
-    if ((tipo === "comprobante_pago" || tipo === "webpay") && !docDerivaDeId) {
+    // (2026-12-14) Con el permiso «pago_sin_factura» el pago puede ir sin
+    // boleta ni factura (pago anticipado); si se elige una, debe ser válida.
+    if ((tipo === "comprobante_pago" || tipo === "webpay") && !docDerivaDeId && !puedePagoSinFactura) {
       setToast({
         type: "error",
         message: "Debes asociar el comprobante a la boleta o factura del pago.",
@@ -1594,7 +1602,7 @@ export default function EditarLicitacion() {
       return;
     }
 
-    if (tipo === "comprobante_pago" || tipo === "webpay") {
+    if ((tipo === "comprobante_pago" || tipo === "webpay") && docDerivaDeId) {
       const docOrigen = documentos.find(
         (d) => String(d.id) === String(docDerivaDeId)
       );
@@ -5130,7 +5138,9 @@ export default function EditarLicitacion() {
           {(docTipo === "comprobante_pago" || docTipo === "webpay") && (
             <>
               <div className="md:col-span-3">
-                <label className="block text-sm font-medium text-gray-700 mb-1">Boleta / Factura asociada *</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Boleta / Factura asociada {puedePagoSinFactura ? <span className="font-normal text-gray-500">(opcional)</span> : "*"}
+                </label>
                 <Select
                   options={opcionesDerivaSelect}
                   styles={{
@@ -5149,7 +5159,7 @@ export default function EditarLicitacion() {
                       height: "38px",
                     }),
                   }}
-                  placeholder="Buscar boleta/factura"
+                  placeholder={puedePagoSinFactura ? "Sin boleta/factura todavía" : "Buscar boleta/factura"}
                   menuPortalTarget={document.body}
                   isSearchable={true}
                   filterOption={filtrarPorTerminos}
@@ -5161,6 +5171,11 @@ export default function EditarLicitacion() {
                   }
                   onChange={(op) => setDocDerivaDeId(op?.value || "")}
                 />
+                {puedePagoSinFactura && !docDerivaDeId && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Sin boleta ni factura, el pago queda como anticipo de la cotización y se descuenta de la que se emita después.
+                  </p>
+                )}
               </div>
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Monto Neto *</label>
