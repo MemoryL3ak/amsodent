@@ -487,37 +487,73 @@ export default function GestionCompras() {
      producto tiene dos proveedores, sale una fila con cada uno). Marcarlo
      gestionado vale para el pedido (cotización × producto), con cualquiera de
      sus proveedores; los gestionados se esconden salvo con «Ver gestionados». */
+  /* (2026-12-14) Reclamo de Ariel: «el consolidado se está separando
+     inmediatamente sin que se dé el cierre por el botón». Antes la fila vivía
+     solo mientras a la cotización le faltara el producto: al llegar stock o
+     despacharse, desaparecía sola. Ahora el servidor REGISTRA cada pedido al
+     aparecer (`datos.pedidos`, estado pendiente/gestionado) y aquí se muestran
+     los registrados aunque hoy ya no falte nada («Ya sin faltante», con la
+     última cantidad que faltaba). Salen solo con «Pedido Gestionado». Sin la
+     migración 20261214 (`pedidos_registro` false) queda el cálculo en vivo. */
   const [verGestionados, setVerGestionados] = useState(false);
   const [marcandoPedido, setMarcandoPedido] = useState(null);
   const consolidado = useMemo(() => {
-    const gestionados = new Map((datos?.pedidos_gestionados || []).map((g) => [`${g.licitacion_id}|${g.clave}`, g]));
+    const registro = datos?.pedidos_registro === true;
+    const registrados = registro ? datos?.pedidos || [] : [];
+    const gestionados = new Map(
+      registro
+        ? registrados.filter((g) => g.estado === "gestionado").map((g) => [`${g.licitacion_id}|${g.clave}`, { ...g, created_at: g.gestionado_at || g.created_at }])
+        : (datos?.pedidos_gestionados || []).map((g) => [`${g.licitacion_id}|${g.clave}`, g]),
+    );
     const cotPorId = new Map((datos?.cotizaciones || []).map((c) => [c.id, c]));
     const proveedorPorId = new Map(proveedores.map((p) => [p.id, p]));
-    const filas = [];
-    const conProveedor = new Set();
+    const compraPorClave = new Map(comprasEntidad.map((e) => [e.clave, e]));
+    const validos = (ids) => (ids || []).filter((id) => nombreProveedor.has(id));
+    // Pedidos: cotización × producto. Primero los vivos; después los registrados que ya no están vivos.
+    const pedidos = new Map();
     for (const e of comprasEntidad) {
-      const provs = (e.proveedores || []).filter((id) => nombreProveedor.has(id));
+      const provs = validos(e.proveedores);
       if (!provs.length) continue;
       for (const cid of e.cotizaciones || []) {
-        const c = cotPorId.get(cid);
-        const p = (c?.productos || []).find((x) => x.clave === e.clave);
-        const falta = Number(p?.falta) || 0;
-        if (!(falta > 0)) continue;
-        const gestionado = gestionados.get(`${cid}|${e.clave}`) || null;
-        for (const id of provs) {
-          conProveedor.add(id);
-          filas.push({
-            id: `${id}|${cid}|${e.clave}`,
-            proveedor_id: id,
-            proveedor: proveedorPorId.get(id),
-            cot: c,
-            e,
-            falta,
-            valor: e.costo ? Math.round(e.costo * falta) : null,
-            otros: provs.filter((x) => x !== id),
-            gestionado,
-          });
-        }
+        const p = (cotPorId.get(cid)?.productos || []).find((x) => x.clave === e.clave);
+        const faltaVivo = Number(p?.falta) || 0;
+        if (faltaVivo > 0) pedidos.set(`${cid}|${e.clave}`, { cid, e, faltaVivo, cantidad: faltaVivo, provs });
+      }
+    }
+    for (const r of registrados) {
+      const k = `${r.licitacion_id}|${r.clave}`;
+      if (pedidos.has(k)) continue;
+      const p = (cotPorId.get(r.licitacion_id)?.productos || []).find((x) => x.clave === r.clave);
+      const viva = compraPorClave.get(r.clave);
+      const e = viva || {
+        clave: r.clave, sku: r.sku || p?.sku || "", producto: r.producto || p?.producto || r.clave,
+        producto_id: p?.producto_id ?? null, costo: p?.costo ?? null, en_catalogo: p ? p.en_catalogo : true, sin_sku: !(r.sku || p?.sku),
+      };
+      const provs = validos(viva?.proveedores).length ? validos(viva.proveedores) : validos(r.proveedor_ids).length ? validos(r.proveedor_ids) : validos([r.proveedor_id]);
+      if (!provs.length) continue;
+      const faltaVivo = Number(p?.falta) || 0;
+      pedidos.set(k, { cid: r.licitacion_id, e, faltaVivo, cantidad: faltaVivo > 0 ? faltaVivo : Number(r.cantidad) || 0, provs });
+    }
+    const filas = [];
+    const conProveedor = new Set();
+    for (const [k, x] of pedidos) {
+      const c = cotPorId.get(x.cid) || { id: x.cid, cliente: "", oc: "", productos: [] };
+      const gestionado = gestionados.get(k) || null;
+      for (const id of x.provs) {
+        conProveedor.add(id);
+        filas.push({
+          id: `${id}|${x.cid}|${x.e.clave}`,
+          proveedor_id: id,
+          proveedor: proveedorPorId.get(id),
+          cot: c,
+          e: x.e,
+          falta: x.cantidad,
+          faltaVivo: x.faltaVivo,
+          sinFaltante: !(x.faltaVivo > 0),
+          valor: x.e.costo ? Math.round(x.e.costo * x.cantidad) : null,
+          otros: x.provs.filter((y) => y !== id),
+          gestionado,
+        });
       }
     }
     const nGestionados = filas.filter((x) => x.gestionado).length;
@@ -655,12 +691,21 @@ export default function GestionCompras() {
     setMarcandoPedido(x.id);
     try {
       const r = await api.put("/gestion-compras/pedidos-gestionados", {
-        licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, proveedor_id: x.proveedor_id, cantidad: x.falta, gestionado,
+        licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, proveedor_id: x.proveedor_id,
+        // Ya sin faltante: no se manda cantidad y queda la registrada.
+        ...(x.faltaVivo > 0 ? { cantidad: x.falta } : {}), gestionado,
       });
+      const cuando = r?.gestionado_at || r?.created_at || new Date().toISOString();
+      const esEste = (g) => g.licitacion_id === x.cot.id && g.clave === x.e.clave;
       setDatos((prev) => {
         if (!prev) return prev;
-        const resto = (prev.pedidos_gestionados || []).filter((g) => !(g.licitacion_id === x.cot.id && g.clave === x.e.clave));
-        return { ...prev, pedidos_gestionados: gestionado ? [...resto, { licitacion_id: x.cot.id, clave: x.e.clave, proveedor_id: x.proveedor_id, usuario_email: r?.usuario_email || null, created_at: r?.created_at || new Date().toISOString() }] : resto };
+        const resto = (prev.pedidos_gestionados || []).filter((g) => !esEste(g));
+        const marca = { licitacion_id: x.cot.id, clave: x.e.clave, proveedor_id: x.proveedor_id, usuario_email: r?.usuario_email || null, created_at: cuando };
+        // (2026-12-14) Con el registro, el pedido cambia de estado y sigue en la lista de registrados.
+        const pedidos = (prev.pedidos || []).some(esEste)
+          ? prev.pedidos.map((g) => (esEste(g) ? { ...g, estado: gestionado ? "gestionado" : "pendiente", proveedor_id: gestionado ? x.proveedor_id : null, usuario_email: gestionado ? marca.usuario_email : null, gestionado_at: gestionado ? cuando : null } : g))
+          : gestionado ? [...(prev.pedidos || []), { ...marca, sku: x.e.sku, producto: x.e.producto, cantidad: x.falta, proveedor_ids: [x.proveedor_id], estado: "gestionado", gestionado_at: cuando }] : prev.pedidos;
+        return { ...prev, pedidos, pedidos_gestionados: gestionado ? [...resto, marca] : resto };
       });
       setToast({ type: "success", message: gestionado ? `Pedido de «${x.e.producto}» para la cotización #${x.cot.id} marcado como gestionado.` : "El pedido volvió a quedar pendiente." });
     } catch (err) {
@@ -1021,8 +1066,9 @@ export default function GestionCompras() {
       {pestana === "consolidado" && (
         <div className="gc-leyenda">
           <span className="gc-leyenda-nota">
-            Una fila por pedido: lo que falta comprar de cada producto para cada cotización, con el proveedor elegido en «Por comprar» (un producto con varios proveedores aparece con cada uno). «Pedido Gestionado» lo saca de la lista.
+            Una fila por pedido: lo que falta comprar de cada producto para cada cotización, con el proveedor elegido en «Por comprar» (un producto con varios proveedores aparece con cada uno). Cada pedido queda en la lista hasta marcar «Pedido Gestionado», aunque después llegue stock o se despache.
             {datos?.pedidos_gestionados_listo === false && " Para marcar pedidos gestionados falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql."}
+            {datos?.pedidos_gestionados_listo !== false && datos?.pedidos_registro === false && " Para que los pedidos no salgan solos de la lista falta aplicar la migración 20261214_gestion_compras_pedidos_registro.sql."}
             {consolidado.sinProveedor > 0 && <> <button type="button" className="gc-enlace" onClick={() => setPestana("compras")}>{num(consolidado.sinProveedor)} producto{consolidado.sinProveedor === 1 ? "" : "s"} por comprar todavía no tiene{consolidado.sinProveedor === 1 ? "" : "n"} proveedor</button>.</>}
           </span>
         </div>
@@ -1152,7 +1198,12 @@ export default function GestionCompras() {
                       <NombreProducto p={x.e} />
                       <div className="gc-producto-meta"><span className="gc-sku">{x.e.sku || "Sin SKU"}</span><Etiquetas p={x.e} quiebre={!!x.e.quiebre_id} /></div>
                     </td>
-                    <td className="gc-num"><span className="gc-falta">{num(x.falta)}</span></td>
+                    <td className="gc-num">
+                      <span className="gc-falta">{num(x.falta)}</span>
+                      {x.sinFaltante && !x.gestionado && (
+                        <div><span className="gc-etiqueta gc-etiqueta-aviso gc-sin-faltante" title="Hoy a esta cotización ya no le falta este producto (llegó stock, se despachó o cambió el reparto). Se muestra la última cantidad que faltaba: el pedido sigue aquí hasta marcar «Pedido Gestionado».">Ya sin faltante</span></div>
+                      )}
+                    </td>
                     <td className="gc-num gc-nowrap"><Costo p={x.e} /></td>
                     <td className="gc-num gc-nowrap gc-fuerte">{x.valor ? clp(x.valor) : "—"}</td>
                     <td className="gc-col-solicitud">
