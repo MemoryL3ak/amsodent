@@ -27,6 +27,12 @@ export class PagosProveedoresController {
     return this.pagos.contexto(await this.pagos.usuario(req));
   }
 
+  // (2026-12-17) Marca de la barra lateral: solicitudes nuevas (pendientes de tomar).
+  @Get('marcas')
+  async marcas(@Req() req: any) {
+    return this.pagos.marcas(await this.pagos.usuario(req));
+  }
+
   @Get('ordenes-compra')
   ordenesCompra(@Query('proveedor_id') proveedorId?: string) {
     return this.pagos.ordenesCompraDe(Number(proveedorId));

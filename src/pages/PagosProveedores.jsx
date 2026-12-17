@@ -68,6 +68,11 @@ export default function PagosProveedores() {
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
 
+  // (2026-12-17) La marca de la barra lateral se actualiza al crear, tomar, resolver o eliminar.
+  useEffect(() => {
+    if (pagos) window.dispatchEvent(new Event("pagos-proveedores:marcas"));
+  }, [pagos]);
+
   // Aviso de la campana (?pago=N): abre esa solicitud y quita el parámetro.
   const pedido = Number(params.get("pago")) || null;
   useEffect(() => {
