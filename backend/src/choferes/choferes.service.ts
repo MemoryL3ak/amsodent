@@ -10,6 +10,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { plantillaBienvenidaChofer } from '../correos/correos.templates';
 import { direccionesDe } from '../proveedores/proveedor-direcciones';
+import { BsaleService } from '../bsale/bsale.service';
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12h
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -164,6 +165,7 @@ export class ChoferesService {
   constructor(
     private supabase: SupabaseService,
     private mailings: MailingsService,
+    private bsale: BsaleService,
   ) {}
 
   private get client() {
@@ -768,6 +770,78 @@ export class ChoferesService {
       .filter((v: any) => v.estado !== 'Cancelado')
       .sort((a: any, b: any) => Number(enRuta(b)) - Number(enRuta(a)) || (Number(a.ruta_orden) || 0) - (Number(b.ruta_orden) || 0));
     return { listo: true, fecha: dia, paradas: await this.enriquecerConChofer(paradas) };
+  }
+
+  /* (2026-12-17) Pedido de Ariel: en el PDF de la ruta «se debe visualizar el
+     detalle del pedido que se va a entregar, retirar, etc.». Para las paradas
+     indicadas devuelve los productos y cantidades de cada una:
+     · Despacho con guía: las líneas de la guía en Bsale (lo que realmente sale).
+     · Si Bsale no responde, la guía no está o es una información de despacho
+       sin guía: los productos de la cotización (`fuente: 'cotizacion'`).
+     · Retiros y viajes libres no tienen documento: su detalle es lo que se
+       escribió en «Detalle de la carga», que ya viene en la parada.
+     Se pide solo al exportar, para no cargar la pantalla de la ruta. */
+  async detalleParadas(ids: any) {
+    const viajeIds = [...new Set<string>((Array.isArray(ids) ? ids : []).map((x: any) => String(x || '').trim()).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 100);
+    const detalles: Record<string, { fuente: 'guia' | 'cotizacion'; guia: string | null; cotizacion_id: number | null; items: { sku: string; producto: string; cantidad: number }[] }> = {};
+    if (!viajeIds.length) return { detalles };
+    const { data: viajes, error } = await this.client.from('viajes').select('id, licitacion_documento_id').in('id', viajeIds);
+    if (error) throw new BadRequestException(error.message);
+    const docIds = [...new Set((viajes || []).map((v: any) => Number(v.licitacion_documento_id)).filter(Boolean))];
+    if (!docIds.length) return { detalles };
+    const { data: docs, error: eDocs } = await this.client.from('licitacion_documentos').select('id, licitacion_id, tipo, numero').in('id', docIds);
+    if (eDocs) throw new BadRequestException(eDocs.message);
+    const docPorId = new Map<number, any>((docs || []).map((d: any) => [Number(d.id), d]));
+
+    // Guías: sus líneas en Bsale, de a cuatro a la vez.
+    const numeroDe = (d: any) => (d?.tipo === 'guia_despacho' ? String(d.numero || '').replace(/\D/g, '') : '');
+    const numeros = [...new Set((docs || []).map(numeroDe).filter(Boolean))];
+    const porGuia = new Map<string, { sku: string; producto: string; cantidad: number }[]>();
+    for (let i = 0; i < numeros.length; i += 4) {
+      await Promise.all(
+        numeros.slice(i, i + 4).map(async (n) => {
+          try {
+            const g: any = await this.bsale.guiaDespacho(n);
+            const items = (g?.encontrado && !g?.anulada ? g.items || [] : [])
+              .map((it: any) => ({ sku: String(it.sku || ''), producto: String(it.producto || ''), cantidad: Number(it.cantidad) || 0 }))
+              .filter((it: any) => it.cantidad > 0 && (it.producto || it.sku));
+            if (items.length) porGuia.set(n, items);
+          } catch (e: any) {
+            this.logger.warn(`Ruta: no se pudo leer la guía ${n} en Bsale: ${e?.message || e}`);
+          }
+        }),
+      );
+    }
+
+    // Lo que no salió de Bsale: los productos de la cotización.
+    const sinGuia = (docs || []).filter((d: any) => !porGuia.has(numeroDe(d)));
+    const licIds = [...new Set(sinGuia.map((d: any) => Number(d.licitacion_id)).filter(Boolean))];
+    const porCotizacion = new Map<number, { sku: string; producto: string; cantidad: number }[]>();
+    if (licIds.length) {
+      const { data: items, error: eItems } = await this.client
+        .from('items_licitacion')
+        .select('licitacion_id, sku, producto, cantidad, orden')
+        .in('licitacion_id', licIds)
+        .order('orden', { ascending: true })
+        .range(0, 4999);
+      if (eItems) this.logger.warn(`Ruta: no se pudieron leer los productos de las cotizaciones: ${eItems.message}`);
+      for (const it of (items || []) as any[]) {
+        const l = porCotizacion.get(Number(it.licitacion_id)) || [];
+        l.push({ sku: String(it.sku || '').trim(), producto: String(it.producto || '').trim(), cantidad: Number(it.cantidad) || 0 });
+        porCotizacion.set(Number(it.licitacion_id), l);
+      }
+    }
+
+    for (const v of (viajes || []) as any[]) {
+      const d = docPorId.get(Number(v.licitacion_documento_id));
+      if (!d) continue;
+      const n = numeroDe(d);
+      const deGuia = porGuia.get(n);
+      const items = deGuia || porCotizacion.get(Number(d.licitacion_id)) || [];
+      if (!items.length) continue;
+      detalles[String(v.id)] = { fuente: deGuia ? 'guia' : 'cotizacion', guia: n || null, cotizacion_id: Number(d.licitacion_id) || null, items };
+    }
+    return { detalles };
   }
 
   async guardarRuta(body: any, autorEmail?: string | null) {
