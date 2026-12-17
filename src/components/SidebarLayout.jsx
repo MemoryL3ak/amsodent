@@ -98,6 +98,24 @@ function labelRol(rol) {
   return ROLE_LABELS[key] || key;
 }
 
+/* Número de la marca de un módulo del menú: se pide al entrar, cada 3 minutos y
+   cuando la pantalla del módulo avisa con su evento que algo cambió. */
+function useMarcaModulo(activo, ruta, evento) {
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    if (!activo) return undefined;
+    let vivo = true;
+    const pedir = () => api.get(ruta).then((r) => vivo && setTotal(Number(r?.total) || 0)).catch(() => {});
+    pedir();
+    const id = setInterval(pedir, 3 * 60 * 1000);
+    let espera = null;
+    const alCambiar = () => { clearTimeout(espera); espera = setTimeout(pedir, 800); };
+    window.addEventListener(evento, alCambiar);
+    return () => { vivo = false; clearInterval(id); clearTimeout(espera); window.removeEventListener(evento, alCambiar); };
+  }, [activo, ruta, evento]);
+  return total;
+}
+
 export default function SidebarLayout() {
   const location = useLocation();
   const [perfil, setPerfil] = useState(null);
@@ -216,26 +234,15 @@ export default function SidebarLayout() {
   const esAdmin = rolNorm === "admin" || rolNorm === "administrador";
 
   /* (2026-12-10) Marca en «Postventa»: solicitudes abiertas con un comentario
-     nuevo o algo que espera a la persona (tomarla o responder). Se pide al
-     entrar, cada 3 minutos y cuando la bandeja de Postventa cambia. */
-  const [postventaMarcas, setPostventaMarcas] = useState(0);
-  const permisosPv = Array.isArray(perfil?.permisos) ? perfil.permisos : null;
-  const vePostventa = !!perfil && (esAdmin || (permisosPv || permisosFallback(perfil?.rol)).some((m) => m === "postventa" || m === "gestion_compras"));
-  useEffect(() => {
-    if (!vePostventa) return undefined;
-    let vivo = true;
-    const pedir = () => api.get("/postventa/marcas").then((r) => vivo && setPostventaMarcas(Number(r?.total) || 0)).catch(() => {});
-    pedir();
-    const id = setInterval(pedir, 3 * 60 * 1000);
-    let espera = null;
-    const alCambiar = () => { clearTimeout(espera); espera = setTimeout(pedir, 800); };
-    window.addEventListener("postventa:marcas", alCambiar);
-    return () => { vivo = false; clearInterval(id); clearTimeout(espera); window.removeEventListener("postventa:marcas", alCambiar); };
-  }, [vePostventa]);
+     nuevo o algo que espera a la persona (tomarla o responder). */
   // Permisos efectivos (perfil de permisos o, en su defecto, por rol). El
   // backend (/auth/profile) los entrega; si no, se usa el fallback por rol.
   const permisos = Array.isArray(perfil?.permisos) ? perfil.permisos : permisosFallback(perfil?.rol);
   const puede = (m) => esAdmin || permisos.includes(m);
+  const postventaMarcas = useMarcaModulo(!!perfil && (puede("postventa") || puede("gestion_compras")), "/postventa/marcas", "postventa:marcas");
+  /* (2026-12-17) Marca en «Pagos a proveedores»: solicitudes nuevas que nadie ha
+     tomado. El servidor la entrega solo a quienes gestionan los pagos. */
+  const pagosMarcas = useMarcaModulo(!!perfil && MODULOS_PAGOS_PROVEEDORES.some((m) => puede(m)), "/pagos-proveedores/marcas", "pagos-proveedores:marcas");
 
   // Comercial = solo VENTA: cotizar, clientes y catálogo. Lo relacionado con
   // COMPRAR (proveedores, OC, inventario) se movió al grupo Abastecimiento
@@ -281,7 +288,7 @@ export default function SidebarLayout() {
     puede("proveedores") && { to: "/proveedores", icon: Building2, label: "Proveedores" },
     puede("ordenes_compra") && { to: "/ordenes-compra", icon: FileText, label: "Órdenes de Compra" },
     // (2026-12-03) Pagos a proveedores: solicitar un pago y seguirlo (lo gestionan Ruth y Damaris).
-    MODULOS_PAGOS_PROVEEDORES.some((m) => puede(m)) && { to: "/pagos-proveedores", icon: Banknote, label: "Pagos a proveedores" },
+    MODULOS_PAGOS_PROVEEDORES.some((m) => puede(m)) && { to: "/pagos-proveedores", icon: Banknote, label: "Pagos a proveedores", badge: pagosMarcas, badgeTexto: pagosMarcas === 1 ? "1 solicitud nueva por tomar" : `${pagosMarcas} solicitudes nuevas por tomar` },
     // Inventario mueve stock y valorización a costo: solo administración.
     // (2026-10-14) Inventario por permiso (ventas lo ve sin KPIs ni acciones), no solo admin.
     puede("inventario") && { to: "/inventario", icon: Boxes, label: "Inventario" },
@@ -376,14 +383,14 @@ export default function SidebarLayout() {
 
   // Ítem hoja del menú (o hijo anidado si `nested`).
   function NavLeaf({ item, nested }) {
-    const { to, icon: Icon, label: itemLabel, badge } = item;
+    const { to, icon: Icon, label: itemLabel, badge, badgeTexto } = item;
     return (
       <Link
         to={to}
         onClick={(e) => onNavClick(e, to)}
         className={`nav-item ${nested ? "nav-item-child" : ""} ${isActive(to) ? "is-active" : ""}`}
         data-label={itemLabel}
-        title={itemLabel}
+        title={badge > 0 && badgeTexto ? `${itemLabel}: ${badgeTexto}` : itemLabel}
       >
         <Icon size={nested ? 15 : 16} className="nav-icon" />
         <span className="nav-item-label">{itemLabel}</span>

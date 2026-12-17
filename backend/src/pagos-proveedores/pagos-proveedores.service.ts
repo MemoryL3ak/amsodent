@@ -300,6 +300,19 @@ export class PagosProveedoresService {
       .map((o) => ({ id: Number(o.id), numero: Number(o.numero), fecha_emision: o.fecha_emision ? String(o.fecha_emision).slice(0, 10) : null, total: Number(o.total) || 0 }));
   }
 
+  /* (2026-12-17) Pedido de Ariel: «cuando existan nuevas solicitudes de pago a
+     proveedores, mostrar una marca en la sidebar del módulo». Nueva = pendiente,
+     nadie la ha tomado todavía: la marca baja al tomarla, resolverla o
+     eliminarla. Es solo para quienes las gestionan; quien solo pide pagos no
+     tiene nada que tomar. Nunca falla: sin datos, no hay marca. */
+  async marcas(u: UsuarioCtx): Promise<{ total: number; urgentes: number }> {
+    if (!esGestor(u)) return { total: 0, urgentes: 0 };
+    const { data, error } = await this.db.from(T_PAGOS).select('id, prioridad').eq('estado', 'pendiente').limit(500);
+    if (error) return { total: 0, urgentes: 0 };
+    const filas = (data || []) as any[];
+    return { total: filas.length, urgentes: filas.filter((p) => p.prioridad === 'urgente').length };
+  }
+
   /* ── Tablero ──────────────────────────────────────────────────────────── */
   async listar(u: UsuarioCtx) {
     let q = this.db.from(T_PAGOS).select('*').order('id', { ascending: false }).limit(500);

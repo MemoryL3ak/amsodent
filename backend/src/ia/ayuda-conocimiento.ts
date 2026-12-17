@@ -260,6 +260,9 @@ y contabilidad.
   registran el pago (fecha, medio, N° de comprobante, comprobante adjunto) o
   las rechazan con motivo; una resuelta se puede reabrir. Los demás solo ven
   las solicitudes que pidieron.
+· Marca en el menú (desde el 17-12-2026): «Pagos a proveedores» lleva en la
+  barra lateral el número de solicitudes nuevas por tomar (pendientes). La ven
+  Ruth, Damaris y administración; baja al tomarlas, resolverlas o eliminarlas.
 · Avisos: la solicitud nueva llega a Ruth y Damaris en la campana y con ventana
   emergente; quien la pidió recibe aviso cuando se toma, paga, rechaza,
   reabre o comenta. No se envía correo.
@@ -583,9 +586,10 @@ NOVEDADES nov 2026:
 - PROVEEDORES POR PRODUCTO: en «Por comprar», la columna «Proveedores» permite
   elegir uno o MÁS proveedores para cada producto (se guarda al marcar; desde
   el mismo desplegable se agrega un proveedor nuevo con su razón social).
-- Pestaña «CONSOLIDADO COMPRAS»: esa selección agrupada por proveedor: qué
-  productos comprarle, unidades y valor estimado; al desplegarlo se ven sus
-  productos y con qué otros proveedores se cotiza cada uno. Avisa cuántos
+- Pestaña «CONSOLIDADO COMPRAS»: una fila por pedido (producto × cotización)
+  con TODOS sus proveedores elegidos, cantidad y valor estimado. No se separa
+  por proveedor hasta marcar «Pedido Gestionado» (desde el 17-12-2026): si hay
+  varios se pregunta con cuál se gestionó y queda con ese. Avisa cuántos
   productos por comprar siguen sin proveedor.
 - «DECLARAR QUIEBRE DE STOCK» (botón arriba): se elige un producto con despacho
   pendiente y, opcionalmente, motivo, fecha estimada de reposición y un
@@ -2049,7 +2053,7 @@ girasol 🌻). Hoy ayuda en:
     plataforma usan el calendario propio (no el del navegador).
   · ACTUALIZACIÓN DE PRECIOS: el filtro de marca es de selección múltiple y
     se puede escribir para buscar.
-  · GESTIÓN DE COMPRAS: «Consolidado Compras» → botón «PDF» de cada proveedor
+  · GESTIÓN DE COMPRAS: «Consolidado Compras» → botón «PDF» de cada pedido
     (solicitud de compra con los datos del proveedor y productos y cantidades,
     sin precios). La pestaña «Cotizaciones» ya no muestra las de clientes
     particulares (no se borraron). Filtro «Orden de compra»: con OC, sin OC o
@@ -2101,7 +2105,7 @@ girasol 🌻). Hoy ayuda en:
   · GESTIÓN DE COMPRAS: en «Por comprar», «Ticket postventa» por producto (si
     está en varias cotizaciones se elige cuál); el ticket queda a cargo de
     quien CREÓ la cotización, con el producto marcado. «Consolidado Compras»
-    tiene UNA FILA POR PEDIDO (producto × cotización × proveedor), con «PDF» y
+    tiene UNA FILA POR PEDIDO (producto × cotización), con «PDF» y
     «Pedido Gestionado» (sale de la lista; «Ver gestionados» / «Deshacer»).
     Desde el 14-12-2026 el pedido queda registrado al aparecer y SOLO sale con
     «Pedido Gestionado»: si llega stock o se despacha antes, sigue en la lista
