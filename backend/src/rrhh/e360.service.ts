@@ -400,6 +400,9 @@ export class E360Service {
       pares: body?.pares !== false,
       reportes: body?.reportes !== false,
       max_pares: body?.max_pares != null ? Math.max(0, Math.min(10, num(body.max_pares))) : ciclo.config.max_pares,
+      // Por defecto todos los evaluados del ciclo se evalúan entre sí; el tope
+      // por persona solo rige cuando se pide explícitamente.
+      pares_todos: body?.pares_todos != null ? body.pares_todos === true : body?.max_pares == null,
     };
   }
 
@@ -458,6 +461,7 @@ export class E360Service {
       throw new BadRequestException('El ciclo está cerrado: reábrelo para cambiar la matriz.');
     }
     const evaluado = num(body?.evaluado_id);
+    if (Array.isArray(body?.evaluador_ids)) return this.crearAsignaciones(id, evaluado, body);
     const evaluador = num(body?.evaluador_id);
     let relacion = String(body?.relacion || '');
     if (!evaluado || !evaluador) throw new BadRequestException('Falta el evaluado o el evaluador.');
@@ -482,6 +486,40 @@ export class E360Service {
       this.error(error);
     }
     return data;
+  }
+
+  // Varios evaluadores de una vez para un mismo evaluado (el «Todos» de la
+  // ventana «Agregar evaluador»). Quien ya lo evalúa en el ciclo se salta: no
+  // se le cambia la relación ni se toca lo que haya respondido.
+  private async crearAsignaciones(id: number, evaluado: number, body: any) {
+    const relacion = String(body?.relacion || '');
+    if (!evaluado) throw new BadRequestException('Falta el evaluado.');
+    if (!esRelacion(relacion) || relacion === 'auto') {
+      throw new BadRequestException('Relación inválida para agregar varios evaluadores.');
+    }
+    const pedidos = [...new Set((body.evaluador_ids as any[]).map((x) => num(x)).filter((x) => x && x !== evaluado))];
+    if (!pedidos.length) throw new BadRequestException('Elige quién evalúa.');
+    const [evaluados, existentes] = await Promise.all([
+      this.evaluadosDe(id),
+      this.asignacionesDe(id, 'id, evaluado_id, evaluador_id'),
+    ]);
+    if (!evaluados.some((e: any) => Number(e.empleado_id) === evaluado)) {
+      throw new BadRequestException('Esa persona no participa como evaluada en este ciclo.');
+    }
+    const ya = new Set(
+      existentes.filter((a: any) => Number(a.evaluado_id) === evaluado).map((a: any) => Number(a.evaluador_id)),
+    );
+    const nuevos = pedidos.filter((x) => !ya.has(x));
+    if (nuevos.length) {
+      const { error } = await this.db
+        .from('rrhh_e360_asignaciones')
+        .upsert(
+          nuevos.map((evaluador_id) => ({ ciclo_id: id, evaluado_id: evaluado, evaluador_id, relacion })),
+          { onConflict: 'ciclo_id,evaluado_id,evaluador_id', ignoreDuplicates: true },
+        );
+      if (error) this.error(error);
+    }
+    return { agregadas: nuevos.length, ya_existian: pedidos.length - nuevos.length };
   }
 
   private async asignacion(id: number) {

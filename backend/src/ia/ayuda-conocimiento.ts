@@ -1561,6 +1561,19 @@ por día sobre los marcajes), Evaluaciones, Evaluación 360°, Solicitudes
 (aprobar/rechazar vacaciones y permisos de Mi Ficha) y Prevención (D.S. 44:
 checklist y registro art. 72).
 
+FICHAS DESDE USUARIOS (nov 2026). Todo Recursos Humanos (Evaluación 360°,
+liquidaciones, asistencia) lista las FICHAS activas de Trabajadores, no las
+cuentas de usuario: si alguien «no aparece» al elegir personas evaluadas, es
+porque tiene cuenta pero no ficha. El botón «Fichas desde usuarios» (pestaña
+Trabajadores) o «Crear fichas desde usuarios» (Evaluación 360° > Participantes y
+matriz) abre una simulación con cada usuario sin ficha; se desmarca a quien no
+corresponda (cuentas compartidas, externos; las bloqueadas parten desmarcadas) y
+al confirmar se crean las fichas activas con nombre, correo y cargo de la firma.
+Si ya existe una ficha sin correo con el mismo nombre, solo le pone el correo en
+vez de duplicarla. Nunca borra ni cambia otros datos. Después hay que completar
+área, jefatura y sueldo en cada ficha: con sueldo 0, la generación masiva de
+liquidaciones crea un borrador en cero para esa persona.
+
 EVALUACIÓN 360° (pestaña de Recursos Humanos, nov 2026; solo admin). Cada
 persona se autoevalúa y recibe la evaluación de su jefatura, sus pares y su
 equipo a cargo, junto con el cumplimiento de sus objetivos. Se trabaja por
@@ -1580,9 +1593,17 @@ empezado a responder.
   un ciclo. Con el ciclo ya iniciado el instrumento y el anonimato quedan fijos;
   solo se ajustan ponderaciones, niveles y datos del ciclo.
 - Participantes y matriz: se eligen los evaluados; «Simular matriz» propone
-  quién evalúa a quién desde la jefatura y el área de cada ficha y «Aplicar» la
-  guarda (solo agrega, nunca borra). Avisa las fichas sin jefatura o sin correo:
-  sin correo no se puede responder. Se ajusta a mano con + y x.
+  quién evalúa a quién y «Aplicar» la guarda (solo agrega, nunca borra). La
+  jefatura y el equipo salen de la jefatura de cada ficha. PARES: por defecto
+  «Pares por persona» está en «Todos», es decir, todas las personas evaluadas
+  del ciclo se evalúan entre sí (menos su jefatura y su equipo, que ya la
+  evalúan en su columna); no depende de la jefatura ni del área. Con «Hasta N»
+  se limita a N pares y ahí sí se eligen entre quienes comparten jefatura (o
+  área). Avisa las fichas sin jefatura o sin correo: sin correo no se puede
+  responder. Se ajusta a mano con + y x: el + de cada columna abre «Agregar
+  evaluador», donde «Quién evalúa» permite marcar a varias personas o la fila
+  «Todos» y agregarlas de una vez (a quien ya evalúa a esa persona no se le
+  cambia nada).
 - Objetivos: por persona, con indicador, unidad (porcentaje, número, monto,
   sí/no), meta, valor real y peso; «menos es mejor» para reclamos o atrasos.
   Cumplimiento = real ÷ meta, con tope de 120 %; quien no tiene objetivos

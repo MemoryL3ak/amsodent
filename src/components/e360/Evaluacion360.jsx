@@ -9,6 +9,7 @@ import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import MultiSelect from "../ui/MultiSelect";
 import InformeE360 from "./InformeE360";
+import FichasDesdeUsuarios from "../FichasDesdeUsuarios";
 import {
   Modal, Campo, Interruptor, Persona, RelChip, PillEstado, NivelPill, Avance, Calor, useTooltip,
   RELACIONES, REL, ESTADOS_CICLO, ESTADOS_FORM, FLUJO, PLANTILLAS, UNIDADES, TEXTO_OSCURO_SOBRE,
@@ -89,14 +90,14 @@ function Kpi({ icono: Icono, label, valor, sub }) {
 // ============================================================================
 // Raíz: lista de ciclos ↔ detalle de un ciclo
 // ============================================================================
-export default function Evaluacion360({ empleados = [], notificar }) {
+export default function Evaluacion360({ empleados = [], notificar, recargarEmpleados }) {
   const avisar = useMemo(() => notificar || (() => {}), [notificar]);
   const [abierto, setAbierto] = useState(null);
 
   return (
     <div className="e360">
       {abierto ? (
-        <CicloDetalle id={abierto} empleados={empleados} avisar={avisar} onVolver={() => setAbierto(null)} />
+        <CicloDetalle id={abierto} empleados={empleados} recargarEmpleados={recargarEmpleados} avisar={avisar} onVolver={() => setAbierto(null)} />
       ) : (
         <ListaCiclos avisar={avisar} onAbrir={setAbierto} />
       )}
@@ -289,7 +290,7 @@ const TABS = [
   { key: "resultados", label: "Resultados", icono: BarChart3 },
 ];
 
-function CicloDetalle({ id, empleados, avisar, onVolver }) {
+function CicloDetalle({ id, empleados, recargarEmpleados, avisar, onVolver }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("instrumento");
@@ -431,7 +432,7 @@ function CicloDetalle({ id, empleados, avisar, onVolver }) {
       </div>
 
       {tab === "instrumento" && <TabInstrumento ciclo={ciclo} avisar={avisar} recargar={cargar} />}
-      {tab === "matriz" && <TabMatriz datos={datos} empleados={empleados} nombre={nombre} porId={porId} avisar={avisar} recargar={cargar} />}
+      {tab === "matriz" && <TabMatriz datos={datos} empleados={empleados} recargarEmpleados={recargarEmpleados} nombre={nombre} porId={porId} avisar={avisar} recargar={cargar} />}
       {tab === "objetivos" && <TabObjetivos datos={datos} nombre={nombre} porId={porId} avisar={avisar} recargar={cargar} />}
       {tab === "seguimiento" && <TabSeguimiento datos={datos} nombre={nombre} porId={porId} avisar={avisar} recargar={cargar} />}
       {tab === "resultados" && <TabResultados datos={datos} avisar={avisar} />}
@@ -710,17 +711,19 @@ function TabInstrumento({ ciclo, avisar, recargar }) {
 // ============================================================================
 // Participantes y matriz
 // ============================================================================
-function TabMatriz({ datos, empleados, nombre, porId, avisar, recargar }) {
+function TabMatriz({ datos, empleados, recargarEmpleados, nombre, porId, avisar, recargar }) {
   const { ciclo, evaluados, asignaciones } = datos;
   const bloqueado = ["cerrado", "publicado"].includes(ciclo.estado);
   const idsActuales = useMemo(() => evaluados.map((e) => Number(e.empleado_id)), [evaluados]);
   const [seleccion, setSeleccion] = useState(idsActuales);
-  const [opciones, setOpciones] = useState({ auto: true, jefatura: true, pares: true, reportes: true, max_pares: ciclo.config.max_pares });
+  // Pares: por defecto todos los evaluados del ciclo se evalúan entre sí.
+  const [opciones, setOpciones] = useState({ auto: true, jefatura: true, pares: true, reportes: true, pares_todos: true, max_pares: ciclo.config.max_pares });
   const [sim, setSim] = useState(null);
   const [ocupado, setOcupado] = useState("");
   const [forzar, setForzar] = useState(false);
   const [agregar, setAgregar] = useState(null);
   const [quitar, setQuitar] = useState(null);
+  const [fichas, setFichas] = useState(false);
 
   useEffect(() => { setSeleccion(idsActuales); }, [idsActuales]);
 
@@ -761,10 +764,13 @@ function TabMatriz({ datos, empleados, nombre, porId, avisar, recargar }) {
   }
 
   async function crearAsignacion() {
-    if (!agregar.evaluador_id) { avisar({ type: "error", message: "Elige quién evalúa." }); return; }
+    const esAuto = agregar.relacion === "auto";
+    if (!esAuto && agregar.evaluador_ids.length === 0) { avisar({ type: "error", message: "Elige quién evalúa." }); return; }
     setOcupado("agregar");
     try {
-      await api.post(`/rrhh/e360/ciclos/${ciclo.id}/asignaciones`, agregar);
+      await api.post(`/rrhh/e360/ciclos/${ciclo.id}/asignaciones`, esAuto
+        ? { evaluado_id: agregar.evaluado_id, relacion: "auto", evaluador_id: agregar.evaluado_id }
+        : { evaluado_id: agregar.evaluado_id, relacion: agregar.relacion, evaluador_ids: agregar.evaluador_ids });
       setAgregar(null);
       await recargar();
     } catch (e) { avisar({ type: "error", message: e?.message || "No se pudo agregar." }); }
@@ -808,23 +814,37 @@ function TabMatriz({ datos, empleados, nombre, porId, avisar, recargar }) {
           </button>
         </div>
         {bloqueado && <div className="e360-ayuda" style={{ marginTop: 8 }}>El ciclo está cerrado: reábrelo para cambiar participantes o la matriz.</div>}
+        {!bloqueado && (
+          <div className="e360-ayuda" style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ flex: "1 1 260px" }}>
+              Aquí aparecen las fichas activas de Trabajadores ({activos.length}), no las cuentas de usuario. ¿Falta alguien que sí usa el sistema?
+            </span>
+            <button type="button" className="e360-btn e360-btn-sec" onClick={() => setFichas(true)}>
+              <Users size={14} /> Crear fichas desde usuarios
+            </button>
+          </div>
+        )}
       </Tarjeta>
+
+      {fichas && <FichasDesdeUsuarios avisar={avisar} onClose={() => setFichas(false)} onListo={recargarEmpleados} />}
 
       {idsActuales.length > 0 && !bloqueado && (
         <Tarjeta icono={Wand2} titulo="Armar la matriz automáticamente"
-          sub="Usa la jefatura y el área de cada ficha. Solo AGREGA lo que falta: nunca borra evaluaciones existentes. Primero se simula; nada se guarda hasta que lo apliques.">
+          sub="Usa la jefatura de cada ficha; como pares van todos los evaluados, salvo que pongas un tope. Solo AGREGA lo que falta: nunca borra evaluaciones existentes. Primero se simula; nada se guarda hasta que lo apliques.">
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div className="e360-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14 }}>
               <Interruptor checked={opciones.auto} onChange={(v) => setOp({ auto: v })} titulo="Autoevaluación" detalle="Cada evaluado se evalúa a sí mismo." />
               <Interruptor checked={opciones.jefatura} onChange={(v) => setOp({ jefatura: v })} titulo="Jefatura → trabajador" detalle="La jefatura de la ficha evalúa a su reporte." />
               <Interruptor checked={opciones.reportes} onChange={(v) => setOp({ reportes: v })} titulo="Equipo → jefatura" detalle="Cada reporte directo evalúa a su jefatura." />
-              <Interruptor checked={opciones.pares} onChange={(v) => setOp({ pares: v })} titulo="Entre pares" detalle="Quienes comparten jefatura (o área) se evalúan entre sí." />
+              <Interruptor checked={opciones.pares} onChange={(v) => setOp({ pares: v })} titulo="Entre pares"
+                detalle={opciones.pares_todos ? "Todas las personas evaluadas del ciclo se evalúan entre sí." : "Quienes comparten jefatura (o área) se evalúan entre sí."} />
             </div>
             <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
               {opciones.pares && (
                 <Campo label="Pares por persona" style={{ width: 170 }}>
-                  <DropdownSelect value={opciones.max_pares} onChange={(v) => setOp({ max_pares: Number(v) })} minWidth={170}
-                    options={[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: `Hasta ${n}` }))} />
+                  <DropdownSelect value={opciones.pares_todos ? "todos" : opciones.max_pares} minWidth={170}
+                    onChange={(v) => setOp(v === "todos" ? { pares_todos: true } : { pares_todos: false, max_pares: Number(v) })}
+                    options={[{ value: "todos", label: "Todos" }, ...[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: `Hasta ${n}` }))]} />
                 </Campo>
               )}
               <button type="button" className="e360-btn e360-btn-sec" disabled={ocupado === "simular"} onClick={simular}>
@@ -901,7 +921,7 @@ function TabMatriz({ datos, empleados, nombre, porId, avisar, recargar }) {
                             ))}
                             {!bloqueado && (r.key !== "auto" || suyas.length === 0) && (
                               <button type="button" className="e360-mas" title={`Agregar ${r.label.toLowerCase()}`}
-                                onClick={() => setAgregar({ evaluado_id: f.id, relacion: r.key, evaluador_id: r.key === "auto" ? f.id : "" })}>
+                                onClick={() => setAgregar({ evaluado_id: f.id, relacion: r.key, evaluador_ids: [] })}>
                                 <Plus size={13} />
                               </button>
                             )}
@@ -922,15 +942,19 @@ function TabMatriz({ datos, empleados, nombre, porId, avisar, recargar }) {
         <Modal titulo={`Agregar evaluador para ${nombre(agregar.evaluado_id)}`} ancho={460} onClose={() => setAgregar(null)}
           pie={<>
             <button type="button" className="e360-btn e360-btn-sec" onClick={() => setAgregar(null)}>Cancelar</button>
-            <button type="button" className="e360-btn e360-btn-pri" disabled={ocupado === "agregar"} onClick={crearAsignacion}>Agregar</button>
+            <button type="button" className="e360-btn e360-btn-pri" disabled={ocupado === "agregar" || (agregar.relacion !== "auto" && agregar.evaluador_ids.length === 0)} onClick={crearAsignacion}>
+              {ocupado === "agregar" ? "Agregando…" : agregar.relacion !== "auto" && agregar.evaluador_ids.length > 1 ? `Agregar ${agregar.evaluador_ids.length}` : "Agregar"}
+            </button>
           </>}>
           <Campo label="Relación con el evaluado">
-            <DropdownSelect value={agregar.relacion} onChange={(v) => setAgregar((a) => ({ ...a, relacion: v, evaluador_id: v === "auto" ? a.evaluado_id : (a.evaluador_id === a.evaluado_id ? "" : a.evaluador_id) }))}
+            <DropdownSelect value={agregar.relacion} onChange={(v) => setAgregar((a) => ({ ...a, relacion: v }))}
               options={RELACIONES.map((r) => ({ value: r.key, label: r.label, color: r.color }))} />
           </Campo>
           {agregar.relacion !== "auto" && (
-            <Campo label="Quién evalúa" ayuda="Solo fichas activas con correo: lo necesitan para entrar a responder.">
-              <DropdownSelect value={agregar.evaluador_id} onChange={(v) => setAgregar((a) => ({ ...a, evaluador_id: v }))} placeholder="Selecciona a la persona…"
+            <Campo label="Quién evalúa" ayuda="Puedes marcar a varias personas o a «Todos». Solo fichas activas con correo: lo necesitan para entrar a responder.">
+              <MultiSelect todos value={agregar.evaluador_ids} onChange={(v) => setAgregar((a) => ({ ...a, evaluador_ids: v.map(Number) }))} placeholder="Selecciona a las personas…"
+                vacio="No queda nadie por agregar: todas las fichas activas con correo ya evalúan a esta persona."
+                resumen={(el) => (el.length === 0 ? "Selecciona a las personas…" : el.length <= 2 ? el.map((o) => o.label).join(", ") : `${el.length} personas`)}
                 options={empleados
                   .filter((e) => e.estado === "activo" && e.email && Number(e.id) !== Number(agregar.evaluado_id)
                     && !asignaciones.some((a) => Number(a.evaluado_id) === Number(agregar.evaluado_id) && Number(a.evaluador_id) === Number(e.id)))

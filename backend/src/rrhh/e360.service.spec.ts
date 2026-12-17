@@ -143,6 +143,23 @@ describe('E360Service — un ciclo de punta a punta', () => {
     await expect(servicio.crearAsignacion(cicloId, { evaluado_id: 2, evaluador_id: 9, relacion: 'auto' })).rejects.toThrow('misma persona');
   });
 
+  it('agrega varios evaluadores de una vez y se salta a quien ya evalúa', async () => {
+    const antes = bd.rrhh_e360_asignaciones.length;
+    const par = (evaluador: number) => bd.rrhh_e360_asignaciones.find((a) => a.evaluado_id === 2 && a.evaluador_id === evaluador);
+    // 1 (jefatura) y 3 (par) ya evalúan a Ana; 9 es nuevo; repetidos y ella misma se ignoran.
+    expect(
+      await servicio.crearAsignacion(cicloId, { evaluado_id: 2, relacion: 'otro', evaluador_ids: [1, 3, 9, 9, 2] }),
+    ).toEqual({ agregadas: 1, ya_existian: 2 });
+    expect(par(9).relacion).toBe('otro');
+    expect(par(1).relacion).toBe('jefatura'); // no le cambia la relación a quien ya estaba
+    await expect(servicio.crearAsignacion(cicloId, { evaluado_id: 2, relacion: 'auto', evaluador_ids: [3] })).rejects.toThrow('Relación inválida');
+    await expect(servicio.crearAsignacion(cicloId, { evaluado_id: 99, relacion: 'par', evaluador_ids: [3] })).rejects.toThrow('no participa');
+    await expect(servicio.crearAsignacion(cicloId, { evaluado_id: 2, relacion: 'par', evaluador_ids: [2] })).rejects.toThrow('Elige');
+
+    await servicio.eliminarAsignacion(par(9).id);
+    expect(bd.rrhh_e360_asignaciones).toHaveLength(antes);
+  });
+
   it('en borrador el trabajador todavía no ve nada', async () => {
     expect(await formulariosDe(2)).toEqual([]);
   });

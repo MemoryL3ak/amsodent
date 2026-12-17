@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
+import { planFichasDesdeUsuarios } from './fichas-desde-usuarios';
 
 /* ============================================================================
    Recursos Humanos — servicio
@@ -211,6 +212,60 @@ export class RrhhService {
     const { error } = await this.db.from('rrhh_empleados').delete().eq('id', id);
     if (error) this.error(error);
     return { ok: true };
+  }
+
+  // Fichas desde los usuarios del sistema. RR.HH. trabaja sobre las fichas, no
+  // sobre `profiles`: quien tiene cuenta pero no ficha no aparece en la
+  // Evaluación 360° ni en el resto del módulo. Sin `aplicar` solo devuelve el
+  // plan (simulación). Al aplicar crea las fichas que faltan y le pone el
+  // correo a las que calzan por nombre; nunca borra ni pisa otros datos.
+  // `emails` limita la acción a esos usuarios (si no viene, van todos).
+  async fichasDesdeUsuarios(opciones?: { aplicar?: boolean; emails?: string[] }) {
+    const [usuarios, fichas] = await Promise.all([
+      this.db.from('profiles').select('email, nombre, rol, firma_cargo, bloqueado').limit(1000),
+      this.db.from('rrhh_empleados').select('id, email, nombre, apellidos').limit(5000),
+    ]);
+    if (usuarios.error) this.error(usuarios.error);
+    if (fichas.error) this.error(fichas.error);
+
+    const plan = planFichasDesdeUsuarios(usuarios.data || [], (fichas.data || []) as any[]);
+    const resumen = {
+      usuarios: plan.length,
+      crear: plan.filter((f) => f.accion === 'crear').length,
+      enlazar: plan.filter((f) => f.accion === 'enlazar').length,
+      ya_tiene: plan.filter((f) => f.accion === 'ya_tiene').length,
+    };
+    if (!opciones?.aplicar) return { simulacion: true, resumen, plan };
+
+    const elegidos = Array.isArray(opciones.emails)
+      ? new Set(opciones.emails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))
+      : null;
+    const pendientes = plan.filter((f) => f.accion !== 'ya_tiene' && (!elegidos || elegidos.has(f.email)));
+
+    let creadas = 0;
+    let enlazadas = 0;
+    const errores: string[] = [];
+    for (const f of pendientes) {
+      try {
+        if (f.accion === 'enlazar' && f.ficha_id) {
+          // Solo si la ficha sigue sin correo: no se pisa uno puesto entretanto.
+          const { data, error } = await this.db
+            .from('rrhh_empleados')
+            .update({ email: f.email, updated_at: new Date().toISOString() })
+            .eq('id', f.ficha_id)
+            .is('email', null)
+            .select('id');
+          if (error) throw error;
+          if (data?.length) enlazadas += 1;
+        } else {
+          await this.crearEmpleado({ email: f.email, nombre: f.nombre, apellidos: f.apellidos, cargo: f.cargo });
+          creadas += 1;
+        }
+      } catch (e: any) {
+        errores.push(`${f.email}: ${e?.message || e}`);
+      }
+    }
+    return { simulacion: false, resumen, creadas, enlazadas, errores };
   }
 
   // Ficha completa: datos + contratos, liquidaciones, evaluaciones, solicitudes,

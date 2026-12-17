@@ -160,6 +160,29 @@ describe('sugerirAsignaciones', () => {
     expect(carga).toEqual([1, 1, 1]);
   });
 
+  it('con «todos», cada evaluado tiene de par a los demás evaluados del ciclo', () => {
+    // Fichas recién creadas: sin jefatura ni área, como nacen desde los usuarios.
+    const sueltos = [1, 2, 3, 4].map((id) => ({ id, email: `p${id}@a.cl`, jefatura_email: null, area: null, estado: 'activo' }));
+    const sinTodos = sugerirAsignaciones(sueltos, [1, 2, 3]);
+    expect(sinTodos.filter((a) => a.relacion === 'par')).toEqual([]);
+
+    const m = sugerirAsignaciones(sueltos, [1, 2, 3], { pares_todos: true, max_pares: 1 });
+    expect(de(m, 1, 'par')).toEqual([2, 3]); // el 4 no participa del ciclo
+    expect(de(m, 2, 'par')).toEqual([1, 3]);
+    expect(de(m, 3, 'par')).toEqual([1, 2]);
+    expect(de(m, 1, 'auto')).toEqual([1]);
+  });
+
+  it('con «todos», la jefatura y el equipo no se repiten como pares', () => {
+    const m = sugerirAsignaciones(equipo, [1, 2, 3, 5, 6], { pares_todos: true });
+    expect(de(m, 2, 'jefatura')).toEqual([1]);
+    expect(de(m, 2, 'par')).toEqual([3]); // 5 sin correo y 6 finiquitado no evalúan
+    expect(de(m, 1, 'par')).toEqual([]); // todos los demás son su equipo
+    expect(de(m, 5, 'par')).toEqual([2, 3]); // sin correo igual es evaluado
+    const pares = m.map((a) => `${a.evaluado_id}|${a.evaluador_id}`);
+    expect(new Set(pares).size).toBe(pares.length);
+  });
+
   it('respeta lo que se desactiva y no evalúa quien no tiene correo', () => {
     const m = sugerirAsignaciones(equipo, [5], { pares: false });
     expect(m).toEqual([{ evaluado_id: 5, evaluador_id: 1, relacion: 'jefatura' }]);
