@@ -590,9 +590,11 @@ NOVEDADES nov 2026:
 - Pestaña «CONSOLIDADO COMPRAS» (por proveedor desde el 17-12-2026; antes era
   una fila por pedido): UNA fila por proveedor y, al desplegarla, el detalle de
   sus pedidos (cotización, cliente, OC, producto, cantidad que falta, valor).
-  «Pedido Gestionado» CIERRA LA FILA COMPLETA: todos sus pedidos quedan
-  gestionados con ese proveedor; lo que entre después para ese proveedor forma
-  una fila nueva. «Ver gestionados»: una fila por cada cierre (proveedor,
+  «Pedido Gestionado» CIERRA LA FILA COMPLETA como un pedido a ese proveedor y
+  le da un NÚMERO CORRELATIVO («Pedido N° 12»; se ve en «Ver gestionados», en
+  el PDF y en el CSV; lo gestionado antes del 17-12-2026 no tiene número y un
+  número deshecho no se reutiliza). Lo que entre después para ese proveedor
+  forma una fila nueva. La columna «Cotizaciones» lista las de cada fila. «Ver gestionados»: una fila por cada cierre (proveedor,
   fecha, quién), el más reciente primero; «Deshacer» devuelve sus pedidos a
   pendientes. «PDF» = solicitud de compra con todos los productos de la fila.
   Un producto con varios proveedores sale en la fila de cada uno («También

@@ -4203,6 +4203,8 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .ventana-reparto .gc-reparto-campo .btn { padding: 2px 6px; min-height: 0; height: auto; font-size: 11.5px; white-space: nowrap; }
 /* (2026-12-17) Consolidado por proveedor: fila del proveedor + detalle de sus pedidos. */
 .gestion-compras .gc-tabla-consolidado .gc-col-proveedor { min-width: 200px; }
+.gestion-compras .gc-num-pedido { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: #dcfce7; border: 1px solid #86efac; color: #166534; font-size: 11.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gestion-compras .gc-tabla-consolidado .gc-col-cotizaciones { min-width: 200px; max-width: 330px; }
 .gestion-compras .gc-tabla-consolidado tbody tr.gc-fila-gestionada > td { background: #f0fdf4; }
 .gestion-compras .gc-tabla-consolidado tbody tr.gc-fila-gestionada.gc-fila-abierta > td:first-child { box-shadow: inset 3px 0 0 #16a34a; }
 .gestion-compras .gc-tabla-pedidos .gc-col-pedido { min-width: 170px; }
