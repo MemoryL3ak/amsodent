@@ -30,6 +30,7 @@ const TIPOS = {
   correo:    { label: "Correo" },
   frontend:  { label: "Error JS" },
   sistema:   { label: "Sistema" },
+  mcp:       { label: "Claude" },
 };
 
 const fmtHora = (iso) => {

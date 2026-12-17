@@ -69,6 +69,26 @@ export function vieneDeGoogle(hash = "") {
   return marca || /(^|[#&])access_token=/.test(String(hash));
 }
 
+/* ── A dónde ir después de entrar (2026-12-17) ────────────────────
+   Claude abre /conector-claude/autorizar y, si no hay sesión, primero hay que
+   pasar por el login y volver a esa misma dirección. Se guarda en la pestaña
+   (sobrevive a la ida a Google), vence a los 15 minutos y solo acepta esa
+   página: nunca una dirección cualquiera. */
+const CLAVE_DESTINO = "amsodent.login.destino";
+const DESTINO_VALIDO = /^\/conector-claude\/autorizar\?/;
+export function recordarDestino(ruta) {
+  if (!DESTINO_VALIDO.test(ruta)) return;
+  try { sessionStorage.setItem(CLAVE_DESTINO, JSON.stringify({ ruta, ts: Date.now() })); } catch { /* sin almacenamiento */ }
+}
+export function tomarDestino() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(CLAVE_DESTINO) || "null");
+    sessionStorage.removeItem(CLAVE_DESTINO);
+    if (d && DESTINO_VALIDO.test(d.ruta) && Date.now() - d.ts < 15 * 60 * 1000) return d.ruta;
+  } catch { /* sin almacenamiento */ }
+  return "/listar";
+}
+
 /** ¿El servidor rechazó la cuenta por no ser del equipo? */
 export const esCuentaNoRegistrada = (e) => e?.status === 403 && e?.body?.codigo === CODIGO_SIN_PERFIL;
 

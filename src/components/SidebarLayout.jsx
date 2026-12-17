@@ -60,6 +60,7 @@ import {
   Gauge,
   UserCircle2,
   LifeBuoy,
+  Plug,
   HeartHandshake,
   Store,
   HandCoins,
@@ -345,6 +346,7 @@ export default function SidebarLayout() {
     { to: "/mi-ficha", icon: UserCircle2, label: "Mi Ficha" },
     // (2026-11-05) Patente, estatutos, cartas de garantía… con su vigencia. Para todos (subir es por permiso).
     { to: "/repositorio-documentos", icon: FolderOpen, label: "Repositorio de documentos" },
+    puede("conector_claude") && { to: "/conector-claude", icon: Plug, label: "Conectar con Claude" },
     // Centro de Ayuda: manual de la plataforma + DamarIA guía, para todos.
     { to: "/ayuda", icon: LifeBuoy, label: "Centro de Ayuda" },
   ].filter(Boolean);

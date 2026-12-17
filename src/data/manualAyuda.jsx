@@ -1193,6 +1193,32 @@ export const GRUPOS_MANUAL = [
         ],
       },
       {
+        id: "conector-claude",
+        titulo: "Conectar con Claude",
+        icono: "MessagesSquare",
+        ruta: "/conector-claude",
+        acceso: { tipo: "modulo", key: "conector_claude" },
+        quien: "Administradores y quienes tengan «Conectar con Claude» en su perfil de permisos",
+        resumen: "Permite preguntarle a Claude (claude.ai) por los datos de la plataforma, con tus mismos permisos y solo para consultar.",
+        pasos: [
+          { t: "Copia la dirección", d: "En Herramientas → «Conectar con Claude». Termina en /api/mcp; la dirección con la que abres la plataforma no sirve." },
+          { t: "Agrégala en Claude", d: "Quien administra la organización en Claude elige «Agregar conector personalizado» y la pega. Se hace una sola vez." },
+          { t: "Conéctate", d: "Cada persona busca Amsodent en sus conectores de Claude y aprieta «Conectar»." },
+          { t: "Autoriza", d: "Se abre la plataforma: entra con tu usuario, revisa qué podrá consultar Claude y aprieta «Autorizar»." },
+        ],
+        funciones: [
+          "Qué puede consultar: cotizaciones con sus productos y documentos, clientes, productos y listas de precios, stock por sucursal, facturas por cobrar, procesos de Mercado Público y reportes. Cada consulta pide el mismo permiso que su pantalla.",
+          "Un vendedor ve lo mismo que en la plataforma: solo sus facturas y solo sus cotizaciones, salvo que tenga permiso para verlas todas. Los costos aparecen solo con el permiso «Ver el costo de los productos».",
+          "No puede crear, modificar, emitir ni enviar nada.",
+          "Conexiones activas: muestra la aplicación, cuándo se autorizó y su último uso. «Desconectar» la corta de inmediato. Los administradores ven y cortan las de todo el equipo.",
+          "Si se bloquea a un usuario o se le quita el permiso, su conexión deja de responder.",
+        ],
+        tips: [
+          "Lo que Claude consulta se envía a Anthropic para poder responder.",
+          "Si Claude dice que no encontró un servidor en esa dirección, revisa que sea la copiada desde esta pantalla.",
+        ],
+      },
+      {
         id: "notas",
         titulo: "Mis notas (post-it)",
         icono: "FileText",

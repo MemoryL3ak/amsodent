@@ -113,6 +113,11 @@ export const MODULOS: string[] = [
   // administradores y quien lo traiga en su perfil; el resto sigue obligado a
   // asociar el pago a su boleta o factura (regla de la pantalla).
   'pago_sin_factura',
+  // (2026-12-17) Conectar Claude con la plataforma (solo lectura). Es aparte de
+  // los demás permisos porque los datos salen hacia un servicio externo: lo
+  // tienen los administradores y quien lo traiga en su perfil. Lo que Claude
+  // puede consultar lo siguen decidiendo los otros permisos (mcp/mcp.acceso.ts).
+  'conector_claude',
 ];
 
 // Módulos visibles para todos los roles autenticados (base comercial + comunicación).

@@ -10,6 +10,7 @@ import {
   mensajeCuentaNoRegistrada,
   mensajeErrorGoogle,
   olvidarIdaAGoogle,
+  tomarDestino,
   vieneDeGoogle,
 } from "../lib/ingresoEquipo";
 // (2026-12-03) Adornos navideños: se muestran solos del 1 de diciembre al 6 de enero.
@@ -183,7 +184,7 @@ export default function Login() {
       olvidarIdaAGoogle();
     } else {
       revisarCuentaDeGoogle().then((r) => {
-        if (r.entra) { window.location.replace("/listar"); return; }
+        if (r.entra) { window.location.replace(tomarDestino()); return; }
         if (!vivo) return;
         if (r.mensaje) setError(r.mensaje);
         setVerificando(false);
@@ -259,7 +260,7 @@ export default function Login() {
       return;
     }
 
-    window.location.href = "/listar";
+    window.location.href = tomarDestino();
   }
 
 

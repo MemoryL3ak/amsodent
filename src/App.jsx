@@ -92,6 +92,8 @@ import Comunicaciones from "./pages/Comunicaciones";
 // RECURSOS HUMANOS
 import RecursosHumanos from "./pages/RecursosHumanos";
 import MiFicha from "./pages/MiFicha";
+import ConectorClaude from "./pages/ConectorClaude";
+import AutorizarClaude from "./pages/AutorizarClaude";
 import CentroAyuda from "./pages/CentroAyuda";
 
 // MARCAJE
@@ -140,6 +142,9 @@ export default function App() {
         <Route path="/despachos" element={<PortalDespachos />} />
         <Route path="/portal-cliente" element={<PortalStockCliente />} />
         <Route path="/portal-chofer" element={<PortalChofer />} />
+
+        {/* (2026-12-17) Claude abre esta página para pedir permiso. Sin menú; revisa la sesión por su cuenta. */}
+        <Route path="/conector-claude/autorizar" element={<AutorizarClaude />} />
 
         {/* RUTAS PROTEGIDAS */}
         <Route
@@ -223,6 +228,7 @@ export default function App() {
 
           {/* CLIENTES */}
           <Route path="clientes" element={<Clientes />} />
+          <Route path="conector-claude" element={<RequireModulo modulo="conector_claude"><ConectorClaude /></RequireModulo>} />
           <Route path="mis-clientes" element={<MisClientes />} />
           {/* Asignación de cartera en masa (2026-10-01) — solo admin. */}
           <Route
