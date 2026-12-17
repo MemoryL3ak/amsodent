@@ -106,6 +106,8 @@ export function armarPdfSolicitudCompra(grupo, hoy = "") {
     titulo: "Solicitud de compra",
     subtitulo: corto(razon, 70),
     meta: [
+      // (2026-12-17) N° correlativo del pedido, cuando la fila ya se cerró con «Pedido Gestionado».
+      grupo?.numero != null ? { label: "N° de pedido", valor: String(grupo.numero) } : null,
       hoy ? { label: "Fecha", valor: fechaCL(hoy) } : null,
       { label: "Productos", valor: num(productos.length) },
       { label: "Unidades", valor: num(unidades) },

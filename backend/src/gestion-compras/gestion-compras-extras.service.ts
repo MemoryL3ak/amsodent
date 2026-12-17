@@ -84,6 +84,7 @@ export type PedidoRegistrado = {
   usuario_email: string | null;
   created_at: string | null;
   gestionado_at: string | null;
+  numero_pedido: number | null; // (2026-12-17) N° correlativo del cierre («Pedido Gestionado»)
 };
 export type PedidoVivo = { licitacion_id: number; clave: string; sku: string; producto: string; cantidad: number; proveedor_ids: number[] };
 
@@ -194,21 +195,30 @@ export class GestionComprasExtrasService {
   /* (2026-12-14) `registro: true` = la migración 20261214 está aplicada: cada
      pedido queda registrado al aparecer («pendiente») y sale del consolidado
      solo con «Pedido Gestionado». Sin ella, el consolidado sigue en vivo. */
-  async pedidosGestionados(): Promise<{ listo: boolean; registro: boolean; pedidos: PedidoRegistrado[] }> {
+  /* (2026-12-17) `numerado: true` = la migración 20261217_gestion_compras_numero_pedido
+     está aplicada: cada cierre lleva su N° correlativo de pedido. */
+  async pedidosGestionados(): Promise<{ listo: boolean; registro: boolean; numerado: boolean; pedidos: PedidoRegistrado[] }> {
     const leer = (columnas: string) => this.db.from('gestion_compras_pedidos_gestionados').select(columnas).order('id', { ascending: true }).range(0, 9999);
     let registro = true;
-    let { data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at');
+    let numerado = true;
+    let { data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at, numero_pedido');
+    if (error && /numero_pedido/i.test(String(error.message))) {
+      numerado = false;
+      ({ data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at'));
+    }
     if (error && /column|estado|proveedor_ids|gestionado_at/i.test(String(error.message)) && !this.sinTabla(error)) {
       registro = false;
+      numerado = false;
       ({ data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, usuario_email, created_at'));
     }
     if (error) {
       if (!this.sinTabla(error)) this.logger.warn(`Gestión de compras: no se pudieron leer los pedidos gestionados: ${error.message}`);
-      return { listo: false, registro: false, pedidos: [] };
+      return { listo: false, registro: false, numerado: false, pedidos: [] };
     }
     return {
       listo: true,
       registro,
+      numerado,
       pedidos: ((data || []) as any[]).map((f) => ({
         licitacion_id: Number(f.licitacion_id),
         clave: String(f.clave || ''),
@@ -221,6 +231,7 @@ export class GestionComprasExtrasService {
         usuario_email: f.usuario_email || null,
         created_at: f.created_at || null,
         gestionado_at: f.gestionado_at || (f.estado === 'pendiente' ? null : f.created_at || null),
+        numero_pedido: f.numero_pedido != null ? Number(f.numero_pedido) : null,
       })),
     };
   }
@@ -264,7 +275,7 @@ export class GestionComprasExtrasService {
       licitacion_id: Number(f.licitacion_id), clave: String(f.clave), sku: f.sku || null, producto: f.producto || null,
       cantidad: f.cantidad != null ? Number(f.cantidad) : null, proveedor_id: null,
       proveedor_ids: Array.isArray(f.proveedor_ids) ? f.proveedor_ids.map(Number) : [], estado: 'pendiente',
-      usuario_email: null, created_at: f.created_at || ahora, gestionado_at: null,
+      usuario_email: null, created_at: f.created_at || ahora, gestionado_at: null, numero_pedido: null,
     }));
     return [...existentes, ...agregados];
   }
@@ -318,7 +329,10 @@ export class GestionComprasExtrasService {
      con ese proveedor y con el MISMO `gestionado_at`. Ese momento compartido
      es lo que identifica el cierre: la pantalla agrupa los gestionados por
      proveedor + momento, y lo que entre después forma una fila nueva.
-     Con `gestionado: false` devuelve a pendientes los pedidos indicados. */
+     Con `gestionado: false` devuelve a pendientes los pedidos indicados.
+     (2026-12-17) «Se debe generar un número correlativo de pedido»: cada
+     cierre toma el siguiente número de la secuencia y lo comparten todos sus
+     pedidos. «Deshacer» lo quita; el número no se reutiliza. */
   async marcarPedidosGestionados(body: any, email: string) {
     const vistos = new Set<string>();
     const pedidos: { licitacion_id: number; clave: string; sku: string | null; producto: string | null; cantidad: number | null }[] = [];
@@ -337,7 +351,7 @@ export class GestionComprasExtrasService {
       if (this.sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql en Supabase.');
       throw new BadRequestException(String(error?.message || 'No se pudo guardar.'));
     };
-    const { registro } = await this.pedidosGestionados();
+    const { registro, numerado } = await this.pedidosGestionados();
     const ahora = new Date().toISOString();
     if (!gestionado) {
       for (let i = 0; i < pedidos.length; i += 10) {
@@ -345,7 +359,7 @@ export class GestionComprasExtrasService {
           pedidos.slice(i, i + 10).map((p) => {
             const tabla = this.db.from('gestion_compras_pedidos_gestionados');
             return registro
-              ? tabla.update({ estado: 'pendiente', gestionado_at: null, usuario_email: null, proveedor_id: null, actualizado_at: ahora }).eq('licitacion_id', p.licitacion_id).eq('clave', p.clave)
+              ? tabla.update({ estado: 'pendiente', gestionado_at: null, usuario_email: null, proveedor_id: null, actualizado_at: ahora, ...(numerado ? { numero_pedido: null } : {}) }).eq('licitacion_id', p.licitacion_id).eq('clave', p.clave)
               : tabla.delete().eq('licitacion_id', p.licitacion_id).eq('clave', p.clave);
           }),
         );
@@ -356,6 +370,13 @@ export class GestionComprasExtrasService {
     }
     const proveedorId = Number(body?.proveedor_id) > 0 ? Number(body.proveedor_id) : null;
     if (!proveedorId) throw new BadRequestException('Falta el proveedor con que se gestionó el pedido.');
+    // N° correlativo del cierre. Si la secuencia falla, el cierre se guarda igual, sin número.
+    let numero: number | null = null;
+    if (numerado) {
+      const { data: siguiente, error: eNumero } = await this.db.rpc('gestion_compras_siguiente_pedido');
+      if (eNumero) this.logger.warn(`Gestión de compras: no se pudo tomar el N° de pedido: ${eNumero.message}`);
+      else if (Number(siguiente) > 0) numero = Number(siguiente);
+    }
     const base = (p: (typeof pedidos)[number]) => ({
       licitacion_id: p.licitacion_id,
       clave: p.clave,
@@ -364,6 +385,7 @@ export class GestionComprasExtrasService {
       proveedor_id: proveedorId,
       usuario_email: email || null,
       ...(registro ? { estado: 'gestionado', gestionado_at: ahora, actualizado_at: ahora } : {}),
+      ...(numerado ? { numero_pedido: numero } : {}),
     });
     // Dos tandas: en una subida por lote todas las filas deben traer las mismas
     // columnas, y a un pedido ya sin faltante no se le manda cantidad para que
@@ -375,7 +397,7 @@ export class GestionComprasExtrasService {
       const { error } = await this.db.from('gestion_compras_pedidos_gestionados').upsert(tanda, { onConflict: 'licitacion_id,clave' });
       if (error) sinMigracion(error);
     }
-    return { gestionado: true, pedidos: pedidos.length, proveedor_id: proveedorId, usuario_email: email || null, gestionado_at: ahora };
+    return { gestionado: true, pedidos: pedidos.length, proveedor_id: proveedorId, usuario_email: email || null, gestionado_at: ahora, numero_pedido: numero };
   }
 
   /* ------------------------------------------------------ reparto de stock */
