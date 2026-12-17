@@ -160,6 +160,13 @@ export class ChoferesController {
     return this.choferes.rutaDelDia(String(choferId || ''), String(fecha || ''));
   }
 
+  // (2026-12-17) Productos y cantidades de cada parada, para el PDF de la ruta.
+  @UseGuards(Despachos)
+  @Post('rutas/detalle')
+  async detalleParadas(@Body() body: any) {
+    return this.choferes.detalleParadas(body?.viaje_ids);
+  }
+
   @UseGuards(Despachos)
   @Put('rutas')
   async guardarRuta(@Req() req: any, @Body() body: any) {

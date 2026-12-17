@@ -2200,7 +2200,10 @@ girasol 🌻). Hoy ayuda en:
   · PROVEEDORES: varias direcciones por proveedor, con una principal (la que
     usan la OC y el PDF de solicitud de compra).
   · DESPACHOS Y CHOFERES: la nota del viaje se ve en las paradas de la ruta;
-    «Exportar PDF» de la ruta en orden; proveedor (y cuál de sus direcciones)
+    «Exportar PDF» de la ruta en orden (desde el 17-12-2026 sin la columna
+    «Estado» y con «Detalle del pedido»: cajas, detalle de la carga y, en los
+    despachos, los productos y cantidades de la guía; si la guía no se puede
+    leer, los de la cotización, indicándolo); proveedor (y cuál de sus direcciones)
     en viaje libre y retiro; «Otro despacho» suma más de un despacho a la
     misma guía, con nota y casilla «Post Venta».
   · FLETES: «Quitar fila» saca una cotización de la Conciliación (reversible
