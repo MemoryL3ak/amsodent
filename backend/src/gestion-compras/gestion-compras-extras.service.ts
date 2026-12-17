@@ -3,6 +3,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { plantillaQuiebreStock } from '../correos/correos.templates';
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
+import { Decisiones } from './reparto-stock';
 
 /* ============================================================================
    Gestión de compras: proveedores por producto y quiebres de stock (2026-11-06)
@@ -310,6 +311,128 @@ export class GestionComprasExtrasService {
       .single();
     if (error) sinMigracion(error);
     return { ...(data as any), gestionado_at: (data as any)?.gestionado_at || (data as any)?.created_at || ahora, gestionado: true };
+  }
+
+  /* (2026-12-17) Pedido de Ariel: el Consolidado se agrupa por proveedor y
+     «Pedido Gestionado» CIERRA LA FILA: todos sus pedidos quedan gestionados
+     con ese proveedor y con el MISMO `gestionado_at`. Ese momento compartido
+     es lo que identifica el cierre: la pantalla agrupa los gestionados por
+     proveedor + momento, y lo que entre después forma una fila nueva.
+     Con `gestionado: false` devuelve a pendientes los pedidos indicados. */
+  async marcarPedidosGestionados(body: any, email: string) {
+    const vistos = new Set<string>();
+    const pedidos: { licitacion_id: number; clave: string; sku: string | null; producto: string | null; cantidad: number | null }[] = [];
+    for (const p of Array.isArray(body?.pedidos) ? body.pedidos : []) {
+      const licId = Number(p?.licitacion_id);
+      const clave = texto(p?.clave, 300);
+      if (!Number.isInteger(licId) || licId <= 0 || !clave || vistos.has(`${licId}|${clave}`)) continue;
+      vistos.add(`${licId}|${clave}`);
+      const cantidad = Number(p?.cantidad);
+      pedidos.push({ licitacion_id: licId, clave, sku: texto(p?.sku, 80) || null, producto: texto(p?.producto, 300) || null, cantidad: Number.isFinite(cantidad) && cantidad > 0 ? cantidad : null });
+    }
+    if (!pedidos.length) throw new BadRequestException('Faltan los pedidos de la fila (cotización y producto).');
+    if (pedidos.length > 500) throw new BadRequestException('Son demasiados pedidos para un solo cierre (máximo 500).');
+    const gestionado = body?.gestionado !== false;
+    const sinMigracion = (error: any) => {
+      if (this.sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql en Supabase.');
+      throw new BadRequestException(String(error?.message || 'No se pudo guardar.'));
+    };
+    const { registro } = await this.pedidosGestionados();
+    const ahora = new Date().toISOString();
+    if (!gestionado) {
+      for (let i = 0; i < pedidos.length; i += 10) {
+        const resultados = await Promise.all(
+          pedidos.slice(i, i + 10).map((p) => {
+            const tabla = this.db.from('gestion_compras_pedidos_gestionados');
+            return registro
+              ? tabla.update({ estado: 'pendiente', gestionado_at: null, usuario_email: null, proveedor_id: null, actualizado_at: ahora }).eq('licitacion_id', p.licitacion_id).eq('clave', p.clave)
+              : tabla.delete().eq('licitacion_id', p.licitacion_id).eq('clave', p.clave);
+          }),
+        );
+        const fallo = resultados.find((r: any) => r?.error);
+        if (fallo) sinMigracion((fallo as any).error);
+      }
+      return { gestionado: false, pedidos: pedidos.length };
+    }
+    const proveedorId = Number(body?.proveedor_id) > 0 ? Number(body.proveedor_id) : null;
+    if (!proveedorId) throw new BadRequestException('Falta el proveedor con que se gestionó el pedido.');
+    const base = (p: (typeof pedidos)[number]) => ({
+      licitacion_id: p.licitacion_id,
+      clave: p.clave,
+      sku: p.sku,
+      producto: p.producto,
+      proveedor_id: proveedorId,
+      usuario_email: email || null,
+      ...(registro ? { estado: 'gestionado', gestionado_at: ahora, actualizado_at: ahora } : {}),
+    });
+    // Dos tandas: en una subida por lote todas las filas deben traer las mismas
+    // columnas, y a un pedido ya sin faltante no se le manda cantidad para que
+    // conserve la registrada (mandarla vacía la borraría).
+    const conCantidad = pedidos.filter((p) => p.cantidad != null).map((p) => ({ ...base(p), cantidad: p.cantidad }));
+    const sinCantidad = pedidos.filter((p) => p.cantidad == null).map((p) => base(p));
+    for (const tanda of [conCantidad, sinCantidad]) {
+      if (!tanda.length) continue;
+      const { error } = await this.db.from('gestion_compras_pedidos_gestionados').upsert(tanda, { onConflict: 'licitacion_id,clave' });
+      if (error) sinMigracion(error);
+    }
+    return { gestionado: true, pedidos: pedidos.length, proveedor_id: proveedorId, usuario_email: email || null, gestionado_at: ahora };
+  }
+
+  /* ------------------------------------------------------ reparto de stock */
+  /* (2026-12-17) Pedido de Ariel: «el stock se debe asignar según lo decidido
+     por el usuario», no a la primera cotización que llega. Aquí se guardan y
+     se leen esas decisiones (producto → cotización → unidades); cómo se
+     aplican está en reparto-stock.ts. `listo: false` = falta la migración
+     20261217_gestion_compras_reparto_stock.sql (todo sigue por orden de
+     adjudicación). */
+  async repartos(): Promise<{ listo: boolean; porClave: Decisiones }> {
+    const porClave: Decisiones = new Map();
+    const { data, error } = await this.db.from('gestion_compras_reparto_stock').select('clave, licitacion_id, cantidad').order('id', { ascending: true }).range(0, 9999);
+    if (error) {
+      if (!this.sinTabla(error)) this.logger.warn(`Gestión de compras: no se pudo leer el reparto de stock: ${error.message}`);
+      return { listo: false, porClave };
+    }
+    for (const f of (data || []) as any[]) {
+      const clave = String(f.clave || '');
+      const licId = Number(f.licitacion_id);
+      if (!clave || !licId) continue;
+      if (!porClave.has(clave)) porClave.set(clave, new Map());
+      (porClave.get(clave) as Map<number, number>).set(licId, Math.max(0, Number(f.cantidad) || 0));
+    }
+    return { listo: true, porClave };
+  }
+
+  /* Guarda el reparto de UN producto. `automatico: true` borra la decisión y
+     el producto vuelve al orden de adjudicación. Solo se escriben las
+     cotizaciones que vienen: las que no están en pantalla (por el filtro de
+     fecha) conservan lo que tenían. */
+  async guardarReparto(body: any, email: string) {
+    const clave = texto(body?.clave, 300);
+    if (!clave) throw new BadRequestException('Falta el producto.');
+    const sinMigracion = (error: any): never => {
+      if (this.sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261217_gestion_compras_reparto_stock.sql en Supabase.');
+      throw new BadRequestException(String(error?.message || 'No se pudo guardar el reparto.'));
+    };
+    if (body?.automatico === true) {
+      const { error } = await this.db.from('gestion_compras_reparto_stock').delete().eq('clave', clave);
+      if (error) sinMigracion(error);
+      return { clave, automatico: true, asignaciones: [] };
+    }
+    const ahora = new Date().toISOString();
+    const porLic = new Map<number, number>();
+    for (const a of Array.isArray(body?.asignaciones) ? body.asignaciones : []) {
+      const licId = Number(a?.licitacion_id);
+      const cantidad = Number(a?.cantidad);
+      if (!Number.isInteger(licId) || licId <= 0) continue;
+      if (!Number.isFinite(cantidad) || cantidad < 0) throw new BadRequestException(`La cantidad para la cotización #${licId} no es válida.`);
+      porLic.set(licId, cantidad);
+    }
+    if (!porLic.size) throw new BadRequestException('Indica cuántas unidades van a cada cotización.');
+    if (porLic.size > 500) throw new BadRequestException('Son demasiadas cotizaciones para un solo reparto (máximo 500).');
+    const filas = [...porLic].map(([licitacion_id, cantidad]) => ({ clave, licitacion_id, cantidad, usuario_email: email || null, updated_at: ahora }));
+    const { error } = await this.db.from('gestion_compras_reparto_stock').upsert(filas, { onConflict: 'clave,licitacion_id' });
+    if (error) sinMigracion(error);
+    return { clave, automatico: false, asignaciones: filas.map((f) => ({ licitacion_id: f.licitacion_id, cantidad: f.cantidad })) };
   }
 
   /* Alta rápida de un proveedor desde Gestión de compras (solo lo esencial; el resto se completa en Proveedores). */

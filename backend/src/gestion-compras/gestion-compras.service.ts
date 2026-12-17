@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { BsaleService } from '../bsale/bsale.service';
 import { CotizacionAfectada, GestionComprasExtrasService, PedidoVivo } from './gestion-compras-extras.service';
+import { Demanda, repartirStock } from './reparto-stock';
 
 /* ── Gestión de compras (2026-10-16) ─────────────────────────────────────────
    Pedido de Ariel: "traer todas las cotizaciones adjudicadas (desde ahora en
@@ -15,7 +16,9 @@ import { CotizacionAfectada, GestionComprasExtrasService, PedidoVivo } from './g
      (leídas de Bsale: BsaleService.pendientePorProducto, el mismo cruce que el
      reporte de Trazabilidad).
    · Stock: productos.stock (el que se sincroniza desde Bsale).
-   · El stock se reparte por orden de adjudicación (la más antigua primero):
+   · El stock se reparte primero según lo decidido por el usuario («Repartir
+     stock», 2026-12-17; ver reparto-stock.ts) y el resto por orden de
+     adjudicación (la más antigua primero):
      dos cotizaciones no cuentan dos veces las mismas unidades. Lo que no
      alcanza es lo que hay que comprar (pestaña «Por comprar», por SKU, con el
      costo para estimar cuánto cuesta).
@@ -177,15 +180,27 @@ export class GestionComprasService {
       return k ? porSku.get(k) : porNombre.get(nombreNorm(f.producto));
     };
 
-    // 4. Reparto del stock por orden de adjudicación.
-    const restante = new Map<string, number>();
-    for (const p of [...porSku.values(), ...porNombre.values()]) restante.set(claveCatalogo(p), Math.max(0, p.stock));
+    // 4. Reparto del stock. (2026-12-17) Primero lo que el usuario decidió con
+    // «Repartir stock»; lo que nadie ha decidido, por orden de adjudicación.
+    const stockPorClave = new Map<string, number>();
+    for (const p of [...porSku.values(), ...porNombre.values()]) stockPorClave.set(claveCatalogo(p), Math.max(0, p.stock));
+    const repartos = await this.extras.repartos();
     const filasPorLic = new Map<number, any[]>();
     for (const f of enCotizacion) {
       const l = filasPorLic.get(Number(f.licitacion_id)) || [];
       l.push(f);
       filasPorLic.set(Number(f.licitacion_id), l);
     }
+    const pendienteDe = (f: any) => Math.max(0, Number(f.pendiente ?? Number(f.cotizada || 0) - Number(f.despachada || 0)));
+    const demandas: Demanda<any>[] = [];
+    for (const c of cotizaciones) {
+      if (c.ciclo_cerrado === true) continue; // cierre forzado: no toma stock
+      for (const f of filasPorLic.get(Number(c.id)) || []) {
+        const enCatalogo = catalogoDe(f);
+        if (enCatalogo && pendienteDe(f) > 0) demandas.push({ ref: f, licitacion_id: Number(c.id), clave: claveCatalogo(enCatalogo), pendiente: pendienteDe(f) });
+      }
+    }
+    const reparto = repartirStock(demandas, stockPorClave, repartos.porClave);
     const compras = new Map<string, any>();
     const claveCompraDe = new Map<any, string>(); // fila de salida → clave en «Por comprar»
     const salida: any[] = [];
@@ -197,17 +212,13 @@ export class GestionComprasService {
         // Si calzó por nombre con un producto con SKU, la fila toma ese SKU.
         const sku = String(f.sku || '').trim() || enCatalogo?.sku || '';
         const k = enCatalogo ? claveCatalogo(enCatalogo) : '';
-        const pendiente = Math.max(0, Number(f.pendiente ?? Number(f.cotizada || 0) - Number(f.despachada || 0)));
-        let asignado = 0;
-        if (!cerrada && k && pendiente > 0) {
-          asignado = Math.min(pendiente, restante.get(k) || 0);
-          restante.set(k, (restante.get(k) || 0) - asignado);
-        }
+        const pendiente = pendienteDe(f);
+        const asignado = reparto.get(f)?.asignado || 0;
         const falta = cerrada ? 0 : pendiente - asignado;
         const ck = k || clave('', f.producto);
         // (2026-12-10) Las cotizaciones de particulares no entran en «Por comprar» (sí toman stock).
         if (falta > 0 && !particular) {
-          const e = compras.get(ck) || { sku, producto: enCatalogo?.nombre || String(f.producto || ''), producto_id: enCatalogo?.id ?? null, sin_sku: !sku, en_catalogo: !!enCatalogo, stock: enCatalogo ? enCatalogo.stock : null, costo: enCatalogo ? enCatalogo.costo : null, por_despachar: 0, falta: 0, cotizaciones: [] as number[], clave: ck };
+          const e = compras.get(ck) || { sku, producto: enCatalogo?.nombre || String(f.producto || ''), producto_id: enCatalogo?.id ?? null, sin_sku: !sku, en_catalogo: !!enCatalogo, stock: enCatalogo ? enCatalogo.stock : null, costo: enCatalogo ? enCatalogo.costo : null, por_despachar: 0, falta: 0, cotizaciones: [] as number[], clave: ck, reparto_manual: !!k && repartos.porClave.has(k) };
           e.falta += falta;
           if (!e.cotizaciones.includes(Number(c.id))) e.cotizaciones.push(Number(c.id));
           compras.set(ck, e);
@@ -223,6 +234,8 @@ export class GestionComprasService {
           por_despachar: pendiente,
           stock: enCatalogo ? enCatalogo.stock : null,
           asignado,
+          // (2026-12-17) El usuario decidió cuánto stock va a esta cotización («Repartir stock»).
+          reparto_manual: reparto.get(f)?.manual === true,
           falta,
           costo: enCatalogo?.costo || null, // costo neto unitario del producto en el catálogo (el de «Por comprar»)
           sin_sku: !sku,
@@ -297,6 +310,8 @@ export class GestionComprasService {
       cotizaciones: salida.reverse(), // la más reciente arriba
       compras: listaCompras,
       avisos,
+      // (2026-12-17) false = falta la migración 20261217_gestion_compras_reparto_stock.sql.
+      reparto_listo: repartos.listo,
     }, desde);
   }
 

@@ -51,6 +51,22 @@ export class GestionComprasController {
     return this.extras.marcarPedidoGestionado(body, email(req));
   }
 
+  /* (2026-12-17) Consolidado por proveedor: «Pedido Gestionado» cierra la fila
+     completa (todos sus pedidos, en un solo cierre) y «Deshacer» la reabre. */
+  @Put('pedidos-gestionados/lote')
+  pedidosGestionadosLote(@Body() body: any, @Req() req: any) {
+    exigirCompleto(req);
+    return this.extras.marcarPedidosGestionados(body, email(req));
+  }
+
+  /* (2026-12-17) «Repartir stock»: cuántas unidades del stock de un producto
+     van a cada cotización (o volver al orden de adjudicación). */
+  @Put('reparto-stock')
+  repartoStock(@Body() body: any, @Req() req: any) {
+    exigirCompleto(req);
+    return this.extras.guardarReparto(body, email(req));
+  }
+
   // Alta rápida de un proveedor sin salir de Gestión de compras.
   @Post('proveedores')
   crearProveedor(@Body() body: any, @Req() req: any) {
