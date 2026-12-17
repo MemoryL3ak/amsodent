@@ -9,7 +9,7 @@ import { atiendeWeb, rolProceso } from '../rol-proceso';
 export interface MonitorEntry {
   nivel?: 'info' | 'warn' | 'error';
   origen?: 'backend' | 'frontend' | 'movil';
-  tipo?: 'http' | 'excepcion' | 'correo' | 'frontend' | 'sistema';
+  tipo?: 'http' | 'excepcion' | 'correo' | 'frontend' | 'sistema' | 'mcp';
   metodo?: string;
   ruta?: string;
   status?: number;
@@ -645,7 +645,8 @@ export function sanitizarContexto(obj: any, maxLen = 1_500): string | undefined 
   if (obj == null) return undefined;
   try {
     const texto = JSON.stringify(obj, (clave, valor) => {
-      if (/pass|clave|token|secret|authorization|apikey|api_key|firma/i.test(clave)) {
+      // `code` y `code_verifier`: canje de códigos del conector de Claude.
+      if (/pass|clave|token|secret|authorization|apikey|api_key|firma|^code$|code_verifier/i.test(clave)) {
         return '[oculto]';
       }
       if (typeof valor === 'string' && valor.length > 300) {

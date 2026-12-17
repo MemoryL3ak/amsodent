@@ -8,6 +8,7 @@ import * as dotenv from 'dotenv';
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 import { NestFactory } from '@nestjs/core';
+import { RequestMethod } from '@nestjs/common';
 import * as dns from 'dns';
 import * as net from 'net';
 import compression from 'compression';
@@ -93,7 +94,8 @@ async function bootstrap() {
   app.use(json({ limit: '8mb' }));
   app.use(urlencoded({ extended: true, limit: '8mb' }));
 
-  app.setGlobalPrefix('api');
+  // Los metadatos del conector de Claude van en la raíz: lo exige el estándar.
+  app.setGlobalPrefix('api', { exclude: [{ path: '.well-known/*ruta', method: RequestMethod.GET }] });
 
   // Monitoreo del sistema: toda request y toda excepción quedan registradas
   // en monitor_logs (panel /monitoreo-sistema del frontend).

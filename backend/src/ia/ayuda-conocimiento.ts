@@ -1527,6 +1527,29 @@ Lo ven y descargan todos los usuarios (menú Herramientas). Subir, editar y
 eliminar: SOLO administradores (desde el 2026-11-06 ya no hay permiso por
 perfil). Requiere la migración 20261105_repositorio_documentos.
 
+### Conectar con Claude (/conector-claude) — dic 2026
+Permite preguntarle a Claude (claude.ai, la aplicación de Anthropic; no es
+DamarIA) por los datos de la plataforma. Solo consulta: no puede crear,
+modificar, emitir ni enviar nada. Lo usan los administradores y quienes tengan
+«Conectar con Claude» en su perfil de permisos (Usuarios → Perfiles).
+CÓMO SE CONECTA: 1) en Herramientas → «Conectar con Claude» se copia la
+dirección (termina en /api/mcp); 2) quien administra la organización en Claude
+elige «Agregar conector personalizado» y la pega, una sola vez; 3) cada persona
+busca Amsodent en sus conectores de Claude y aprieta «Conectar»; 4) se abre la
+plataforma, entra con su usuario y aprieta «Autorizar».
+«No se encontró un servidor MCP en esta URL» = se pegó la dirección con la que
+se abre la plataforma; hay que pegar la que aparece en esta pantalla.
+QUÉ VE: lo mismo que la persona que se conectó. Cotizaciones, clientes,
+productos y precios, stock, facturas por cobrar, procesos de Mercado Público y
+reportes, cada uno con el permiso de su pantalla; un vendedor ve solo lo suyo y
+los costos piden «Ver el costo de los productos». Lo consultado se envía a
+Anthropic para responder.
+CONEXIONES ACTIVAS: aplicación, fecha de autorización y último uso;
+«Desconectar» la corta de inmediato. Cada persona maneja las suyas y los
+administradores las de todos. Al bloquear a un usuario o quitarle el permiso,
+su conexión deja de responder.
+Requiere la migración 20261217_conector_claude.
+
 ## MÓDULOS — GRUPO ADMINISTRACIÓN
 
 ### Recursos Humanos (/recursos-humanos) — solo admin

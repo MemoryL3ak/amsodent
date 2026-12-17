@@ -44,6 +44,7 @@ import { PostventaModule } from './postventa/postventa.module';
 import { NotasModule } from './notas/notas.module';
 import { PagosProveedoresModule } from './pagos-proveedores/pagos-proveedores.module';
 import { TiendaWebModule } from './tienda-web/tienda-web.module';
+import { McpModule } from './mcp/mcp.module';
 
 @Module({
   imports: [
@@ -95,6 +96,7 @@ import { TiendaWebModule } from './tienda-web/tienda-web.module';
     NotasModule,
     PagosProveedoresModule,
     TiendaWebModule,
+    McpModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
