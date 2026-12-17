@@ -562,7 +562,8 @@ cotizaciones») entra y ve SOLO la pestaña «Cotizaciones» con las cotizacione
 en que es el vendedor; no ve compras, proveedores, consolidado ni quiebres. Cotizaciones ADJUDICADAS
 desde el 16-10-2026: por producto, lo cotizado, lo despachado en sus guías (de
 Bsale), lo que falta despachar y cuánto cubre el stock del inventario. El stock
-se reparte por orden de adjudicación (la más antigua primero). KPIs: cotizaciones
+se reparte primero según lo que el usuario decidió con «Repartir stock» y, lo
+que nadie ha decidido, por orden de adjudicación (la más antigua primero). KPIs: cotizaciones
 por despachar (completas / parciales / sin stock), cobertura en % de unidades
 (anillo), unidades por comprar y valor estimado a costo neto. Pestaña
 «Cotizaciones»: una fila por cotización (cliente, vendedor, neto, fecha, con
@@ -586,11 +587,28 @@ NOVEDADES nov 2026:
 - PROVEEDORES POR PRODUCTO: en «Por comprar», la columna «Proveedores» permite
   elegir uno o MÁS proveedores para cada producto (se guarda al marcar; desde
   el mismo desplegable se agrega un proveedor nuevo con su razón social).
-- Pestaña «CONSOLIDADO COMPRAS»: una fila por pedido (producto × cotización)
-  con TODOS sus proveedores elegidos, cantidad y valor estimado. No se separa
-  por proveedor hasta marcar «Pedido Gestionado» (desde el 17-12-2026): si hay
-  varios se pregunta con cuál se gestionó y queda con ese. Avisa cuántos
-  productos por comprar siguen sin proveedor.
+- Pestaña «CONSOLIDADO COMPRAS» (por proveedor desde el 17-12-2026; antes era
+  una fila por pedido): UNA fila por proveedor y, al desplegarla, el detalle de
+  sus pedidos (cotización, cliente, OC, producto, cantidad que falta, valor).
+  «Pedido Gestionado» CIERRA LA FILA COMPLETA: todos sus pedidos quedan
+  gestionados con ese proveedor; lo que entre después para ese proveedor forma
+  una fila nueva. «Ver gestionados»: una fila por cada cierre (proveedor,
+  fecha, quién), el más reciente primero; «Deshacer» devuelve sus pedidos a
+  pendientes. «PDF» = solicitud de compra con todos los productos de la fila.
+  Un producto con varios proveedores sale en la fila de cada uno («También
+  con …») hasta gestionarlo con alguno; al cerrar una fila con pedidos
+  compartidos pregunta si cerrarlos todos o solo los que son únicamente de
+  ese proveedor. Avisa cuántos productos por comprar siguen sin proveedor.
+- «REPARTIR STOCK» (desde el 17-12-2026): en «Por comprar», si un producto
+  tiene stock y más de una cotización lo necesita, la columna «Cotizaciones»
+  trae el botón «Repartir stock». Se indica cuántas unidades van a cada
+  cotización (nunca más de lo que tiene por despachar ni más que el stock) y
+  la ventana muestra antes de guardar cuánto recibe y cuánto le faltará a
+  cada una. Lo decidido se entrega primero; lo que quede sin decidir y el
+  stock que llegue después sigue por orden de adjudicación. Con decisión el
+  botón dice «Stock repartido»; «Volver al orden de adjudicación» la borra.
+  Si alguien dice que el stock «se va a la primera cotización», la respuesta
+  es usar «Repartir stock».
 - «DECLARAR QUIEBRE DE STOCK» (botón arriba): se elige un producto con despacho
   pendiente y, opcionalmente, motivo, fecha estimada de reposición y un
   documento de respaldo. Al declarar, el vendedor de cada cotización afectada
