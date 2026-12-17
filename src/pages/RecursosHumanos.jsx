@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import PrevencionSST from "../components/PrevencionSST";
 import Evaluacion360 from "../components/e360/Evaluacion360";
+import FichasDesdeUsuarios from "../components/FichasDesdeUsuarios";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import { api } from "../lib/api";
 import Toast from "../components/Toast";
@@ -290,7 +291,7 @@ export default function RecursosHumanos() {
           {tab === "liquidaciones" && <TabLiquidaciones {...props} />}
           {tab === "asistencia" && <TabAsistencia {...props} />}
           {tab === "evaluaciones" && <TabEvaluaciones {...props} />}
-          {tab === "e360" && <Evaluacion360 empleados={empleados} notificar={setToast} />}
+          {tab === "e360" && <Evaluacion360 empleados={empleados} notificar={setToast} recargarEmpleados={cargarBase} />}
           {tab === "solicitudes" && <TabSolicitudes {...props} />}
           {tab === "prevencion" && <PrevencionSST notificar={setToast} />}
         </>
@@ -455,6 +456,7 @@ function TabTrabajadores({ empleados, setToast, recargar }) {
   const [guardando, setGuardando] = useState(false);
   const [detalle, setDetalle] = useState(null); // ficha completa
   const [confirmarBorrar, setConfirmarBorrar] = useState(null);
+  const [desdeUsuarios, setDesdeUsuarios] = useState(false);
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -527,9 +529,16 @@ function TabTrabajadores({ empleados, setToast, recargar }) {
             <option value="finiquitado">Finiquitados</option>
           </select>
         </div>
-        <div className="filter-field" style={{ justifyContent: "flex-end" }}>
+        <div className="filter-field" style={{ justifyContent: "flex-end", flex: "0 0 auto" }}>
+          <button className="btn btn-secondary" onClick={() => setDesdeUsuarios(true)}
+            title="Crea la ficha de quienes tienen cuenta en el sistema y aún no tienen una. Primero simula."
+            style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 38, whiteSpace: "nowrap" }}>
+            <Users size={15} /> Fichas desde usuarios
+          </button>
+        </div>
+        <div className="filter-field" style={{ justifyContent: "flex-end", flex: "0 0 auto" }}>
           <button className="btn btn-primary" onClick={() => setEditando({ ...EMPLEADO_VACIO })}
-            style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 38 }}>
+            style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 38, whiteSpace: "nowrap" }}>
             <Plus size={15} /> Nuevo trabajador
           </button>
         </div>
@@ -716,6 +725,8 @@ function TabTrabajadores({ empleados, setToast, recargar }) {
 
       {detalle && <FichaDetalle ficha={detalle} onClose={() => setDetalle(null)} setToast={setToast}
         onRecargar={async (id) => { const f = await api.get(`/rrhh/empleados/${id}`); setDetalle(f); await recargar(); }} />}
+
+      {desdeUsuarios && <FichasDesdeUsuarios avisar={setToast} onClose={() => setDesdeUsuarios(false)} onListo={recargar} />}
 
       {confirmarBorrar && (
         <Modal titulo="Eliminar ficha" ancho={460} onClose={() => setConfirmarBorrar(null)}

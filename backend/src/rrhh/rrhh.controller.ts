@@ -189,6 +189,17 @@ export class RrhhController {
     return this.rrhh.crearEmpleado(body);
   }
 
+  // Crea las fichas que faltan a partir de los usuarios del sistema. Sin
+  // `aplicar: true` solo simula y devuelve el plan.
+  @UseGuards(AdminGuard)
+  @Post('empleados/desde-usuarios')
+  fichasDesdeUsuarios(@Body() body: { aplicar?: boolean; emails?: string[] }) {
+    return this.rrhh.fichasDesdeUsuarios({
+      aplicar: body?.aplicar === true,
+      emails: Array.isArray(body?.emails) ? body.emails : undefined,
+    });
+  }
+
   @UseGuards(AdminGuard)
   @Put('empleados/:id')
   actualizarEmpleado(@Param('id', ParseIntPipe) id: number, @Body() body: any) {

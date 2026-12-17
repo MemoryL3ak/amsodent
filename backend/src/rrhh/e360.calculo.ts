@@ -340,6 +340,9 @@ export interface OpcionesMatriz {
   pares?: boolean;
   reportes?: boolean;
   max_pares?: number;
+  // Todos los demás evaluados del ciclo son pares, sin tope y sin mirar la
+  // jefatura ni el área. Deja sin efecto `max_pares`.
+  pares_todos?: boolean;
 }
 
 const correo = (v: any) => String(v || '').trim().toLowerCase();
@@ -349,13 +352,15 @@ const correo = (v: any) => String(v || '').trim().toLowerCase();
    · reporte  → quienes tienen al evaluado como jefatura.
    · par      → quienes comparten jefatura (o área, si la ficha no tiene
      jefatura), hasta `max_pares`, repartiendo la carga entre evaluadores.
+     Con `pares_todos`, en cambio, son pares TODOS los demás evaluados del
+     ciclo (menos su jefatura y su equipo, que ya lo evalúan como tales).
    Solo evalúan fichas activas con correo (lo necesitan para entrar). */
 export function sugerirAsignaciones(
   empleados: EmpleadoBase[],
   evaluadosIds: number[],
   opciones: OpcionesMatriz = {},
 ): AsignacionSugerida[] {
-  const op = { auto: true, jefatura: true, pares: true, reportes: true, max_pares: 3, ...opciones };
+  const op = { auto: true, jefatura: true, pares: true, reportes: true, max_pares: 3, pares_todos: false, ...opciones };
   const puedeEvaluar = (e: EmpleadoBase) => Boolean(correo(e.email)) && (e.estado || 'activo') === 'activo';
   const porId = new Map(empleados.map((e) => [Number(e.id), e]));
   const porCorreo = new Map(empleados.filter((e) => correo(e.email)).map((e) => [correo(e.email), e]));
@@ -385,7 +390,14 @@ export function sugerirAsignaciones(
         salida.push({ evaluado_id: id, evaluador_id: Number(r.id), relacion: 'reporte' });
       }
     }
-    if (op.pares && op.max_pares > 0) {
+    if (op.pares && op.pares_todos) {
+      const excluidos = new Set<number>([id, ...(jefe ? [Number(jefe.id)] : []), ...reportes.map((r) => Number(r.id))]);
+      for (const otro of ids) {
+        const x = porId.get(otro);
+        if (!x || excluidos.has(otro) || !puedeEvaluar(x)) continue;
+        salida.push({ evaluado_id: id, evaluador_id: otro, relacion: 'par' });
+      }
+    } else if (op.pares && op.max_pares > 0) {
       const excluidos = new Set<number>([id, ...(jefe ? [Number(jefe.id)] : []), ...reportes.map((r) => Number(r.id))]);
       const mismoJefe = correo(e.jefatura_email)
         ? empleados.filter((x) => correo(x.jefatura_email) === correo(e.jefatura_email))

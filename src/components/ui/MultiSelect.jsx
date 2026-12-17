@@ -8,7 +8,9 @@ import { Check, ChevronDown, Search } from "lucide-react";
    elegir más de un proveedor por producto.
    options: [{ value, label, detalle? }] · value: arreglo de values marcados ·
    onChange(arreglo) en el orden de `options`. Con más de 7 opciones aparece un
-   buscador. `pie` es contenido libre al final del menú (ej. «Agregar…»). */
+   buscador. `pie` es contenido libre al final del menú (ej. «Agregar…»).
+   `todos` agrega una primera fila «Todos» que marca o desmarca de una vez lo
+   que se ve en la lista (respeta el buscador); admite un texto propio. */
 export default function MultiSelect({
   value = [],
   onChange,
@@ -22,6 +24,7 @@ export default function MultiSelect({
   vacio = "No hay opciones.",
   resumen,
   pie,
+  todos = false,
 }) {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState(null);
@@ -72,6 +75,11 @@ export default function MultiSelect({
   const alternar = (v) => {
     const k = String(v);
     onChange(options.filter((o) => (String(o.value) === k ? !marcados.has(k) : marcados.has(String(o.value)))).map((o) => o.value));
+  };
+  const todosVisibles = visibles.length > 0 && visibles.every((o) => marcados.has(String(o.value)));
+  const alternarTodos = () => {
+    const vistos = new Set(visibles.map((o) => String(o.value)));
+    onChange(options.filter((o) => (vistos.has(String(o.value)) ? !todosVisibles : marcados.has(String(o.value)))).map((o) => o.value));
   };
   const etiqueta = resumen
     ? resumen(elegidas)
@@ -124,6 +132,22 @@ export default function MultiSelect({
             )}
             <div style={{ overflowY: "auto", minHeight: 0, flex: "1 1 auto" }}>
               {visibles.length === 0 && <div style={{ padding: "12px 10px", fontSize: 12.5, color: "var(--text-soft, #64748b)" }}>{options.length ? "Nada calza con la búsqueda." : vacio}</div>}
+              {todos && visibles.length > 1 && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={todosVisibles}
+                  onClick={alternarTodos}
+                  style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "7px 10px", border: "none", borderBottom: "1px solid var(--border, #e2e8f0)", background: "transparent", color: "var(--text, #0f172a)", fontSize: 13, fontWeight: 700, cursor: "pointer", borderRadius: "6px 6px 0 0", marginBottom: 2 }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg, #f8fafc)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                >
+                  <span style={{ width: 16, height: 16, borderRadius: 4, border: `1.5px solid ${todosVisibles ? "var(--primary, #28aeb1)" : "#cbd5e1"}`, background: todosVisibles ? "var(--primary, #28aeb1)" : "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    {todosVisibles && <Check size={12} style={{ color: "#fff" }} />}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>{typeof todos === "string" ? todos : "Todos"}{texto ? " los que calzan" : ""} ({visibles.length})</span>
+                </button>
+              )}
               {visibles.map((op) => {
                 const isSel = marcados.has(String(op.value));
                 return (
