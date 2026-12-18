@@ -1162,8 +1162,9 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
       const r = await api.post("/precios-sheet/costos-recepcion/resolver", { linea_id: alerta.linea_id, decision, ...listas });
       setToast({ type: r?.aviso ? "warning" : "success", message: [r?.mensaje, r?.aviso].filter(Boolean).join(" ") || "Listo." });
       // (2026-12-10) Definitiva o momentánea: el cambio se puede llevar a las cotizaciones abiertas.
-      // (2026-12-17) Si el aviso previo nombró cotizaciones, la lista para elegirlas se abre sola.
-      if (r?.cotizaciones_cambio) onParaCotizaciones?.([r.cotizaciones_cambio], decision, previaLista && previa.total > 0);
+      // (2026-12-18) La ventana de cotizaciones se abre SIEMPRE tras resolver el alza: aunque no haya
+      // adjudicadas recientes, ahí se asocia a mano la que falte (pedido de Ariel).
+      if (r?.cotizaciones_cambio) onParaCotizaciones?.([r.cotizaciones_cambio], decision, true);
       await onResuelto(decision);
     } catch (e) {
       setToast({ type: "error", message: e?.message || "No se pudo resolver la alerta." });
@@ -1303,7 +1304,7 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
                 {a.margenes.map((m) => `${NOMBRE_LISTA[m.lista]} ${pct(m.actual)} → ${pct(m.nuevo)}`).join(" · ")}
               </span>
             )}
-            <CotizacionesAfectadas cambios={cambiosPrevios} onEstado={setPrevia} />
+            <CotizacionesAfectadas cambios={cambiosPrevios} onEstado={setPrevia} alza />
           </span>
         ) : null}
       />
@@ -1382,7 +1383,10 @@ const DIAS_COTIZACIONES = [
    que después se ofrecen para actualizar (no son todas: solo las abiertas, sin
    documentos y con el precio o costo de lista). Solo usa <span> porque vive
    dentro del párrafo de ConfirmModal. `onEstado` avisa si sigue cargando. */
-function CotizacionesAfectadas({ cambios, onEstado }) {
+/* (2026-12-18) `alza`: el aviso es de un alza de costo (momentánea o definitiva). Ahí solo cuentan las
+   adjudicadas de los últimos 30 días —nada de «En espera» ni «Pendiente Aprobación»— y solo cambia el costo. */
+const esAlza = (x) => x?.origen === "definitiva" || x?.origen === "momentanea" || !!x?.linea_id;
+function CotizacionesAfectadas({ cambios, onEstado, alza = false }) {
   const [dias] = useStickyState("actualizacionPrecios.cotizacionesDias", "90");
   const clave = JSON.stringify(cambios || []);
   // Mientras lo respondido no sea de estos mismos cambios, sigue «buscando».
@@ -1398,7 +1402,7 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
     // Espera corta: en el alza definitiva los precios se van escribiendo.
     const t = setTimeout(async () => {
       try {
-        const r = lista.length ? await api.post("/precios-sheet/cotizaciones/afectadas", { cambios: lista, dias: Number(dias) }) : { cotizaciones: [], excluidas: 0 };
+        const r = lista.length ? await api.post("/precios-sheet/cotizaciones/afectadas", { cambios: lista, dias: Number(dias), alza }) : { cotizaciones: [], excluidas: 0 };
         if (!vivo) return;
         setEstado({ llave, datos: r, error: "" });
         avisar.current?.({ clave, cargando: false, total: (r?.cotizaciones || []).length });
@@ -1409,12 +1413,12 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
       }
     }, 450);
     return () => { vivo = false; clearTimeout(t); };
-  }, [clave, dias, llave]);
+  }, [clave, dias, llave, alza]);
 
   if (cargando) {
     return (
       <span className="pcot-previa pcot-previa-neutra">
-        <span className="pcot-previa-titulo"><Loader2 size={14} className="spin" style={{ flexShrink: 0, marginTop: 2 }} /> Buscando las cotizaciones abiertas que se verían afectadas…</span>
+        <span className="pcot-previa-titulo"><Loader2 size={14} className="spin" style={{ flexShrink: 0, marginTop: 2 }} /> Buscando las cotizaciones {alza ? "adjudicadas" : "abiertas"} que se verían afectadas…</span>
       </span>
     );
   }
@@ -1431,17 +1435,23 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
   const conMargen = d.ver_costos !== false;
   const periodo = String(d.dias ?? dias) === "0" ? "todas" : (DIAS_COTIZACIONES.find((x) => x.value === String(d.dias ?? dias))?.label || "").toLowerCase();
   const otras = Number(d.excluidas) || 0;
-  const notaOtras = otras > 0
+  const diasAdj = d.adjudicadas_dias || 30;
+  const soloAdj = alza || d.con_abiertas === false;
+  const notaOtras = otras > 0 && soloAdj
+    ? `${otras === 1 ? "Otra adjudicada tiene" : `Otras ${otras} adjudicadas tienen`} el producto y no cambia${otras === 1 ? "" : "n"}: ya ${otras === 1 ? "tiene" : "tienen"} ese costo.`
+    : otras > 0
     ? `${otras === 1 ? "Otra cotización tiene" : `Otras ${otras} cotizaciones tienen`} ${cambios.length === 1 ? "el producto" : "estos productos"} y no cambia${otras === 1 ? "" : "n"}: ya ${otras === 1 ? "tiene" : "tienen"} documentos, ${otras === 1 ? "cerró" : "cerraron"} en Mercado Público, su precio o costo se puso a mano o ya ${otras === 1 ? "tiene" : "tienen"} ese costo.`
     : "";
   const notaSku = d.sin_sku ? ` ${d.sin_sku} producto${d.sin_sku === 1 ? "" : "s"} sin SKU no se ${d.sin_sku === 1 ? "busca" : "buscan"} en las cotizaciones.` : "";
-  const alcance = `Se revisan las abiertas (En espera y Pendiente Aprobación)${periodo === "todas" ? "" : `, creadas en ${periodo === "último año" ? "el" : "los"} ${periodo}`}${conMargen ? ` y, si cambia el costo, las adjudicadas en los últimos ${d.adjudicadas_dias || 30} días (a esas solo se les cambia el costo)` : ""}.`;
+  const alcance = soloAdj
+    ? `Se revisan solo las adjudicadas en los últimos ${diasAdj} días: se les cambia el costo de la línea, no el precio.`
+    : `Se revisan las abiertas (En espera y Pendiente Aprobación)${periodo === "todas" ? "" : `, creadas en ${periodo === "último año" ? "el" : "los"} ${periodo}`}${conMargen ? ` y, si cambia el costo, las adjudicadas en los últimos ${diasAdj} días (a esas solo se les cambia el costo)` : ""}.`;
 
   if (!cots.length) {
     return (
       <span className="pcot-previa pcot-previa-ok">
-        <span className="pcot-previa-titulo"><CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: 2 }} /> Esta modificación no cambia {conMargen ? "el margen de" : ""} ninguna cotización abierta{conMargen ? " ni adjudicada reciente" : ""}.</span>
-        <span className="pcot-previa-nota">{notaOtras} {alcance}{notaSku}</span>
+        <span className="pcot-previa-titulo"><CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: 2 }} /> Esta modificación no cambia {conMargen ? "el margen de" : ""} ninguna cotización {soloAdj ? `adjudicada en los últimos ${diasAdj} días` : `abierta${conMargen ? " ni adjudicada reciente" : ""}`}.</span>
+        <span className="pcot-previa-nota">{soloAdj ? "Al confirmar se abre la ventana para asociar a mano la cotización que falte. " : ""}{notaOtras} {alcance}{notaSku}</span>
       </span>
     );
   }
@@ -1472,7 +1482,7 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
         })}
       </span>
       <span className="pcot-previa-nota">
-        Las cotizaciones no cambian solas: al confirmar se abre la lista para elegir cuáles actualizar (todas o algunas) y agregar otra a mano. {notaOtras} {alcance}{notaSku}
+        Las cotizaciones no cambian solas: al confirmar se abre la lista para elegir cuáles actualizar (todas o algunas) y asociar otra a mano. {notaOtras} {alcance}{notaSku}
       </span>
     </span>
   );
@@ -1485,7 +1495,7 @@ function AvisoCotizaciones({ lista, onRevisar, onDescartar }) {
       <Tags size={16} style={{ flexShrink: 0 }} />
       <div className="pcot-aviso-texto">
         Cambiaste el precio o el costo de <b>{lista.length} producto{lista.length === 1 ? "" : "s"}</b>
-        {momentaneas ? ` (${momentaneas === 1 ? "uno" : momentaneas} con alza de costo momentánea)` : ""}. Las cotizaciones que {lista.length === 1 ? "lo" : "los"} tienen (abiertas y adjudicadas en los últimos 30 días)
+        {momentaneas ? ` (${momentaneas === 1 ? "uno" : momentaneas} con alza de costo momentánea)` : ""}. Las cotizaciones que {lista.length === 1 ? "lo" : "los"} tienen ({lista.every(esAlza) ? "" : "abiertas y "}adjudicadas en los últimos 30 días)
         no cambian solas: simula para ver cuáles se actualizarían.
       </div>
       <div className="pcot-aviso-botones">
@@ -1616,7 +1626,8 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
   // (2026-12-18) Cotizaciones agregadas a mano: { id, codigo, cliente, estado }.
   const [manuales, setManuales] = useState([]);
   const vistas = useRef(new Set()); // las de la simulación anterior: conservan lo que la persona marcó
-  const cambios = useMemo(() => lista.map((x) => ({ producto_id: x.producto_id, antes: x.antes, ...(x.linea_id ? { linea_id: x.linea_id } : {}) })), [lista]);
+  // `origen` le dice al servidor si el cambio es un alza de costo (solo adjudicadas) o viene de la grilla de precios.
+  const cambios = useMemo(() => lista.map((x) => ({ producto_id: x.producto_id, antes: x.antes, ...(x.linea_id ? { linea_id: x.linea_id } : {}), ...(x.origen ? { origen: x.origen } : {}) })), [lista]);
   const idsManuales = useMemo(() => manuales.map((m) => m.id), [manuales]);
 
   const simular = useCallback(async () => {
@@ -1662,6 +1673,8 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
   const motivoDe = new Map((sim?.excluidas || []).map((x) => [x.id, x.motivo]));
   const enLista = new Set([...cots.map((c) => c.id), ...idsManuales]);
   const diasAdj = sim?.adjudicadas_dias || 30;
+  // (2026-12-18) Con solo alzas de costo no hay abiertas: solo adjudicadas de 30 días y las asociadas a mano.
+  const conAbiertas = sim ? sim.con_abiertas !== false : lista.some((x) => !esAlza(x));
   const alternar = (id) => setElegidas((prev) => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
   const marcarGrupo = (grupo, marcar) => setElegidas((prev) => { const s = new Set(prev); for (const c of grupo) { if (marcar) s.add(c.id); else s.delete(c.id); } return s; });
   const soloCostoElegidas = cots.filter((c) => elegidas.has(c.id) && c.solo_costo).length;
@@ -1679,24 +1692,30 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
           <div style={{ minWidth: 0 }}>
             <strong style={{ fontSize: 15 }}>Llevar los cambios a las cotizaciones</strong>
             <div style={textoSuave}>
-              Simulación: <b>todavía no se ha cambiado ninguna cotización</b>. Se revisan las abiertas («En espera», «Pendiente Aprobación» y «Pendiente Aprobación Peso»){verCostos ? ` y las adjudicadas en los últimos ${diasAdj} días` : ""} que tienen {lista.length === 1 ? "el producto" : `alguno de los ${lista.length} productos`}. En una abierta, la línea cambia de precio solo si tenía el precio de lista anterior
-              {verCostos ? ", y de costo solo si tenía el costo anterior; en una adjudicada solo cambia el costo" : ""}.
+              Simulación: <b>todavía no se ha cambiado ninguna cotización</b>.{" "}
+              {conAbiertas
+                ? <>Se revisan las abiertas («En espera», «Pendiente Aprobación» y «Pendiente Aprobación Peso»){verCostos ? ` y las adjudicadas en los últimos ${diasAdj} días` : ""} que tienen {lista.length === 1 ? "el producto" : `alguno de los ${lista.length} productos`}. En una abierta, la línea cambia de precio solo si tenía el precio de lista anterior{verCostos ? ", y de costo solo si tenía el costo anterior; en una adjudicada solo cambia el costo" : ""}.</>
+                : <>Se revisan las cotizaciones <b>adjudicadas en los últimos {diasAdj} días</b> que tienen {lista.length === 1 ? "el producto" : `alguno de los ${lista.length} productos`}: se les cambia el costo de la línea y, con él, el margen de la cotización; el precio vendido no se toca. Elige todas o algunas, y asocia a mano la que falte.</>}
             </div>
           </div>
           <button type="button" className="btn btn-ghost" onClick={onCerrar} disabled={aplicando} style={{ padding: 6, flexShrink: 0 }} title="Cerrar"><X size={16} /></button>
         </div>
         <div style={{ padding: "12px 18px", overflow: "auto", flex: "1 1 auto", fontSize: 13 }}>
           <div className="pcot-controles">
-            <div style={{ flex: "0 1 220px", minWidth: 0 }}>
-              <span style={etiqueta}>Abiertas creadas</span>
-              <DropdownSelect value={String(dias)} onChange={(v) => setDias(String(v))} minWidth={200} style={{ width: "100%" }} options={DIAS_COTIZACIONES} disabled={cargando || aplicando} />
-            </div>
+            {conAbiertas && (
+              <div style={{ flex: "0 1 220px", minWidth: 0 }}>
+                <span style={etiqueta}>Abiertas creadas</span>
+                <DropdownSelect value={String(dias)} onChange={(v) => setDias(String(v))} minWidth={200} style={{ width: "100%" }} options={DIAS_COTIZACIONES} disabled={cargando || aplicando} />
+              </div>
+            )}
             <button type="button" className="btn btn-secondary" onClick={simular} disabled={cargando || aplicando} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <RefreshCw size={14} className={cargando ? "spin" : ""} /> Volver a simular
             </button>
             {sim && (
               <span style={{ ...textoSuave, flex: "1 1 240px" }}>
-                {num(sim.revisadas)} abiertas{sim.adjudicadas_revisadas ? ` y ${num(sim.adjudicadas_revisadas)} adjudicadas` : ""} revisadas · {num(cots.length)} se pueden actualizar · {num(excluidas.length)} quedan fuera
+                {conAbiertas
+                  ? `${num(sim.revisadas)} abiertas${sim.adjudicadas_revisadas ? ` y ${num(sim.adjudicadas_revisadas)} adjudicadas` : ""} revisadas`
+                  : `${num(sim.adjudicadas_revisadas || 0)} adjudicadas en los últimos ${diasAdj} días revisadas`} · {num(cots.length)} se pueden actualizar · {num(excluidas.length)} quedan fuera
                 {sim.sin_sku ? ` · ${sim.sin_sku} producto(s) sin SKU no se buscan` : ""}
               </span>
             )}
@@ -1710,7 +1729,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
 
           {cargando && !sim && <div style={{ padding: "30px 0", textAlign: "center", color: "var(--text-muted)" }}><Loader2 size={16} className="spin" /> Simulando…</div>}
           {sim && cots.length === 0 && (
-            <Aviso tipo="ok">Ninguna cotización se actualizaría con estos cambios{excluidas.length ? " (las que tienen estos productos quedan fuera; el motivo está abajo)" : ""}. Si falta alguna, agrégala abajo.</Aviso>
+            <Aviso tipo="ok">Ninguna cotización {conAbiertas ? "" : `adjudicada en los últimos ${diasAdj} días `}se actualizaría con estos cambios{excluidas.length ? " (las que tienen estos productos quedan fuera; el motivo está abajo)" : ""}. Si falta alguna, asóciala abajo.</Aviso>
           )}
 
           {sim && GRUPOS.map((g) => {
@@ -1743,8 +1762,8 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
           {sim && (
             <section className="pcot-grupo" data-grupo="manual">
               <div className="pcot-grupo-cabeza">
-                <strong>Agregar otra cotización</strong>
-                <span className="pcot-grupo-ayuda">Si falta alguna —adjudicada hace más de {diasAdj} días, con el costo escrito a mano…—, búscala y agrégala: se le cambia el costo de {lista.length === 1 ? "este producto" : "estos productos"}.</span>
+                <strong>Asociar otra cotización</strong>
+                <span className="pcot-grupo-ayuda">Si falta alguna —adjudicada hace más de {diasAdj} días, en otro estado…—, búscala y asóciala: se le cambia el costo de {lista.length === 1 ? "este producto" : "estos productos"}.</span>
               </div>
               <AgregarCotizacion enLista={enLista} deshabilitado={cargando || aplicando} onAgregar={(c) => setManuales((prev) => (prev.some((m) => m.id === c.id) ? prev : [...prev, { id: c.id, codigo: c.codigo, cliente: c.cliente, estado: c.estado }]))} />
               {manuales.length > 0 && (
@@ -1782,7 +1801,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
             </details>
           )}
           <div style={{ ...textoSuave, marginTop: 10 }}>
-            Perdidas, desiertas y demás cerradas no se buscan; a una adjudicada nunca se le cambia el precio. Si alguien tiene abierta una de estas cotizaciones en el detalle, que la recargue antes de guardar.
+            {conAbiertas ? "Perdidas, desiertas y demás cerradas no se buscan; a una adjudicada nunca se le cambia el precio." : "Solo cambia el costo de la línea: el precio y los totales de la cotización no se tocan."} Si alguien tiene abierta una de estas cotizaciones en el detalle, que la recargue antes de guardar.
           </div>
         </div>
         <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
@@ -1796,7 +1815,9 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
       <ConfirmModal
         open={confirmar}
         title="Actualizar cotizaciones"
-        message={`Se cambiarán ${elegidas.size} cotización(es) tal como se ve en la simulación: precio y costo de las líneas marcadas y sus totales.${soloCostoElegidas ? ` En ${soloCostoElegidas === 1 ? "una" : soloCostoElegidas} de ellas (adjudicada o ya en curso) solo cambia el costo, y con él su margen.` : ""} Queda anotado en el historial de acciones de cada una. ¿Seguir?`}
+        message={`${soloCostoElegidas === elegidas.size
+          ? `Se cambiará el costo de las líneas en ${elegidas.size} cotización(es), tal como se ve en la simulación, y con él su margen. El precio y los totales no se tocan.`
+          : `Se cambiarán ${elegidas.size} cotización(es) tal como se ve en la simulación: precio y costo de las líneas marcadas y sus totales.${soloCostoElegidas ? ` En ${soloCostoElegidas === 1 ? "una" : soloCostoElegidas} de ellas (adjudicada o ya en curso) solo cambia el costo, y con él su margen.` : ""}`} Queda anotado en el historial de acciones de cada una. ¿Seguir?`}
         confirmText="Actualizar"
         onCancel={() => setConfirmar(false)}
         onConfirm={aplicar}

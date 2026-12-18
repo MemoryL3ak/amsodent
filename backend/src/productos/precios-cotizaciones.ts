@@ -42,7 +42,15 @@
                   se trata como adjudicada: solo el costo. Una línea sin SKU
                   se calza por el nombre exacto del producto.
    El «valor general» que cambia es el margen: sale del costo de las líneas,
-   no hay un total de costo guardado en la cotización. */
+   no hay un total de costo guardado en la cotización.
+
+   (2026-12-18, corrección) Ariel: «te dije que solo me trajeras en ambos casos,
+   definitiva y momentánea, las adjudicadas de 30 días atrás y además siempre
+   me permitieras asociar cotizaciones». Un cambio que viene de resolver un
+   alza de costo (`soloAdjudicadas`) NO va a las abiertas —ni En espera ni
+   Pendiente Aprobación— y nunca cambia un precio: solo el costo, en las
+   adjudicadas de los últimos 30 días y en las que se asocien a mano. Los
+   cambios guardados desde la grilla de precios siguen con la regla de arriba. */
 
 export const ESTADOS_ABIERTOS = ['En espera', 'Pendiente Aprobación', 'Pendiente Aprobación Peso'];
 export const ESTADO_ADJUDICADA = 'Adjudicada';
@@ -58,6 +66,8 @@ export interface CambioCatalogo {
   nombre?: string | null;
   antes: Valores;
   ahora: Valores;
+  /** Viene de un alza de costo (momentánea o definitiva): solo adjudicadas y asociadas a mano, y solo el costo. */
+  soloAdjudicadas?: boolean;
 }
 export interface CotizacionAbierta {
   id: number;
@@ -238,12 +248,14 @@ export function planificarCotizaciones(
       // La agregada a mano calza además por nombre exacto cuando la línea no trae SKU.
       const cambio = porSku.get(claveSku(it.sku)) || (grupo === 'manual' && !claveSku(it.sku) ? porNombre.get(claveNombre(it.producto)) : undefined);
       if (!cambio) continue;
+      // El alza de costo no va a las abiertas: para ellas es como si no tuvieran el producto.
+      if (grupo === 'abierta' && cambio.soloAdjudicadas) continue;
       tieneProducto = true;
       let precio: Toque['precio'] = null;
       let sinLista = false;
       const algunaLista = (['lista1', 'lista2', 'lista3'] as const).some((k) => num(cambio.antes[k]) != null && num(cambio.ahora[k]) != null && num(cambio.antes[k]) !== num(cambio.ahora[k]));
-      if (soloCosto) {
-        // El precio ya se vendió (o el negocio está en curso): no se mira.
+      if (soloCosto || cambio.soloAdjudicadas) {
+        // El precio ya se vendió (o el negocio está en curso), o el cambio es un alza de costo: no se mira.
       } else if (lista) {
         const a = precioDeLista(cambio.antes, lista);
         const b = precioDeLista(cambio.ahora, lista);
@@ -355,9 +367,10 @@ export function planificarCotizaciones(
     const margenAntes = opciones.verCostos ? margen(ventaAntes, costoAntes) : null;
     const margenDespues = opciones.verCostos ? margen(ventaDespues, costoDespues) : null;
     const bajaDelMinimo = margenDespues != null && margenDespues < MARGEN_MINIMO && !(margenAntes != null && margenAntes < MARGEN_MINIMO);
+    const soloCostoPlan = soloCosto || toques.every((t) => !!t.cambio.soloAdjudicadas);
     const alerta = !bajaDelMinimo
       ? null
-      : soloCosto
+      : soloCostoPlan
         ? `El margen general quedaría en ${margenDespues!.toLocaleString('es-CL')} % (bajo el ${MARGEN_MINIMO} %). El precio ya está comprometido: solo cambia el costo.`
         : c.margen_aprobado !== true
           ? `El margen general quedaría en ${margenDespues!.toLocaleString('es-CL')} % (bajo el ${MARGEN_MINIMO} %): necesitaría aprobación. El estado no se cambia solo.`
@@ -385,7 +398,7 @@ export function planificarCotizaciones(
       // Las adjudicadas vienen sin marcar (se eligen todas o algunas); la agregada a mano ya fue elegida.
       sugerida: grupo === 'adjudicada' ? false : grupo === 'manual' ? true : !alerta,
       grupo,
-      solo_costo: soloCosto,
+      solo_costo: soloCostoPlan,
       adjudicada: c.fecha_adjudicada || null,
       escrituras: {
         items: [...nuevo.entries()].map(([id, e]) => ({ id, ...e })),

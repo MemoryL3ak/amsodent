@@ -27,7 +27,8 @@ const columnaFaltante = (e: any): string | null => {
   return m ? m[1] || m[2] : null;
 };
 
-type Entrada = { producto_id: number; antes: Valores; linea_id: number | null };
+// `alza`: el cambio viene de resolver un alza de costo (momentánea o definitiva).
+type Entrada = { producto_id: number; antes: Valores; linea_id: number | null; alza: boolean };
 
 @Injectable()
 export class PreciosCotizacionesService {
@@ -52,7 +53,8 @@ export class PreciosCotizacionesService {
         if (v != null && v >= 0) antes[k] = v;
       }
       const linea = Number(c?.linea_id);
-      porId.set(id, { producto_id: id, antes, linea_id: Number.isInteger(linea) && linea > 0 ? linea : null });
+      const lineaId = Number.isInteger(linea) && linea > 0 ? linea : null;
+      porId.set(id, { producto_id: id, antes, linea_id: lineaId, alza: lineaId != null || ['definitiva', 'momentanea'].includes(String(c?.origen || '')) });
     }
     return [...porId.values()];
   }
@@ -93,7 +95,7 @@ export class PreciosCotizacionesService {
       } else {
         delete antes.costo;
       }
-      cambios.push({ producto_id: e.producto_id, sku: String(p.sku).trim(), nombre: p.nombre || null, antes, ahora });
+      cambios.push({ producto_id: e.producto_id, sku: String(p.sku).trim(), nombre: p.nombre || null, antes, ahora, ...(e.alza ? { soloAdjudicadas: true } : {}) });
     }
     return { cambios, sinSku };
   }
@@ -195,9 +197,11 @@ export class PreciosCotizacionesService {
      que se agregaron a mano (`manuales`). */
   private async planDe(cambios: CambioCatalogo[], sinSku: number, diasIn: any, verCostos: boolean, manuales: number[] = []) {
     const dias = DIAS_PERMITIDOS.includes(Number(diasIn)) ? Number(diasIn) : 90;
-    if (!cambios.length) return { dias, cambios, sinSku, cotizaciones: [] as CotizacionPlan[], excluidas: [] as any[], revisadas: 0, adjudicadas: 0 };
+    // (2026-12-18) Un alza de costo no va a las abiertas: solo se leen si hay algún cambio de la grilla de precios.
+    const conAbiertas = cambios.some((c) => !c.soloAdjudicadas);
+    if (!cambios.length) return { dias, cambios, sinSku, cotizaciones: [] as CotizacionPlan[], excluidas: [] as any[], revisadas: 0, adjudicadas: 0, conAbiertas };
     const hayCosto = verCostos && cambios.some((c) => num(c.antes.costo) != null && num(c.ahora.costo) != null && Math.abs(Number(c.antes.costo) - Number(c.ahora.costo)) > 0.005);
-    const abiertas = await this.cotizacionesAbiertas(dias);
+    const abiertas = conAbiertas ? await this.cotizacionesAbiertas(dias) : [];
     const adjudicadas = hayCosto ? await this.cotizacionesAdjudicadas() : [];
     let aMano: CotizacionAbierta[] = [];
     if (manuales.length) {
@@ -224,14 +228,14 @@ export class PreciosCotizacionesService {
       cambios,
       { ahora: new Date(), documentos, verCostos, grupos },
     );
-    return { dias, cambios, sinSku, ...plan, revisadas: abiertas.length, adjudicadas: adjudicadas.length };
+    return { dias, cambios, sinSku, ...plan, revisadas: abiertas.length, adjudicadas: adjudicadas.length, conAbiertas };
   }
 
   /* (2026-12-17) Aviso ANTES de guardar: qué cotizaciones abiertas verían
      cambiar su margen con un cambio que todavía no se hace. Recibe lo que la
      persona está por guardar ({ producto_id, ahora: { costo, lista1… } }); los
      valores de antes son los del catálogo. No escribe nada. */
-  async afectadas(entrada: any, dias: any, verCostos: boolean) {
+  async afectadas(entrada: any, dias: any, verCostos: boolean, alza = false) {
     const lista = Array.isArray(entrada) ? entrada : [];
     if (lista.length > MAX_PRODUCTOS) throw new BadRequestException(`Son más de ${MAX_PRODUCTOS} productos: revísalos por partes.`);
     const propuestos = new Map<number, { producto_id: number; ahora: Valores }>();
@@ -253,6 +257,8 @@ export class PreciosCotizacionesService {
       productos.push(...((data || []) as any[]));
     }
     const { cambios, sinSku } = cambiosPropuestos(productos, [...propuestos.values()], verCostos);
+    // Alza de costo (momentánea o definitiva): solo adjudicadas, y solo el costo.
+    if (alza) for (const c of cambios) c.soloAdjudicadas = true;
     const p = await this.planDe(cambios, sinSku, dias, verCostos);
     return {
       previa: true,
@@ -262,6 +268,7 @@ export class PreciosCotizacionesService {
       revisadas: p.revisadas,
       adjudicadas_revisadas: p.adjudicadas,
       adjudicadas_dias: DIAS_ADJUDICADAS,
+      con_abiertas: p.conAbiertas,
       ver_costos: verCostos,
       cotizaciones: p.cotizaciones.map(resumenAfectada),
       excluidas: p.excluidas.length,
@@ -278,6 +285,7 @@ export class PreciosCotizacionesService {
       revisadas: p.revisadas,
       adjudicadas_revisadas: p.adjudicadas,
       adjudicadas_dias: DIAS_ADJUDICADAS,
+      con_abiertas: p.conAbiertas,
       ver_costos: verCostos,
       cotizaciones: p.cotizaciones.map((c) => ({ ...c, escrituras: undefined, huella: this.huella(c), cambia_total: !!c.escrituras.totales })),
       excluidas: p.excluidas,
