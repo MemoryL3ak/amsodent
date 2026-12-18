@@ -356,7 +356,7 @@ export class GestionComprasService {
      resumen completo, para no confundir «despachado» con «fuera del filtro
      de fecha». */
   private async conExtras<T extends { cotizaciones: any[]; compras: any[] }>(r: T, desde: string) {
-    const [proveedores, asignadas, activos, gestionados] = await Promise.all([this.extras.proveedores(), this.extras.asignaciones(), this.extras.quiebresActivos(), this.extras.pedidosGestionados()]);
+    const [proveedores, asignadas, activos, gestionados, retirosPedidos] = await Promise.all([this.extras.proveedores(), this.extras.asignaciones(), this.extras.quiebresActivos(), this.extras.pedidosGestionados(), this.extras.retirosDePedidos().catch(() => ({}))]);
     const idsProveedor = new Set(proveedores.map((p) => p.id));
     for (const e of r.compras) e.proveedores = (asignadas.porClave.get(e.clave) || []).filter((id) => idsProveedor.has(id));
 
@@ -410,6 +410,8 @@ export class GestionComprasService {
       // (2026-12-14) Todos los registrados, pendientes y gestionados; `pedidos_registro` = la migración 20261214 está aplicada.
       pedidos,
       pedidos_registro: gestionados.registro,
+      // (2026-12-17) Retiros de Despachos y choferes asignados a cada pedido numerado (N° → retiros).
+      retiros_pedidos: retirosPedidos,
     };
   }
 

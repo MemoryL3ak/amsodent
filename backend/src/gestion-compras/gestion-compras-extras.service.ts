@@ -400,6 +400,34 @@ export class GestionComprasExtrasService {
     return { gestionado: true, pedidos: pedidos.length, proveedor_id: proveedorId, usuario_email: email || null, gestionado_at: ahora, numero_pedido: numero };
   }
 
+  /* (2026-12-17) Pedido de Ariel: «cuando se genera un nuevo retiro, se debe
+     permitir asignar a uno de los pedidos que se crea en consolidado de
+     compra». Los retiros (Despachos y choferes) asignados a cada pedido
+     numerado, para mostrarlos en su fila: N° de pedido → retiros no
+     cancelados. Sin la migración 20261218_viajes_pedido_compra.sql, ninguno. */
+  async retirosDePedidos(): Promise<Record<number, { estado: string; chofer_nombre: string | null; ruta_fecha: string | null }[]>> {
+    const porPedido: Record<number, { estado: string; chofer_nombre: string | null; ruta_fecha: string | null }[]> = {};
+    const { data, error } = await this.db
+      .from('viajes')
+      .select('estado, chofer_id, ruta_fecha, pedido_compra_numero')
+      .not('pedido_compra_numero', 'is', null)
+      .neq('estado', 'Cancelado')
+      .order('created_at', { ascending: true })
+      .limit(2000);
+    if (error || !data?.length) return porPedido;
+    const choferIds = [...new Set((data as any[]).map((v) => v.chofer_id).filter(Boolean))];
+    const nombres = new Map<string, string>();
+    if (choferIds.length) {
+      const { data: choferes } = await this.db.from('choferes').select('id, nombre').in('id', choferIds);
+      for (const c of (choferes || []) as any[]) nombres.set(String(c.id), String(c.nombre || ''));
+    }
+    for (const v of data as any[]) {
+      const n = Number(v.pedido_compra_numero);
+      (porPedido[n] ||= []).push({ estado: String(v.estado || ''), chofer_nombre: nombres.get(String(v.chofer_id)) || null, ruta_fecha: v.ruta_fecha || null });
+    }
+    return porPedido;
+  }
+
   /* ------------------------------------------------------ reparto de stock */
   /* (2026-12-17) Pedido de Ariel: «el stock se debe asignar según lo decidido
      por el usuario», no a la primera cotización que llega. Aquí se guardan y

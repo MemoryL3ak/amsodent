@@ -319,6 +319,8 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                         <Etiqueta retiro={esRetiro(v)} postVenta={v.post_venta} />
+                        {/* (2026-12-17) Retiro de un pedido de compra de Gestión de compras. */}
+                        {v.pedido_compra_numero && <span className="despachos-pedido-chip" title="Pedido de compra que este retiro va a buscar: sus productos salen en el PDF">Pedido N° {v.pedido_compra_numero}</span>}
                         <b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{v.numero_amso || v.titulo || "Viaje"}</b>
                         <span style={{ fontSize: 11, fontWeight: 700, color: ESTADO_COLOR[v.estado] || "#64748b" }}>{v.estado}</span>
                       </div>
