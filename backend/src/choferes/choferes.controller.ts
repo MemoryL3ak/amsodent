@@ -154,6 +154,14 @@ export class ChoferesController {
     return this.choferes.proveedoresParaViajes();
   }
 
+  // (2026-12-17) Pedidos de compra (los cierres numerados del Consolidado de
+  // Gestión de compras) para asignarles un retiro.
+  @UseGuards(Despachos)
+  @Get('pedidos-compra')
+  async pedidosCompra() {
+    return this.choferes.pedidosCompraParaRetiros();
+  }
+
   @UseGuards(Despachos)
   @Get('rutas')
   async rutaDelDia(@Query('chofer_id') choferId: string, @Query('fecha') fecha: string) {

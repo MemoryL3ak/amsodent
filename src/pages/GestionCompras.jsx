@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle, ArrowLeftRight, Boxes, Building2, CalendarDays, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
-  ClipboardList, Download, ExternalLink, Eye, FileDown, MessageSquareWarning, PackageCheck, PackageX, Paperclip, Plus, RefreshCw, Search, ShoppingCart, Trash2, Wallet, X,
+  ClipboardList, Download, ExternalLink, Eye, FileDown, MessageSquareWarning, PackageCheck, PackageX, Paperclip, Plus, RefreshCw, Search, ShoppingCart, Trash2, Truck, Wallet, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
@@ -1463,6 +1463,12 @@ export default function GestionCompras() {
                           {g.cerrada && g.numero != null && <span className="gc-num-pedido" title="Número correlativo que tomó este pedido al marcar «Pedido Gestionado»">Pedido N° {num(g.numero)}</span>}
                           <span className="gc-cot-id">{razon}</span>
                           {g.proveedor.rut && <span className="gc-prov-rut">RUT {g.proveedor.rut}</span>}
+                          {/* (2026-12-17) Retiros de Despachos y choferes asignados a este pedido. */}
+                          {g.cerrada && g.numero != null && (datos?.retiros_pedidos?.[g.numero] || []).map((r, i) => (
+                            <span key={i} className="gc-retiro-pedido" title="Retiro asignado a este pedido en Despachos y choferes">
+                              <Truck size={11} /> Retiro: {r.chofer_nombre || "sin chofer"} · {r.estado}{r.ruta_fecha ? ` · ${String(r.ruta_fecha).split("-").reverse().join("-")}` : ""}
+                            </span>
+                          ))}
                         </td>
                         {/* (2026-12-17) Pedido de Ariel: «la columna pedido se cambia a Cotización». */}
                         <td className="gc-col-cotizaciones">

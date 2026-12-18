@@ -42,10 +42,19 @@ export function detalleParada(v, detalle) {
   if (v?.bultos) lineas.push(`${v.bultos} ${Number(v.bultos) === 1 ? "caja" : "cajas"}`);
   if (v?.detalle_carga) lineas.push(String(v.detalle_carga).trim());
   const items = Array.isArray(detalle?.items) ? detalle.items.filter((it) => it && (it.producto || it.sku)) : [];
+  // (2026-12-17) Retiro de un pedido de compra (Consolidado de Gestión de compras).
+  const pedido = detalle?.fuente === "pedido_compra" ? detalle.pedido_numero || v?.pedido_compra_numero : v?.pedido_compra_numero;
   if (items.length) {
-    lineas.push(detalle.fuente === "guia" ? `Guía ${detalle.guia || ""}:`.replace(" :", ":") : `Productos de la cotización${detalle.cotizacion_id ? ` #${detalle.cotizacion_id}` : ""}:`);
-    for (const it of items.slice(0, MAX_LINEAS_DETALLE)) lineas.push(`${cantidad(it.cantidad)} × ${it.producto || "Sin nombre"}${it.sku ? ` (${it.sku})` : ""}`);
+    lineas.push(
+      detalle.fuente === "pedido_compra" ? `Pedido de compra N° ${pedido || ""}:`.replace(" :", ":")
+        : detalle.fuente === "guia" ? `Guía ${detalle.guia || ""}:`.replace(" :", ":")
+          : `Productos de la cotización${detalle.cotizacion_id ? ` #${detalle.cotizacion_id}` : ""}:`,
+    );
+    for (const it of items.slice(0, MAX_LINEAS_DETALLE)) lineas.push(`${Number(it.cantidad) > 0 ? `${cantidad(it.cantidad)} × ` : ""}${it.producto || "Sin nombre"}${it.sku ? ` (${it.sku})` : ""}`);
     if (items.length > MAX_LINEAS_DETALLE) lineas.push(`… y ${items.length - MAX_LINEAS_DETALLE} producto${items.length - MAX_LINEAS_DETALLE === 1 ? "" : "s"} más`);
+  } else if (pedido) {
+    // El pedido se deshizo en Gestión de compras o no se pudo leer: queda al menos su número.
+    lineas.push(`Pedido de compra N° ${pedido}`);
   }
   return lineas.join("\n") || "—";
 }
