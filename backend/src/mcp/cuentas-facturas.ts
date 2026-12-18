@@ -4,6 +4,8 @@
    ESPEJO de src/lib/cuentasFacturas.js (Seguimiento de Pagos y portal): Claude
    tiene que dar las mismas cifras que la pantalla. Si cambia una regla allá,
    cambia aquí. Solo trae lo que pide el conector: saldo, vencimiento y estado.
+   También la usa LicitacionesService.marcarPagadaSiCubierta para decidir el
+   flag `pagada` con la misma cuenta que ve el usuario.
 
    Convención de montos: facturas, OC y pagos NETOS (× 1,19 al leer); notas de
    crédito, de débito y multas BRUTAS.
@@ -114,6 +116,16 @@ export function cuentasDeCotizacion(lic: any, docs: any[]): Map<number, { factur
     salida.set(id, { factura: facturas[i], cuenta: { ...cuenta, saldo: lic?.ciclo_cerrado ? Math.max(0, saldo) : saldo } });
   }
   return salida;
+}
+
+/* Cubierta por sus pagos: lo mismo que `cuentaCubierta` de la pantalla, que
+   es lo que Seguimiento de Pagos muestra como «Pagada» aunque nadie la haya
+   marcado. Con eso el servidor deja el flag `pagada`, que es lo que leen
+   Trazabilidad, Cobranza y los avisos de vencimiento (2026-12-18). Se pide
+   además que quede dinero pagado: una factura anulada con todo devuelto no
+   está pagada. */
+export function cubiertaPorPagos(c: Cuenta): boolean {
+  return c.base > 0 && c.abonos > 0 && c.pagado > 0 && c.saldo <= TOLERANCIA;
 }
 
 const DIA_MS = 86_400_000;

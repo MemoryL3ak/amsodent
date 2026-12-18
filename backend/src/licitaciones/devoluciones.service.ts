@@ -27,7 +27,7 @@ export type DineroNc = (typeof DINERO_NC)[number];
 export const MEDIOS_DEVOLUCION = ['Transferencia', 'Efectivo', 'Reverso de tarjeta / Webpay', 'Cheque'];
 const PAGOS = ['comprobante_pago', 'webpay', 'efectivo'];
 const FACTURAS = ['factura', 'factura_boleta'];
-const COLS = 'id, licitacion_id, tipo, numero, monto, deriva_de_id, origen_doc_id, fecha_oc, fecha_factura, forma_pago, banco_pago, pagada, fecha_pago, descripcion, created_at';
+const COLS = 'id, licitacion_id, tipo, numero, monto, comision_pago, deriva_de_id, origen_doc_id, fecha_oc, fecha_factura, forma_pago, banco_pago, pagada, fecha_pago, descripcion, created_at';
 const bruto = (neto: any) => Math.round((Number(neto) || 0) * 1.19);
 const suma = (l: any[]) => l.reduce((a, d) => a + (Number(d?.monto) || 0), 0);
 const clp = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
@@ -255,7 +255,11 @@ export class DevolucionesService {
      después quedar impaga"). */
   async recalcularPagada(facturaId: number): Promise<boolean> {
     const c = await this.cuentaFactura(facturaId);
-    const neto = suma(c.pagos) - suma(c.devoluciones);
+    // (2026-12-18) La comisión de Transbank/Getnet (bruta) también salda, igual
+    // que en Seguimiento de Pagos: sin ella, una boleta pagada con tarjeta
+    // volvía a «no pagada» al registrar una devolución parcial.
+    const comisiones = c.pagos.reduce((a: number, d: any) => a + (Number(d?.comision_pago) || 0), 0) / 1.19;
+    const neto = suma(c.pagos) + comisiones - suma(c.devoluciones);
     const base = (Number(c.factura.monto) || 0) - c.nc_bruto / 1.19 + c.nd_bruto / 1.19;
     const pagada = neto > 0 && neto >= base - 5;
     if (!!c.factura.pagada !== pagada) {
