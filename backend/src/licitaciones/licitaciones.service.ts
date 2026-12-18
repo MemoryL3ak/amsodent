@@ -9,6 +9,7 @@ import { mpLimitador } from '../mercadopublico/mp-limitador';
 import { plantillaOcCargada } from '../correos/correos.templates';
 import { TIPO_OC_CARGADA, avisoOcCargada, clp as clpAviso, fechaCorta } from './oc-cargada-aviso';
 import { decidirAvisoGuia } from './aviso-guia-reemplazo';
+import { TIPOS_CUENTA, TIPOS_FACTURA, cubiertaPorPagos, cuentasDeCotizacion } from '../mcp/cuentas-facturas';
 import { repararPdfBsaleVacio } from '../bsale/pdf-bsale';
 import { TIPO_RECEPCION_CONFORME, motivoRecepcionNoValida, nombreRecepcionConforme } from './recepcion-conforme';
 import {
@@ -3097,6 +3098,16 @@ export class LicitacionesService {
       }
     }
 
+    // (2026-12-18) Una nota de crédito o una multa rebajan lo que se debe: si
+    // con eso los pagos ya cubren la factura, también queda pagada.
+    if (['nota_credito', 'multa'].includes(String(body?.tipo || ''))) {
+      try {
+        await this.marcarPagadaSiCubierta(Number(body.licitacion_id), null);
+      } catch (e: any) {
+        console.error('[LicitacionesService] marcarPagadaSiCubierta (nota o multa) falló:', e?.message || e);
+      }
+    }
+
     // (2026-12-14) Pago anticipado: con el permiso «pago_sin_factura» el
     // comprobante se carga antes de que exista la boleta o factura. Cuando
     // esta llega, si es la única de la cotización y esos pagos sin vincular
@@ -3112,58 +3123,60 @@ export class LicitacionesService {
     return inserted;
   }
 
-  /* Marca pagada la factura (o factura/boleta) cuando sus pagos la cubren.
-     Los montos están en NETO, salvo la nota de crédito, que va en bruto. Los
-     pagos sin factura asignada cuentan solo si la cotización tiene una sola
-     factura (si hay varias no se sabe a cuál van). Tolerancia de $5, la misma
-     de Seguimiento de Pagos. Devuelve true si la marcó. */
+  /* Marca pagadas las facturas (o facturas/boletas) de la cotización que sus
+     pagos ya cubren. Devuelve true si marcó la factura indicada (o, sin
+     factura indicada, alguna).
+
+     (2026-12-18) La cuenta es LA MISMA de Seguimiento de Pagos
+     (cuentasDeCotizacion, espejo de src/lib/cuentasFacturas.js). Antes este
+     método llevaba una cuenta propia, más corta, y las dos pantallas se
+     contradecían: Seguimiento de Pagos decía «Pagada» y Trazabilidad —que lee
+     este flag— «Pago pendiente». Lo que la cuenta corta no veía:
+       · la comisión de Transbank/Getnet (`comision_pago`), que también salda:
+         24 boletas pagadas con tarjeta, entre ellas la 606 y la 813;
+       · las multas, que descuentan igual que una nota de crédito;
+       · el pago sin factura asignada cuando la cotización tiene varias (se
+         reparte de la más antigua a la más nueva: la 837).
+     Solo marca; nunca desmarca. */
   async marcarPagadaSiCubierta(licitacionId: number, facturaId: number | null): Promise<boolean> {
     if (!(licitacionId > 0)) return false;
     const db = this.supabase.getClient();
     const PAGOS = ['comprobante_pago', 'webpay', 'efectivo'];
-    const { data, error } = await db
-      .from('licitacion_documentos')
-      .select('id, tipo, monto, deriva_de_id, pagada, fecha_oc, forma_pago')
-      .eq('licitacion_id', licitacionId)
-      .in('tipo', ['factura', 'factura_boleta', 'nota_credito', 'nota_debito', 'devolucion', ...PAGOS]);
-    if (error) return false;
-    const docs: any[] = data || [];
-    const facturas = docs.filter((d) => d.tipo === 'factura' || d.tipo === 'factura_boleta');
-    const idsFacturas = new Set(facturas.map((f) => Number(f.id)));
-    const objetivo =
-      (facturaId != null && facturas.find((f) => Number(f.id) === facturaId)) || (facturas.length === 1 ? facturas[0] : null);
-    if (!objetivo || objetivo.pagada) return false;
-    const pagos = docs.filter(
-      (d) =>
-        PAGOS.includes(d.tipo) &&
-        (Number(d.deriva_de_id) === Number(objetivo.id) ||
-          (facturas.length === 1 && (d.deriva_de_id == null || !idsFacturas.has(Number(d.deriva_de_id))))),
-    );
-    if (!pagos.length) return false;
-    // (2026-10-08) Lo devuelto al cliente (devoluciones, en neto) se resta de lo pagado.
-    const devuelto = docs
-      .filter((d) => d.tipo === 'devolucion' && (Number(d.deriva_de_id) === Number(objetivo.id) || (facturas.length === 1 && d.deriva_de_id == null)))
-      .reduce((a, d) => a + (Number(d.monto) || 0), 0);
-    const pagado = pagos.reduce((a, d) => a + (Number(d.monto) || 0), 0) - devuelto;
-    const notas = docs
-      .filter((d) => d.tipo === 'nota_credito' && Number(d.deriva_de_id) === Number(objetivo.id))
-      .reduce((a, d) => a + (Number(d.monto) || 0) / 1.19, 0);
-    // Nota de débito (2026-10-07): suma a lo que se debe (bruta, como la de crédito).
-    const debitos = docs
-      .filter((d) => d.tipo === 'nota_debito' && Number(d.deriva_de_id) === Number(objetivo.id))
-      .reduce((a, d) => a + (Number(d.monto) || 0) / 1.19, 0);
-    const base = (Number(objetivo.monto) || 0) - notas + debitos;
-    if (!(base > 0) || pagado < base - 5) return false;
-    const ultimo = [...pagos].sort((a, b) => String(b.fecha_oc || '').localeCompare(String(a.fecha_oc || '')))[0];
-    const { error: errUp } = await db
-      .from('licitacion_documentos')
-      .update({
-        pagada: true,
-        fecha_pago: ultimo?.fecha_oc || new Date().toISOString().slice(0, 10),
-        ...(objetivo.forma_pago ? {} : { forma_pago: ultimo?.forma_pago || (ultimo?.tipo === 'comprobante_pago' ? null : ultimo?.tipo) || null }),
-      })
-      .eq('id', objetivo.id);
-    return !errUp;
+    const [lic, documentos] = await Promise.all([
+      db.from('licitaciones').select('id, tipo_cliente, total_con_iva, total_sin_iva, ciclo_cerrado').eq('id', licitacionId).maybeSingle(),
+      db
+        .from('licitacion_documentos')
+        .select('id, tipo, numero, monto, deriva_de_id, pagada, fecha_oc, fecha_factura, created_at, forma_pago, comision_pago, bsale_id')
+        .eq('licitacion_id', licitacionId)
+        .in('tipo', TIPOS_CUENTA),
+    ]);
+    if (documentos.error) {
+      console.error('[LicitacionesService] marcarPagadaSiCubierta no pudo leer los documentos:', documentos.error.message);
+      return false;
+    }
+    const docs: any[] = documentos.data || [];
+    const idsFacturas = new Set(docs.filter((d) => TIPOS_FACTURA.includes(d.tipo)).map((f) => Number(f.id)));
+    const pagos = docs.filter((d) => PAGOS.includes(d.tipo));
+    const recientes = (lista: any[]) => [...lista].sort((a, b) => String(b.fecha_oc || '').localeCompare(String(a.fecha_oc || '')));
+    const marcadas = new Set<number>();
+    for (const { factura, cuenta } of cuentasDeCotizacion(lic.data || {}, docs).values()) {
+      if (factura.pagada || !cubiertaPorPagos(cuenta)) continue;
+      // Fecha y medio: del último pago de esta factura; si no trae ninguno
+      // propio, del último pago suelto de la cotización.
+      const propios = pagos.filter((d) => Number(d.deriva_de_id) === Number(factura.id));
+      const sueltos = pagos.filter((d) => d.deriva_de_id == null || !idsFacturas.has(Number(d.deriva_de_id)));
+      const ultimo = recientes(propios.length ? propios : sueltos)[0];
+      const { error: errUp } = await db
+        .from('licitacion_documentos')
+        .update({
+          pagada: true,
+          fecha_pago: ultimo?.fecha_oc || new Date().toISOString().slice(0, 10),
+          ...(factura.forma_pago ? {} : { forma_pago: ultimo?.forma_pago || (ultimo?.tipo === 'comprobante_pago' ? null : ultimo?.tipo) || null }),
+        })
+        .eq('id', factura.id);
+      if (!errUp) marcadas.add(Number(factura.id));
+    }
+    return facturaId != null ? marcadas.has(Number(facturaId)) : marcadas.size > 0;
   }
 
   // Crea una notificación para que el vendedor envíe un correo al cliente:
@@ -4133,6 +4146,23 @@ export class LicitacionesService {
     const editado = accionDeDocumentoEditado(docPrevio, body);
     if (editado && Number(docPrevio?.licitacion_id) > 0) {
       await this.registrarAccion(Number(docPrevio!.licitacion_id), 'documento', editado, email);
+    }
+
+    /* (2026-12-18) Corregir un pago (su monto, la comisión de la tarjeta o la
+       factura a la que va), o el monto de la factura, de una nota de crédito o
+       de una multa, puede dejar la factura cubierta: se revisa igual que al
+       registrar el pago. Antes solo se revisaba al crearlo, y un pago
+       corregido después dejaba la factura «Pagada» en Seguimiento de Pagos y
+       «Pago pendiente» en Trazabilidad. Si la edición es justamente marcar o
+       desmarcar el pago, se respeta lo que hizo la persona. */
+    const tocaCuenta = ['monto', 'comision_pago', 'deriva_de_id'].some((k) => k in body) && !('pagada' in body);
+    const tiposCuenta = ['comprobante_pago', 'webpay', 'efectivo', 'factura', 'factura_boleta', 'nota_credito', 'multa'];
+    if (tocaCuenta && tiposCuenta.includes(String((data as any)?.tipo || '')) && Number((data as any)?.licitacion_id) > 0) {
+      try {
+        await this.marcarPagadaSiCubierta(Number((data as any).licitacion_id), null);
+      } catch (e: any) {
+        console.error('[LicitacionesService] marcarPagadaSiCubierta (edición) falló:', e?.message || e);
+      }
     }
 
     return data;
