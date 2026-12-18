@@ -164,7 +164,35 @@ export interface ContactoFlujo {
   whatsapp_destino?: string | null;
   whatsapp_respuesta?: string | null;
   whatsapp_respuesta_at?: string | null;
+  /* (2026-12-17) Asignación a un ejecutivo al terminar el ciclo y su
+     seguimiento (migración 20261218_campanas_flujo_asignacion.sql). */
+  asignado_a?: string | null;
+  asignado_nombre?: string | null;
+  asignado_at?: string | null;
+  asignado_por?: string | null;
+  seguimiento?: string | null;
+  seguimiento_at?: string | null;
+  seguimiento_nota?: string | null;
+  seguimiento_por?: string | null;
 }
+
+/* ── Asignación a ejecutivo (2026-12-17) ─────────────────────────────────────
+   Pedido de Ariel: «Cuando finaliza el ciclo de campaña (Mailing, wsp,
+   llamada, etc), debe dar la opción de asignar a ejecutivo. Debe levantar una
+   alerta/notificación.» Un contacto que ya salió del flujo (respondió o se
+   cerró) se puede asignar a un ejecutivo, que después anota en qué quedó:
+   eso alimenta el embudo de resultados (campanas-asignacion.ts). */
+export const SEGUIMIENTOS = [
+  { clave: 'contactado', nombre: 'Contactado' },
+  { clave: 'cotizo', nombre: 'Cotizó' },
+  { clave: 'compro', nombre: 'Compró' },
+  { clave: 'descartado', nombre: 'Descartado' },
+] as const;
+export type Seguimiento = (typeof SEGUIMIENTOS)[number]['clave'];
+export const nombreSeguimiento = (s: any) => SEGUIMIENTOS.find((x) => x.clave === s)?.nombre || '';
+/** Gestiones que valen también con la campaña cerrada: el ciclo ya terminó y el ejecutivo sigue trabajando. */
+export const ACCIONES_TRAS_CICLO = ['asignar', 'quitar_asignacion', 'seguimiento'] as const;
+export const esAccionTrasCiclo = (v: any) => (ACCIONES_TRAS_CICLO as readonly string[]).includes(String(v ?? ''));
 
 /** Columnas del envío automático: las gestiones a mano no las tocan (las guarda solo el servicio de WhatsApp). */
 export const CAMPOS_WHATSAPP_AUTO = [
@@ -462,7 +490,7 @@ export function conCambio(c: ContactoFlujo, cambio: Cambio): ContactoFlujo {
 
 /* ── Acciones a mano ─────────────────────────────────────────────────────── */
 
-export const ACCIONES = ['respondio', 'siguiente', 'whatsapp_enviado', 'llamada', 'reabrir', 'telefono', 'nota'] as const;
+export const ACCIONES = ['respondio', 'siguiente', 'whatsapp_enviado', 'llamada', 'reabrir', 'telefono', 'nota', 'asignar', 'quitar_asignacion', 'seguimiento'] as const;
 export type Accion = (typeof ACCIONES)[number];
 export const esAccion = (v: any): v is Accion => (ACCIONES as readonly string[]).includes(String(v ?? ''));
 
@@ -478,11 +506,14 @@ const limpiarNota = (v: any) => String(v ?? '').replace(/\r/g, '').trim().slice(
  *   · reabrir          → cerrado o respondido: vuelve a «en curso» en su paso, con el plazo desde ahora.
  *   · telefono         → corrige el teléfono (a quien se cerró por no tener, lo pasa a WhatsApp).
  *   · nota             → agrega una nota sin cambiar nada más.
+ *   · asignar          → (2026-12-17) fuera del flujo (respondió o cerrado): queda a cargo de un ejecutivo.
+ *   · quitar_asignacion→ deja de estar a cargo de un ejecutivo (se borra también su seguimiento).
+ *   · seguimiento      → asignado: en qué quedó con el ejecutivo (contactado, cotizó, compró, descartado).
  */
 export function aplicarAccion(
   c: ContactoFlujo,
   accion: Accion,
-  datos: { resultado?: any; nota?: any; telefono?: any },
+  datos: { resultado?: any; nota?: any; telefono?: any; ejecutivo?: { email?: any; nombre?: any } | null; seguimiento?: any },
   ctx: { ahora: Date; usuario: string | null; deBaja?: boolean; pasos?: Paso[] },
 ): Cambio | { error: string } {
   const iso = ctx.ahora.toISOString();
@@ -555,6 +586,37 @@ export function aplicarAccion(
       if (!nota) return { error: 'Escribe la nota.' };
       return { cambios: { nota }, entrada: { fecha: iso, usuario: ctx.usuario || null, accion, detalle: nota } };
 
+    case 'asignar': {
+      if (enCurso) return { error: `Sigue en curso en el paso ${nombrePaso(c.paso)}: se asigna cuando responde o termina su ruta.` };
+      const email = String(datos?.ejecutivo?.email ?? '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Elige el ejecutivo.' };
+      const nombreEjecutivo = String(datos?.ejecutivo?.nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || email;
+      const antes = String(c.asignado_a || '').trim().toLowerCase();
+      if (antes === email) return { error: `Ya está asignado a ${c.asignado_nombre || email}.` };
+      return {
+        cambios: conNota({ asignado_a: email, asignado_nombre: nombreEjecutivo, asignado_at: iso, asignado_por: ctx.usuario || null }),
+        entrada: entrada(antes ? `Reasignado de ${c.asignado_nombre || antes} a ${nombreEjecutivo}.` : `Asignado a ${nombreEjecutivo}.`),
+      };
+    }
+
+    case 'quitar_asignacion':
+      if (!c.asignado_a) return { error: 'No está asignado a ningún ejecutivo.' };
+      return {
+        cambios: conNota({ asignado_a: null, asignado_nombre: null, asignado_at: null, asignado_por: null, seguimiento: null, seguimiento_at: null, seguimiento_nota: null, seguimiento_por: null }),
+        entrada: entrada(`Se le quitó la asignación a ${c.asignado_nombre || c.asignado_a}.`),
+      };
+
+    case 'seguimiento': {
+      if (!c.asignado_a) return { error: 'Primero asígnalo a un ejecutivo.' };
+      const s = SEGUIMIENTOS.find((x) => x.clave === datos?.seguimiento);
+      if (!s) return { error: 'Elige en qué quedó el contacto.' };
+      // La nota del seguimiento va aparte: no pisa la nota de la campaña.
+      return {
+        cambios: { seguimiento: s.clave, seguimiento_at: iso, seguimiento_nota: nota || null, seguimiento_por: ctx.usuario || null },
+        entrada: entrada(`Seguimiento del ejecutivo: ${s.nombre.toLowerCase()}.`),
+      };
+    }
+
     default:
       return { error: 'Esa acción no existe.' };
   }
@@ -575,18 +637,28 @@ export interface Embudo {
   por_resultado: Record<string, number>;
   /** % de contactos a los que les llegó el correo que respondieron en algún paso; null si no hay base. */
   tasa_respuesta: number | null;
+  /** (2026-12-17) Ya fuera del flujo y a cargo de un ejecutivo. */
+  asignados: number;
+  /** Respondieron y todavía nadie los tiene a cargo. */
+  respondieron_sin_asignar: number;
+  /** El ciclo terminó: hay contactos y ninguno sigue en curso. */
+  terminado: boolean;
 }
 
 /** Resumen de una campaña: dónde va cada contacto, cuántos respondieron y por qué se cerraron los demás. */
-export function embudo(contactos: Pick<ContactoFlujo, 'paso' | 'estado' | 'resultado' | 'respondio_en' | 'whatsapp_enviado_at'>[]): Embudo {
+export function embudo(contactos: Pick<ContactoFlujo, 'paso' | 'estado' | 'resultado' | 'respondio_en' | 'whatsapp_enviado_at' | 'asignado_a'>[]): Embudo {
   const e: Embudo = {
     total: 0, en_curso: 0, respondieron: 0, cerrados: 0,
     pasos: { mailing: { en_curso: 0, respondieron: 0 }, whatsapp: { en_curso: 0, respondieron: 0 }, llamada: { en_curso: 0, respondieron: 0 } },
     whatsapp_por_escribir: 0, por_resultado: {}, tasa_respuesta: null,
+    asignados: 0, respondieron_sin_asignar: 0, terminado: false,
   };
   const esPaso = (p: any): p is Paso => p === 'mailing' || p === 'whatsapp' || p === 'llamada';
   for (const c of contactos || []) {
     e.total++;
+    const asignado = !!String(c.asignado_a || '').trim();
+    if (asignado && c.estado !== 'en_curso') e.asignados++;
+    if (c.estado === 'respondio' && !asignado) e.respondieron_sin_asignar++;
     if (c.estado === 'en_curso') {
       e.en_curso++;
       if (esPaso(c.paso)) e.pasos[c.paso].en_curso++;
@@ -604,6 +676,7 @@ export function embudo(contactos: Pick<ContactoFlujo, 'paso' | 'estado' | 'resul
   // A quien el correo no le llegó no se le puede pedir respuesta: no cuenta en la base.
   const base = e.total - (e.por_resultado.correo_fallido || 0);
   e.tasa_respuesta = base > 0 ? Math.round((e.respondieron / base) * 100) : null;
+  e.terminado = e.total > 0 && e.en_curso === 0;
   return e;
 }
 
@@ -640,5 +713,14 @@ export function vistaContacto(c: ContactoFlujo, campana: ReglasCampana) {
     whatsapp_destino: c.whatsapp_destino || null,
     whatsapp_respuesta: c.whatsapp_respuesta || null,
     whatsapp_respuesta_at: c.whatsapp_respuesta_at || null,
+    // (2026-12-17) Asignación a un ejecutivo y su seguimiento.
+    asignado_a: c.asignado_a || null,
+    asignado_nombre: c.asignado_nombre || null,
+    asignado_at: c.asignado_at || null,
+    asignado_por: c.asignado_por || null,
+    seguimiento: c.seguimiento || null,
+    seguimiento_nombre: nombreSeguimiento(c.seguimiento) || null,
+    seguimiento_at: c.seguimiento_at || null,
+    seguimiento_nota: c.seguimiento_nota || null,
   };
 }

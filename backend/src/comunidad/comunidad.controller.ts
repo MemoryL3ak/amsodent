@@ -246,6 +246,36 @@ export class ComunidadController {
     return this.campanas.eliminar(id, correoDe(req));
   }
 
+  /* ── Fin del ciclo: asignar a ejecutivo (2026-12-17) ──
+     Asignar se hace con `contactos/accion` (accion «asignar», ejecutivo = su
+     correo). Aquí: a quién se puede asignar, lo asignado (todo, para quien
+     lleva Comunidad) y lo que ve cada ejecutivo: SOLO lo suyo, con cualquier
+     sesión del equipo, porque un vendedor no tiene el módulo Comunidad. */
+  @Get('campanas-ejecutivos')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasEjecutivos() {
+    return this.campanas.ejecutivos();
+  }
+
+  @Get('campanas-asignados')
+  @UseGuards(AuthGuard, Comunidad)
+  campanasAsignados() {
+    return this.campanas.asignados(null);
+  }
+
+  @Get('campanas-asignados/mios')
+  @UseGuards(AuthGuard)
+  campanasAsignadosMios(@Req() req: any) {
+    return this.campanas.asignados(correoDe(req) || '');
+  }
+
+  // { seguimiento: contactado | cotizo | compro | descartado, nota? } — solo sobre un contacto asignado a quien llama.
+  @Post('campanas-asignados/:contactoId/seguimiento')
+  @UseGuards(AuthGuard)
+  campanasSeguimiento(@Req() req: any, @Param('contactoId', ParseIntPipe) contactoId: number, @Body() body: any) {
+    return this.campanas.seguimientoPropio(contactoId, body, correoDe(req));
+  }
+
   /* ── WhatsApp automático del flujo (2026-12-03) ──
      Número aparte conectado por Green API (WHATSAPP_CAMPANAS_*). Encolar o
      activar el envío automático tiene su «Simular» al lado; el envío real lo

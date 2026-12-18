@@ -1492,6 +1492,37 @@ o el resultado de la llamada. La plataforma nunca llama sola.
 El embudo muestra cuántos hay en cada paso. La baja del correo cierra el
 contacto; sin teléfono se cierra «sin teléfono» al vencer el plazo del correo.
 Requiere la migración 20261203_campanas_flujo.sql.
+FIN DEL CICLO Y ASIGNACIÓN A EJECUTIVO (desde el 17-12-2026): cuando una
+persona sale del flujo (respondió o se cerró sin respuesta) su fila ofrece
+«Asignar» (o «Asignar a ejecutivo» al marcar varias): se elige a alguien del
+equipo comercial (roles de venta) y una nota opcional. Quien sigue en curso
+no se puede asignar todavía. Al ejecutivo le llega el aviso «campana_asignada»
+en la campana y en una ventana emergente abajo a la derecha, y ve lo suyo en
+el menú «Contactos de campaña» (/contactos-campana): contacto, teléfono,
+campaña, cómo terminó (respondió por WhatsApp, interesado en la llamada, sin
+respuesta…), la nota y el historial. Ahí anota el SEGUIMIENTO: Contactado,
+Cotizó, Compró o Descartado, con una nota. Cada ejecutivo ve solo lo suyo;
+quien tiene el módulo Comunidad y los administradores ven lo de todos, con
+filtro por ejecutivo. Cuando ya no queda nadie en curso la campaña muestra la
+franja «Ciclo terminado» con el botón para asignar a los que respondieron y
+no tienen ejecutivo, la lista de campañas dice «Ciclo terminado» y quien creó
+la campaña recibe UN aviso («campana_ciclo_terminado»; si alguien se reabre y
+el ciclo vuelve a terminar, avisa otra vez). Reasignar y «Quitar asignación»
+están en el detalle de la fila; asignar funciona aunque la campaña esté
+cerrada. No se envía correo: el aviso es campana y ventana emergente.
+RESULTADOS DE LA CAMPAÑA (desde el 17-12-2026): pestaña «Resultados» dentro de
+la campaña, con el embudo: contactos → correo entregado → abrieron el correo
+(aproximado) → respondieron → asignados a ejecutivo → gestionados por el
+ejecutivo → cotizaron → compraron. Cada etapa muestra la cantidad, el % del
+total y el % sobre la etapa de la que viene («Respondieron» se mide contra los
+correos entregados, no contra las aperturas, que son aproximadas). Además: por dónde respondieron
+(Mailing, WhatsApp, Llamada), WhatsApp enviados y llamadas registradas,
+cerrados por motivo y una tabla por ejecutivo (asignados, sin gestionar,
+gestionados, cotizaron, compraron, descartados). «Gestionados», «Cotizaron» y
+«Compraron» salen del seguimiento que anota cada ejecutivo, no de las
+cotizaciones de la plataforma. Todo esto requiere la migración
+20261218_campanas_flujo_asignacion.sql; sin ella el flujo funciona igual pero
+no ofrece asignar.
 WHATSAPP AUTOMÁTICO DEL FLUJO (desde el 3-12-2026): con un número de campañas
 APARTE conectado por Green API (no es el del Chat Grupal), la plataforma envía
 sola el WhatsApp del paso 2. En la campaña, el recuadro «WhatsApp automático»

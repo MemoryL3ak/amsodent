@@ -82,7 +82,28 @@ export const NOMBRE_ACCION = {
   respuesta_whatsapp: "Respondió por WhatsApp",
   // (2026-12-10) La plataforma lo leyó en contacto@ (campanas-correo.service.ts).
   respuesta_correo: "Respondió el correo",
+  // (2026-12-17) Fin del ciclo: asignación a un ejecutivo y su seguimiento.
+  asignar: "Asignado a ejecutivo",
+  quitar_asignacion: "Asignación quitada",
+  seguimiento: "Seguimiento del ejecutivo",
 };
+
+/* (2026-12-17) En qué quedó un contacto con el ejecutivo que lo tiene a cargo.
+   Espejo de SEGUIMIENTOS del servidor (campanas-flujo.ts). */
+export const SEGUIMIENTOS = [
+  { clave: "contactado", nombre: "Contactado", ayuda: "Ya habló con la persona", color: "#0369a1", bg: "#e0f2fe" },
+  { clave: "cotizo", nombre: "Cotizó", ayuda: "Le envió una cotización", color: "#b45309", bg: "#fef3c7" },
+  { clave: "compro", nombre: "Compró", ayuda: "La venta se cerró", color: "#15803d", bg: "#dcfce7" },
+  { clave: "descartado", nombre: "Descartado", ayuda: "No hay negocio por ahora", color: "#475569", bg: "#f1f5f9" },
+];
+export const seguimientoDe = (clave) => SEGUIMIENTOS.find((s) => s.clave === clave) || null;
+
+/** «Laura Soto» → «Laura S.»: el ejecutivo en un chip angosto. */
+export function nombreCorto(nombre, correo) {
+  const partes = String(nombre || "").trim().split(/\s+/).filter(Boolean);
+  if (!partes.length || String(nombre).includes("@")) return usuarioCorto(nombre || correo);
+  return partes.length === 1 ? partes[0] : `${partes[0]} ${partes[1].charAt(0).toUpperCase()}.`;
+}
 
 /* Estado del envío automático de una fila (2026-12-03). */
 export const ESTADO_WSP = {

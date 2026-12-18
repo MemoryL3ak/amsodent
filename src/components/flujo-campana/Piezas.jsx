@@ -51,6 +51,29 @@ const ESTILOS = `
 .fc-punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .fc-wsp-espera { font-size: 11.5px; color: #b45309; overflow-wrap: anywhere; }
 .fc-respuesta { font-size: 12.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px 10px 2px 10px; padding: 7px 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.fc-chip.fc-ejecutivo { background: #ede9fe; color: #5b21b6; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fc-pestanas { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); margin-bottom: 12px; }
+.fc-pestanas button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: none; background: none; font-family: inherit; font-size: 12.5px; font-weight: 700; color: var(--text-soft); cursor: pointer; }
+.fc-pestanas button + button { border-left: 1px solid var(--border); }
+.fc-pestanas button.activo { background: var(--primary-light); color: var(--primary-dark); }
+.fc-fin { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; justify-content: space-between; border: 1px solid #c4b5fd; background: linear-gradient(90deg, #f5f3ff, var(--surface) 70%); border-radius: var(--radius-lg); padding: 9px 12px; margin-bottom: 12px; font-size: 12.5px; line-height: 1.5; }
+.fc-fin b { color: #5b21b6; }
+.fc-res { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 12px; align-items: start; margin-bottom: 12px; }
+@media (max-width: 1020px) { .fc-res { grid-template-columns: minmax(0, 1fr); } }
+.fc-res-caja { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 12px 14px; min-width: 0; }
+.fc-res-titulo { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--text-soft); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.fc-res-etapa { display: grid; grid-template-columns: minmax(0, 168px) minmax(0, 1fr) 132px; gap: 10px; align-items: center; padding: 3px 0; font-size: 12.5px; }
+.fc-res-etapa > span:first-child { font-weight: 600; overflow-wrap: anywhere; line-height: 1.3; }
+.fc-res-pista { display: flex; justify-content: center; min-width: 0; }
+.fc-res-barra { height: 30px; min-width: 46px; border-radius: 7px; background: var(--fc-color); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; transition: width .3s; }
+.fc-res-barra.vacia { background: var(--neutral-bg); color: var(--text-muted); }
+.fc-res-pct { text-align: right; font-size: 11.5px; color: var(--text-soft); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.fc-res-pct b { display: block; font-size: 13px; color: var(--text); }
+@media (max-width: 560px) { .fc-res-etapa { grid-template-columns: minmax(0, 1fr) 132px; } .fc-res-pista { grid-column: 1 / -1; order: 3; } }
+.fc-res-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.fc-res-lista li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.fc-res-lista li b { font-variant-numeric: tabular-nums; }
+.fc-res-lista + .fc-res-titulo { margin-top: 12px; }
 `;
 
 export function EstilosFlujo() {

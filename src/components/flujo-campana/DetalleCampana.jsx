@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCheck, ChevronDown, ChevronRight, Loader2, Lock, LockOpen, MessageCircle, Pencil, Phone, RefreshCw, Reply, RotateCcw, Send, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, CheckCheck, ChevronDown, ChevronRight, Flag, ListChecks, Loader2, Lock, LockOpen, MessageCircle, Pencil, Phone, RefreshCw, Reply, RotateCcw, Send, Trash2, UserPlus, X } from "lucide-react";
 import { api } from "../../lib/api";
 import ConfirmModal from "../ConfirmModal";
 import BotonLimpiarFiltros from "../BotonLimpiarFiltros";
@@ -7,10 +7,12 @@ import DropdownSelect from "../ui/DropdownSelect";
 import EmbudoPasos from "./EmbudoPasos";
 import FormularioCampana from "./FormularioCampana";
 import VentanaLlamada from "./VentanaLlamada";
+import VentanaAsignar from "./VentanaAsignar";
+import ResultadosCampana from "./ResultadosCampana";
 import DetalleContacto from "./DetalleContacto";
 import { Aviso, ChipEstado, ChipPaso } from "./Piezas";
 import { PanelWhatsapp, VentanaWhatsapp } from "./PanelWhatsapp";
-import { ESTADOS_CONTACTO, ESTADO_WSP, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceCuanto, nombreRuta, num, pasoDe, pasosDe, siguientePaso, sinTildes, usuarioCorto } from "./comun";
+import { ESTADOS_CONTACTO, ESTADO_WSP, NOMBRE_ACCION, esperaDe, fechaCorta, fechaHora, haceCuanto, nombreCorto, nombreRuta, num, pasoDe, pasosDe, seguimientoDe, siguientePaso, sinTildes, usuarioCorto } from "./comun";
 
 /* ── Una campaña: embudo y bandeja de contactos (2026-12-03) ─────────────────
    Arriba, el embudo de los tres pasos (Mailing → WhatsApp → Llamada), que
@@ -27,7 +29,18 @@ import { ESTADOS_CONTACTO, ESTADO_WSP, NOMBRE_ACCION, esperaDe, fechaCorta, fech
      · Llamada  → «Llamada» abre la ventana para registrar el resultado.
    Marcando filas, las mismas gestiones se aplican en lote. La fila se
    despliega para ver el historial, agregar una nota o corregir el teléfono.
-   Abrir la campaña (o «Actualizar») aplica el avance automático. */
+   Abrir la campaña (o «Actualizar») aplica el avance automático.
+
+   (2026-12-17) Fin del ciclo, pedido de Ariel: «Cuando finaliza el ciclo de
+   campaña (Mailing, wsp, llamada, etc), debe dar la opción de asignar a
+   ejecutivo. Debe levantar una alerta/notificación. Generar propuesta de
+   embudo de campaña/resultados.»
+     · Quien ya salió del flujo (respondió o se cerró) se puede «Asignar» a un
+       ejecutivo, por fila o en lote (VentanaAsignar.jsx); al ejecutivo le
+       llega el aviso y lo ve en «Contactos de campaña».
+     · Cuando no queda nadie en curso, la franja «Ciclo terminado» ofrece
+       asignar a los que respondieron (y el servidor avisa en la campana).
+     · La pestaña «Resultados» muestra el embudo (ResultadosCampana.jsx). */
 
 const POR_PAGINA = 12;
 const ORDEN_PASO = { mailing: 0, whatsapp: 1, llamada: 2 };
@@ -58,6 +71,19 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
   const [cargandoWsp, setCargandoWsp] = useState(false);
   const [ventanaWsp, setVentanaWsp] = useState(null); // { ids: number[] | null }
   const [pausando, setPausando] = useState(false);
+  // (2026-12-17) Fin del ciclo: asignar a ejecutivo y embudo de resultados.
+  const [vista, setVista] = useState("seguimiento"); // 'seguimiento' | 'resultados'
+  const [asignando, setAsignando] = useState(null); // contactos a los que se les elige ejecutivo
+  const [equipo, setEquipo] = useState({ ejecutivos: [], cargando: true, error: "" });
+  const [fEjecutivo, setFEjecutivo] = useState(""); // '' | '__sin' | correo del ejecutivo
+
+  useEffect(() => {
+    let activo = true;
+    api.get("/comunidad/campanas-ejecutivos")
+      .then((r) => { if (activo) setEquipo({ ejecutivos: Array.isArray(r?.ejecutivos) ? r.ejecutivos : [], cargando: false, error: "" }); })
+      .catch((e) => { if (activo) setEquipo({ ejecutivos: [], cargando: false, error: e?.message || "No se pudo leer el equipo comercial." }); });
+    return () => { activo = false; };
+  }, []);
 
   const cargarWsp = useCallback(async () => {
     setCargandoWsp(true);
@@ -118,7 +144,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
     if (yaLeida.current) { yaLeida.current = false; return; }
     cargar();
   }, [cargar]);
-  useEffect(() => { setPagina(1); }, [fPaso, fEstado, buscar]);
+  useEffect(() => { setPagina(1); }, [fPaso, fEstado, buscar, fEjecutivo]);
 
   const campana = datos?.campana || null;
   const cerrada = campana?.estado === "cerrada";
@@ -130,7 +156,9 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       .filter((c) => {
         if (fPaso && c.paso !== fPaso) return false;
         if (fEstado && c.estado !== fEstado) return false;
-        if (q && !sinTildes([c.nombre, c.email, c.telefono, c.telefono_whatsapp, c.nota].join(" ")).includes(q)) return false;
+        // «Sin ejecutivo» mira solo a quienes ya salieron del flujo: son los que se pueden asignar.
+        if (fEjecutivo === "__sin" ? c.estado === "en_curso" || !!c.asignado_a : fEjecutivo && c.asignado_a !== fEjecutivo) return false;
+        if (q && !sinTildes([c.nombre, c.email, c.telefono, c.telefono_whatsapp, c.nota, c.asignado_nombre].join(" ")).includes(q)) return false;
         return true;
       })
       .sort((a, b) => {
@@ -146,13 +174,13 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
         if (wa !== wb) return wa - wb;
         return String(a.paso_desde || "").localeCompare(String(b.paso_desde || ""));
       });
-  }, [contactos, fPaso, fEstado, buscar]);
+  }, [contactos, fPaso, fEstado, buscar, fEjecutivo]);
 
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, paginas);
   const enPagina = filtrados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
   const paginaMarcada = enPagina.length > 0 && enPagina.every((c) => marcadas.has(c.id));
-  const hayFiltros = buscar.trim() !== "" || fPaso !== "" || fEstado !== "en_curso";
+  const hayFiltros = buscar.trim() !== "" || fPaso !== "" || fEstado !== "en_curso" || fEjecutivo !== "";
 
   const alternar = (cid) => setMarcadas((prev) => { const s = new Set(prev); if (s.has(cid)) s.delete(cid); else s.add(cid); return s; });
   function alternarPagina() {
@@ -171,7 +199,13 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       const r = await api.post(`/comunidad/campanas/${id}/contactos/accion`, { ids, accion: clave, ...extra });
       const nuevos = new Map((r?.contactos || []).map((c) => [c.id, c]));
       // Vuelven solo los contactos que cambiaron: se mezclan con lo que hay (las aperturas del correo no cambian aquí).
-      setDatos((prev) => (prev ? { ...prev, embudo: r?.embudo || prev.embudo, contactos: (prev.contactos || []).map((c) => (nuevos.has(c.id) ? { ...c, ...nuevos.get(c.id) } : c)) } : prev));
+      setDatos((prev) => (prev ? {
+        ...prev,
+        embudo: r?.embudo || prev.embudo,
+        resultados: r?.resultados || prev.resultados,
+        campana: r && "ciclo_fin_at" in r ? { ...prev.campana, ciclo_fin_at: r.ciclo_fin_at } : prev.campana,
+        contactos: (prev.contactos || []).map((c) => (nuevos.has(c.id) ? { ...c, ...nuevos.get(c.id) } : c)),
+      } : prev));
       const omitidos = Number(r?.omitidos_total) || 0;
       const unico = ids.length === 1 ? nuevos.get(ids[0]) : null;
       setToast?.({
@@ -274,6 +308,13 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
   const marcadasIds = [...marcadas];
   const wspListo = !!wsp?.configurado && wsp?.listo !== false;
   const marcadasEnCola = contactos.filter((c) => marcadas.has(c.id) && c.whatsapp_estado === "en_cola").map((c) => c.id);
+  // (2026-12-17) Fin del ciclo y asignación.
+  const e = datos.embudo || {};
+  const puedeAsignar = datos.asignacion_lista !== false;
+  const sinEjecutivo = contactos.filter((c) => c.estado === "respondio" && !c.asignado_a);
+  const conEjecutivo = [...new Map(contactos.filter((c) => c.asignado_a).map((c) => [c.asignado_a, c.asignado_nombre || c.asignado_a])).entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
+  const opcionesEjecutivo = [{ value: "", label: "Todos" }, { value: "__sin", label: "Sin ejecutivo", detalle: "Ya salieron del flujo" }, ...conEjecutivo.map(([value, label]) => ({ value, label }))];
+  const verSinEjecutivo = () => { setVista("seguimiento"); setBuscar(""); setFPaso(""); setFEstado("respondio"); setFEjecutivo("__sin"); };
 
   return (
     <div className="fc-detalle-campana">
@@ -314,6 +355,16 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
           siguiente={siguientePaso("llamada", pasosDe(campana))}
           onCerrar={() => setLlamada(null)}
           onGuardar={async (d) => { const ok = await accion([llamada.id], "llamada", d); if (ok) setLlamada(null); return ok; }}
+        />
+      )}
+      {asignando && (
+        <VentanaAsignar
+          contactos={asignando}
+          ejecutivos={equipo.ejecutivos}
+          cargandoEjecutivos={equipo.cargando}
+          errorEjecutivos={equipo.error}
+          onCerrar={() => setAsignando(null)}
+          onGuardar={async (d) => { const ok = await accion(d.ids, "asignar", { ejecutivo: d.ejecutivo, nota: d.nota }); if (ok) { setAsignando(null); setMarcadas(new Set()); } return ok; }}
         />
       )}
       {editando && (
@@ -373,6 +424,41 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
       )}
       {cerrada && <div style={{ marginBottom: 10 }}><Aviso>La campaña está cerrada: los contactos no avanzan y no se pueden registrar gestiones. «Reabrir campaña» la reactiva.</Aviso></div>}
 
+      {/* (2026-12-17) Ya no queda nadie en curso: toca asignar a los que respondieron. */}
+      {e.terminado && (
+        <div className="fc-fin" role="status">
+          <div style={{ minWidth: 0, flex: "1 1 360px" }}>
+            <b style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Flag size={14} /> Ciclo terminado{campana.ciclo_fin_at ? ` el ${fechaCorta(campana.ciclo_fin_at)}` : ""}</b>
+            <div>
+              {num(e.respondieron)} respondi{e.respondieron === 1 ? "ó" : "eron"} y {num(e.cerrados)} quedaron sin respuesta.{" "}
+              {!puedeAsignar
+                ? "Para asignarlos a un ejecutivo falta aplicar la migración 20261218_campanas_flujo_asignacion.sql en Supabase."
+                : sinEjecutivo.length > 0
+                  ? `${num(sinEjecutivo.length)} de los que respondieron todavía no tiene${sinEjecutivo.length === 1 ? "" : "n"} ejecutivo.`
+                  : e.respondieron > 0 ? "Todos los que respondieron ya tienen ejecutivo." : "Nadie respondió: puedes asignar igual a los cerrados para que un ejecutivo insista."}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {puedeAsignar && sinEjecutivo.length > 0 && (
+              <>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={verSinEjecutivo} title="Filtra la tabla a los que respondieron y no tienen ejecutivo">Ver quiénes</button>
+                <button type="button" className="btn btn-primary btn-sm" disabled={ocupado} onClick={() => setAsignando(sinEjecutivo)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><UserPlus size={14} /> Asignar a ejecutivo ({num(sinEjecutivo.length)})</button>
+              </>
+            )}
+            {vista !== "resultados" && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setVista("resultados")} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><BarChart3 size={14} /> Ver resultados</button>}
+          </div>
+        </div>
+      )}
+
+      <div className="fc-pestanas" role="tablist" aria-label="Vista de la campaña">
+        <button type="button" role="tab" aria-selected={vista === "seguimiento"} className={vista === "seguimiento" ? "activo" : ""} onClick={() => setVista("seguimiento")}><ListChecks size={14} /> Seguimiento</button>
+        <button type="button" role="tab" aria-selected={vista === "resultados"} className={vista === "resultados" ? "activo" : ""} onClick={() => setVista("resultados")} title="Embudo de resultados: de los contactos a los que compraron"><BarChart3 size={14} /> Resultados</button>
+      </div>
+
+      {vista === "resultados" ? (
+        <ResultadosCampana resultados={datos.resultados} campana={campana} />
+      ) : (
+      <>
       <PanelWhatsapp
         campana={campana}
         estado={wsp}
@@ -406,7 +492,13 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
           <label className="filter-label">Paso</label>
           <DropdownSelect value={fPaso} onChange={setFPaso} minWidth={180} options={[{ value: "", label: "Todos los pasos" }, ...pasosDe(campana).map((p) => ({ value: p, label: pasoDe(p).nombre }))]} />
         </div>
-        <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={() => { setBuscar(""); setFPaso(""); setFEstado("en_curso"); }} />
+        {puedeAsignar && (
+          <div className="filter-field">
+            <label className="filter-label">Ejecutivo</label>
+            <DropdownSelect value={fEjecutivo} onChange={(v) => { setFEjecutivo(v); if (v && fEstado === "en_curso") setFEstado(""); }} options={opcionesEjecutivo} minWidth={180} title="Contactos a cargo de un ejecutivo" />
+          </div>
+        )}
+        <BotonLimpiarFiltros hay={hayFiltros} onLimpiar={() => { setBuscar(""); setFPaso(""); setFEstado("en_curso"); setFEjecutivo(""); }} />
       </div>
 
       {/* ── Gestiones en lote: aparece al marcar filas ── */}
@@ -423,6 +515,9 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
           <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado || cerrada} onClick={() => accion(marcadasIds, "respondio")} title="Respondieron o interactuaron: salen del flujo como respondidos" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Reply size={13} /> Respondieron</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado || cerrada} onClick={() => accion(marcadasIds, "siguiente")} title="Los pasa ya al paso siguiente, sin esperar los días" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><ArrowRight size={13} /> Pasar al siguiente</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado || cerrada} onClick={() => accion(marcadasIds, "reabrir")} title="Devuelve a «en curso» a los cerrados o respondidos" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><RotateCcw size={13} /> Reabrir</button>
+          {puedeAsignar && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado} onClick={() => setAsignando(contactos.filter((c) => marcadas.has(c.id)))} title="Deja a un ejecutivo a cargo de los que ya respondieron o se cerraron (le llega un aviso)" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><UserPlus size={13} /> Asignar a ejecutivo</button>
+          )}
           {filtrados.length > marcadas.size && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMarcadas(new Set(filtrados.map((c) => c.id)))} disabled={ocupado}>Marcar los {num(filtrados.length)} del filtro</button>
           )}
@@ -503,6 +598,8 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                           <span className="fc-chip" style={{ background: ESTADO_WSP[c.whatsapp_estado].bg, color: ESTADO_WSP[c.whatsapp_estado].color }} title={c.whatsapp_estado === "error" && c.whatsapp_error ? c.whatsapp_error : ESTADO_WSP[c.whatsapp_estado].ayuda}>{ESTADO_WSP[c.whatsapp_estado].texto}</span>
                         ) : null}
                         {enCurso ? <span style={{ color: "var(--text-muted)", fontSize: 11.5 }} title={`En este paso desde el ${fechaHora(c.paso_desde)}`}>{haceCuanto(c.paso_desde, ahora)}</span> : null}
+                        {!enCurso && c.asignado_a ? <span className="fc-chip fc-ejecutivo" title={`A cargo de ${c.asignado_nombre || c.asignado_a} desde el ${fechaHora(c.asignado_at)}${c.asignado_por ? ` (lo asignó ${usuarioCorto(c.asignado_por)})` : ""}`}><UserPlus size={11} /> {nombreCorto(c.asignado_nombre, c.asignado_a)}</span> : null}
+                        {!enCurso && c.asignado_a && seguimientoDe(c.seguimiento) ? <span className="fc-chip" style={{ background: seguimientoDe(c.seguimiento).bg, color: seguimientoDe(c.seguimiento).color }} title={`Seguimiento del ejecutivo, ${fechaHora(c.seguimiento_at)}${c.seguimiento_nota ? `: ${c.seguimiento_nota}` : ""}`}>{seguimientoDe(c.seguimiento).nombre}</span> : null}
                       </div>
                       {espera ? (
                         <div style={{ fontSize: 11.5, marginTop: 2, color: espera.pendiente ? "#b45309" : "var(--text-soft)", fontWeight: espera.pendiente ? 600 : 400 }} title={espera.fecha ? `Avanza solo el ${fechaHora(espera.fecha)}` : ""}>{espera.texto}</div>
@@ -523,7 +620,12 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                     <td>
                       <div className="fc-acciones">
                         {!enCurso ? (
-                          <button type="button" className="fc-btn" disabled={ocupado || cerrada} onClick={() => accion([c.id], "reabrir")} title="Devolverlo a «en curso» en su paso"><RotateCcw size={12} /> Reabrir</button>
+                          <>
+                            {puedeAsignar && (
+                              <button type="button" className={`fc-btn${c.asignado_a ? "" : " fc-fuerte"}`} disabled={ocupado} onClick={() => setAsignando([c])} title={c.asignado_a ? `A cargo de ${c.asignado_nombre || c.asignado_a}: pasarlo a otro ejecutivo` : "Dejarlo a cargo de un ejecutivo (le llega un aviso)"}><UserPlus size={12} /> {c.asignado_a ? "Reasignar" : "Asignar"}</button>
+                            )}
+                            <button type="button" className={`fc-btn${puedeAsignar ? " fc-icono" : ""}`} disabled={ocupado || cerrada} onClick={() => accion([c.id], "reabrir")} title="Reabrir: devolverlo a «en curso» en su paso" aria-label="Reabrir"><RotateCcw size={12} />{puedeAsignar ? null : " Reabrir"}</button>
+                          </>
                         ) : (
                           <>
                             {c.paso === "whatsapp" && c.whatsapp_estado === "en_cola" && !c.whatsapp_enviado_at ? (
@@ -561,7 +663,7 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
                   {expandido && (
                     <tr>
                       <td colSpan={7} style={{ padding: 0 }}>
-                        <DetalleContacto contacto={c} campana={campana} ocupado={ocupado} bloqueado={cerrada} onAccion={(clave, extra) => accion([c.id], clave, extra)} />
+                        <DetalleContacto contacto={c} campana={campana} ocupado={ocupado} bloqueado={cerrada} puedeAsignar={puedeAsignar} onAsignar={() => setAsignando([c])} onAccion={(clave, extra) => accion([c.id], clave, extra)} />
                       </td>
                     </tr>
                   )}
@@ -586,6 +688,8 @@ export default function DetalleCampana({ id, inicial = null, setToast, onVolver,
             </span>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );

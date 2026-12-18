@@ -62,6 +62,7 @@ import {
   LifeBuoy,
   Plug,
   HeartHandshake,
+  UserPlus,
   Store,
   HandCoins,
   BellRing,
@@ -341,6 +342,8 @@ export default function SidebarLayout() {
     puede("sorteo") && { to: "/sorteo-registros", icon: Gift, label: "Sorteo" },
     puede("eventos") && { to: "/evento-inscripciones", icon: CalendarCheck, label: "Evento" },
     puede("comunidad") && { to: "/comunidad-registros", icon: HeartHandshake, label: "Comunidad" },
+    // (2026-12-17) Contactos que quedan a cargo de un ejecutivo al terminar una campaña: el equipo comercial y quien lleva Comunidad.
+    (esAdmin || puede("comunidad") || ["ventas", "ventas_especial", "jefe_ventas", "jefe_ventas_especial"].includes(rolNorm)) && { to: "/contactos-campana", icon: UserPlus, label: "Contactos de campaña" },
     puede("marcaje") && { to: "/marcaje", icon: Clock, label: "Marcar Asistencia" },
     // Portal del trabajador: visible para todo el equipo (cada uno ve lo suyo).
     { to: "/mi-ficha", icon: UserCircle2, label: "Mi Ficha" },

@@ -281,6 +281,7 @@ describe('Flujo de campaña: Mailing → WhatsApp → Llamada', () => {
         whatsapp_por_escribir: 1,
         por_resultado: { no_contesta: 1, sin_telefono: 1, correo_fallido: 1 },
         tasa_respuesta: 33, // 3 de 9: al del correo fallido no se le pudo pedir respuesta
+        asignados: 0, respondieron_sin_asignar: 3, terminado: false,
       });
     });
 
