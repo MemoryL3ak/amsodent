@@ -48,6 +48,16 @@ export class ChoferesController {
     return this.choferes.login({ ...body, ip: ipDe(req) });
   }
 
+  /* (2026-12-18) PÚBLICA A PROPÓSITO (sin guard): es el destino del enlace que
+     va en el PDF de la ruta («ver PDF» de cada pedido) y lo abre el chofer sin
+     sesión. Solo responde a un enlace firmado por el servidor y vigente, y
+     entrega lo que ese PDF ya muestra de la parada más sus productos. */
+  @Get('publico/detalle-parada/:token')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  async detalleParadaPublico(@Param('token') token: string) {
+    return this.choferes.detalleParadaPublico(token);
+  }
+
   @Post('recuperacion')
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   async recuperacion(@Req() req: any, @Body() body: any) {

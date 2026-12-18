@@ -12,6 +12,7 @@ import { plantillaBienvenidaChofer } from '../correos/correos.templates';
 import { direccionesDe } from '../proveedores/proveedor-direcciones';
 import { BsaleService } from '../bsale/bsale.service';
 import { agruparPedidosCompra, numerosDePedido, PedidoCompra, textoPedidos } from './pedidos-compra';
+import { firmarEnlaceParada, leerEnlaceParada } from './enlace-parada';
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12h
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -904,8 +905,58 @@ export class ChoferesService {
        sin guía: los productos de la cotización (`fuente: 'cotizacion'`).
      · Retiros y viajes libres no tienen documento: su detalle es lo que se
        escribió en «Detalle de la carga», que ya viene en la parada.
-     Se pide solo al exportar, para no cargar la pantalla de la ruta. */
+     Se pide solo al exportar, para no cargar la pantalla de la ruta.
+     (2026-12-18) Con cada detalle va su enlace firmado (`enlaces`): el PDF de
+     la ruta lo usa para abrir el PDF de productos de ese pedido. */
   async detalleParadas(ids: any) {
+    const { detalles } = await this.leerDetalleParadas(ids);
+    const enlaces: Record<string, string> = {};
+    for (const id of Object.keys(detalles)) {
+      try {
+        enlaces[id] = firmarEnlaceParada(id, this.secret);
+      } catch (e: any) {
+        // Sin clave para firmar, el PDF de la ruta sale igual, sin enlaces.
+        this.logger.warn(`Ruta: no se pudo firmar el enlace de la parada ${id}: ${e?.message || e}`);
+      }
+    }
+    return { detalles, enlaces };
+  }
+
+  /* (2026-12-18) Lo que muestra el enlace del PDF de la ruta, SIN sesión: la
+     parada (lo mismo que ya trae ese PDF: qué es, dónde, quién recibe, la
+     carga) y sus productos. Solo con un enlace firmado por el servidor y vigente. */
+  async detalleParadaPublico(token: any) {
+    const viajeId = leerEnlaceParada(token, this.secret);
+    if (!viajeId) throw new NotFoundException('El enlace no es válido o ya venció: pide que exporten de nuevo el PDF de la ruta.');
+    const { data: viaje, error } = await this.client.from('viajes').select('*').eq('id', viajeId).maybeSingle();
+    if (error) throw new BadRequestException(error.message);
+    if (!viaje) throw new NotFoundException('Esta parada ya no existe.');
+    const [conChofer] = await this.enriquecerConChofer([viaje]);
+    const { detalles } = await this.leerDetalleParadas([viajeId]);
+    const v: any = conChofer || viaje;
+    return {
+      parada: {
+        tipo: v.tipo || 'despacho',
+        post_venta: v.post_venta === true,
+        con_guia: !!v.licitacion_documento_id,
+        numero_amso: v.numero_amso || null,
+        titulo: v.titulo || null,
+        estado: v.estado || null,
+        destino_direccion: v.destino_direccion || null,
+        destino_comuna: v.destino_comuna || null,
+        receptor_nombre: v.receptor_nombre || null,
+        proveedor_nombre: v.proveedor_nombre || null,
+        bultos: v.bultos ?? null,
+        detalle_carga: v.detalle_carga || null,
+        ruta_fecha: v.ruta_fecha || null,
+        chofer_nombre: v.chofer_nombre || null,
+        pedido_compra_numeros: numerosDePedido(v.pedido_compra_numeros),
+      },
+      detalle: detalles[viajeId] || null,
+    };
+  }
+
+  private async leerDetalleParadas(ids: any) {
     const viajeIds = [...new Set<string>((Array.isArray(ids) ? ids : []).map((x: any) => String(x || '').trim()).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 100);
     const detalles: Record<string, { fuente: 'guia' | 'cotizacion' | 'pedido_compra'; guia: string | null; cotizacion_id: number | null; pedidos?: { numero: number; items: { sku: string; producto: string; cantidad: number }[] }[]; items: { sku: string; producto: string; cantidad: number }[] }> = {};
     if (!viajeIds.length) return { detalles };
