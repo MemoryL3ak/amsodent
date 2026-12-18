@@ -310,6 +310,10 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
   const cuerpo = useMemo(() => conCambios.map((x) => ({ id: x.p.id, ...Object.fromEntries(x.lista.map((c) => [c.campo, c.ahora])) })), [conCambios]);
   const clave = JSON.stringify(cuerpo);
   const simVigente = !!sim && sim.clave === clave;
+  // (2026-12-17) Aviso previo: las cotizaciones cuyo margen cambiaría se muestran ANTES de guardar.
+  const cambiosPrevios = useMemo(() => cuerpo.map(({ id, ...ahora }) => ({ producto_id: id, ahora })), [cuerpo]);
+  const [previa, setPrevia] = useState(null); // { clave, cargando, total }
+  const previaLista = !!previa && previa.clave === JSON.stringify(cambiosPrevios) && !previa.cargando;
   // (2026-11-17) Ya no hay tope de 80 por guardado: con más, se simula y se guarda por tandas, con el avance a la vista.
   const demasiados = conCambios.length > MAX_CAMBIOS;
 
@@ -421,7 +425,8 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
         total.errores.push(...(r?.errores || []));
         if (r?.sheet) total.sheet = r.sheet;
         // (2026-12-10) Lo guardado queda para ofrecer llevarlo a las cotizaciones abiertas.
-        if (r?.cotizaciones_cambios?.length) onParaCotizaciones?.(r.cotizaciones_cambios);
+        // (2026-12-17) Si el aviso previo nombró cotizaciones, la lista para elegirlas se abre sola.
+        if (r?.cotizaciones_cambios?.length) onParaCotizaciones?.(r.cotizaciones_cambios, previaLista && previa.total > 0);
         hechos += parte.length;
         if (partes.length > 1) setAvance({ hechos, total: cuerpo.length });
       }
@@ -685,7 +690,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
           <button type="button" className="btn btn-secondary btn-simular-precios" onClick={simVigente ? () => setVerSim(true) : simular} disabled={!conCambios.length || invalidos > 0 || demasiados || !!ocupado} title="Muestra qué cambia y dónde queda en el Sheet. No guarda nada.">
             {ocupado === "simular" ? <Loader2 size={14} className="spin" /> : null} {simVigente ? "Ver simulación" : "Simular"}
           </button>
-          <button type="button" className="btn btn-primary btn-guardar-precios" onClick={guardar} disabled={!simVigente || !!ocupado} title={simVigente ? "Guarda los precios (también en Bsale) y los envía al Google Sheet" : "Simula primero: se habilita con la simulación de estos mismos cambios"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <button type="button" className="btn btn-primary btn-guardar-precios" onClick={() => (previaLista ? guardar() : setVerSim(true))} disabled={!simVigente || !!ocupado} title={simVigente ? "Guarda los precios (también en Bsale) y los envía al Google Sheet" : "Simula primero: se habilita con la simulación de estos mismos cambios"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             {ocupado === "guardar" ? <Loader2 size={14} className="spin" /> : <CloudUpload size={14} />} Guardar y enviar al Sheet
           </button>
         </div>
@@ -698,7 +703,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
             <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
               <div>
                 <strong style={{ fontSize: 15 }}>Simulación del cambio de precios</strong>
-                <div style={textoSuave}>Así quedarían {sim.datos.con_cambios} producto{sim.datos.con_cambios === 1 ? "" : "s"}. Todavía no se guardó ni se envió nada. Después de guardar se ofrece llevar el cambio a las cotizaciones abiertas que tienen estos productos (con su propia simulación).</div>
+                <div style={textoSuave}>Así quedarían {sim.datos.con_cambios} producto{sim.datos.con_cambios === 1 ? "" : "s"}. Todavía no se guardó ni se envió nada. Abajo están las cotizaciones abiertas cuyo margen cambiaría; después de guardar eliges cuáles actualizar.</div>
               </div>
               <button type="button" className="btn btn-ghost" onClick={() => setVerSim(false)} disabled={!!ocupado} style={{ padding: 6, flexShrink: 0 }} title="Cerrar"><X size={16} /></button>
             </div>
@@ -739,11 +744,12 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
                     </table>
                   </div>
                 )}
+              {sim.datos.con_cambios > 0 && <CotizacionesAfectadas cambios={cambiosPrevios} onEstado={setPrevia} />}
               <div style={{ ...textoSuave, marginTop: 10 }}>Al guardar, cada producto queda igual que al editarlo en Productos: el precio de lista 1 y 2 se actualiza también en Bsale, el cambio queda en el historial y se envía al Sheet, que además anota una línea en su pestaña «Cambios de precio».</div>
             </div>
             <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
               <button type="button" className="btn btn-ghost" onClick={() => setVerSim(false)} disabled={!!ocupado}>Seguir editando</button>
-              <button type="button" className="btn btn-primary" onClick={guardar} disabled={!!ocupado || sim.datos.con_cambios === 0} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <button type="button" className="btn btn-primary" onClick={guardar} disabled={!!ocupado || sim.datos.con_cambios === 0 || !previaLista} title={previaLista ? undefined : "Espera: se están buscando las cotizaciones que se verían afectadas"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 {ocupado === "guardar" ? <Loader2 size={14} className="spin" /> : <CloudUpload size={14} />} Guardar y enviar al Sheet
               </button>
             </div>
@@ -1122,10 +1128,22 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
   const [decidir, setDecidir] = useState(null); // { alerta, decision }
   const [precios, setPrecios] = useState({ lista1: "", lista2: "" }); // listas 1 y 2 del alza definitiva
   const [ocupado, setOcupado] = useState(null); // linea_id
+  // (2026-12-17) Aviso previo: cotizaciones cuyo margen cambiaría con el alza (definitiva o momentánea).
+  const [previa, setPrevia] = useState(null); // { clave, cargando, total }
   const abrirDecision = (alerta, decision) => {
     setPrecios({ lista1: alerta.lista1 > 0 ? String(Math.round(alerta.lista1)) : "", lista2: alerta.lista2 > 0 ? String(Math.round(alerta.lista2)) : "" });
+    setPrevia(null);
     setDecidir({ alerta, decision });
   };
+  // Lo que quedaría: el costo de la recepción y, en la definitiva, las listas que se escribieron.
+  const cambiosPrevios = useMemo(() => {
+    const al = decidir?.alerta;
+    if (!al) return [];
+    const ahora = { costo: Number(al.costo_recepcion) || 0 };
+    if (decidir.decision === "definitiva") for (const l of ["lista1", "lista2"]) if (precios[l] !== "") ahora[l] = Number(precios[l]);
+    return [{ producto_id: al.producto_id, ahora }];
+  }, [decidir, precios]);
+  const previaLista = !!previa && previa.clave === JSON.stringify(cambiosPrevios) && !previa.cargando;
   const POR = 12;
   const alertas = costos?.alertas || [];
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(alertas.length / POR)));
@@ -1144,7 +1162,8 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
       const r = await api.post("/precios-sheet/costos-recepcion/resolver", { linea_id: alerta.linea_id, decision, ...listas });
       setToast({ type: r?.aviso ? "warning" : "success", message: [r?.mensaje, r?.aviso].filter(Boolean).join(" ") || "Listo." });
       // (2026-12-10) Definitiva o momentánea: el cambio se puede llevar a las cotizaciones abiertas.
-      if (r?.cotizaciones_cambio) onParaCotizaciones?.([r.cotizaciones_cambio], decision);
+      // (2026-12-17) Si el aviso previo nombró cotizaciones, la lista para elegirlas se abre sola.
+      if (r?.cotizaciones_cambio) onParaCotizaciones?.([r.cotizaciones_cambio], decision, previaLista && previa.total > 0);
       await onResuelto(decision);
     } catch (e) {
       setToast({ type: "error", message: e?.message || "No se pudo resolver la alerta." });
@@ -1227,6 +1246,8 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
         confirmText={decidir?.decision === "definitiva" ? (a && ["lista1", "lista2"].some((l) => precios[l] !== "" && Number(precios[l]) !== Math.round(Number(a[l]) || 0)) ? "Actualizar costo y precios" : "Actualizar el costo") : "Mantener el costo"}
         onConfirm={resolver}
         onCancel={() => setDecidir(null)}
+        width={580}
+        confirmDisabled={!previaLista}
         message={a ? (
           <span style={{ display: "block" }}>
             <b>{a.sku || a.nombre}</b>{a.sku ? ` · ${a.nombre}` : ""}<br />
@@ -1282,6 +1303,7 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
                 {a.margenes.map((m) => `${NOMBRE_LISTA[m.lista]} ${pct(m.actual)} → ${pct(m.nuevo)}`).join(" · ")}
               </span>
             )}
+            <CotizacionesAfectadas cambios={cambiosPrevios} onEstado={setPrevia} />
           </span>
         ) : null}
       />
@@ -1350,6 +1372,110 @@ const DIAS_COTIZACIONES = [
   { value: "365", label: "Último año" },
   { value: "0", label: "Todas las abiertas" },
 ];
+
+/* ── Aviso previo: cotizaciones cuyo margen cambiaría (2026-12-17) ──────────
+   Pedido de Ariel: «antes de realizar la modificación, el warning nos debe
+   primero indicar: "Esta modificación afectará el margen de las siguientes
+   cotizaciones…"». Va dentro de la confirmación (guardar precios, alza
+   definitiva o momentánea), ANTES de que el cambio exista: pregunta al
+   servidor con lo que se está por guardar y nombra las mismas cotizaciones
+   que después se ofrecen para actualizar (no son todas: solo las abiertas, sin
+   documentos y con el precio o costo de lista). Solo usa <span> porque vive
+   dentro del párrafo de ConfirmModal. `onEstado` avisa si sigue cargando. */
+function CotizacionesAfectadas({ cambios, onEstado }) {
+  const [dias] = useStickyState("actualizacionPrecios.cotizacionesDias", "90");
+  const clave = JSON.stringify(cambios || []);
+  // Mientras lo respondido no sea de estos mismos cambios, sigue «buscando».
+  const llave = `${dias}|${clave}`;
+  const [estado, setEstado] = useState({ llave: "", datos: null, error: "" });
+  const cargando = estado.llave !== llave;
+  const avisar = useRef(onEstado);
+  useEffect(() => { avisar.current = onEstado; }, [onEstado]);
+  useEffect(() => {
+    let vivo = true;
+    const lista = JSON.parse(clave);
+    avisar.current?.({ clave, cargando: true, total: 0 });
+    // Espera corta: en el alza definitiva los precios se van escribiendo.
+    const t = setTimeout(async () => {
+      try {
+        const r = lista.length ? await api.post("/precios-sheet/cotizaciones/afectadas", { cambios: lista, dias: Number(dias) }) : { cotizaciones: [], excluidas: 0 };
+        if (!vivo) return;
+        setEstado({ llave, datos: r, error: "" });
+        avisar.current?.({ clave, cargando: false, total: (r?.cotizaciones || []).length });
+      } catch (e) {
+        if (!vivo) return;
+        setEstado({ llave, datos: null, error: e?.message || "sin respuesta del servidor" });
+        avisar.current?.({ clave, cargando: false, total: 0 });
+      }
+    }, 450);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [clave, dias, llave]);
+
+  if (cargando) {
+    return (
+      <span className="pcot-previa pcot-previa-neutra">
+        <span className="pcot-previa-titulo"><Loader2 size={14} className="spin" style={{ flexShrink: 0, marginTop: 2 }} /> Buscando las cotizaciones abiertas que se verían afectadas…</span>
+      </span>
+    );
+  }
+  if (estado.error) {
+    return (
+      <span className="pcot-previa pcot-previa-neutra">
+        <span className="pcot-previa-titulo"><AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} /> No se pudo revisar qué cotizaciones se verían afectadas ({estado.error}).</span>
+        <span className="pcot-previa-nota">Puedes seguir igual: las cotizaciones no cambian solas y después se pueden simular.</span>
+      </span>
+    );
+  }
+  const d = estado.datos || {};
+  const cots = d.cotizaciones || [];
+  const conMargen = d.ver_costos !== false;
+  const periodo = String(d.dias ?? dias) === "0" ? "todas" : (DIAS_COTIZACIONES.find((x) => x.value === String(d.dias ?? dias))?.label || "").toLowerCase();
+  const otras = Number(d.excluidas) || 0;
+  const notaOtras = otras > 0
+    ? `${otras === 1 ? "Otra cotización abierta tiene" : `Otras ${otras} cotizaciones abiertas tienen`} ${cambios.length === 1 ? "el producto" : "estos productos"} y no cambia${otras === 1 ? "" : "n"}: ya ${otras === 1 ? "tiene" : "tienen"} documentos, ${otras === 1 ? "cerró" : "cerraron"} en Mercado Público o su precio o costo se puso a mano.`
+    : "";
+  const notaSku = d.sin_sku ? ` ${d.sin_sku} producto${d.sin_sku === 1 ? "" : "s"} sin SKU no se ${d.sin_sku === 1 ? "busca" : "buscan"} en las cotizaciones.` : "";
+  const alcance = `Se revisan solo las abiertas (En espera y Pendiente Aprobación)${periodo === "todas" ? "" : `, creadas en ${periodo === "último año" ? "el" : "los"} ${periodo}`}.`;
+
+  if (!cots.length) {
+    return (
+      <span className="pcot-previa pcot-previa-ok">
+        <span className="pcot-previa-titulo"><CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: 2 }} /> Esta modificación no cambia {conMargen ? "el margen de" : ""} ninguna cotización abierta.</span>
+        <span className="pcot-previa-nota">{notaOtras} {alcance}{notaSku}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="pcot-previa">
+      <span className="pcot-previa-titulo">
+        <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+        <span>Esta modificación afectará {conMargen ? "el margen" : "el precio"} de {cots.length === 1 ? "la siguiente cotización" : `las siguientes ${num(cots.length)} cotizaciones`}:</span>
+      </span>
+      <span className="pcot-previa-lista">
+        {cots.map((c) => {
+          const baja = c.margen_despues != null && c.margen_antes != null && c.margen_despues < c.margen_antes;
+          return (
+            <span key={c.id} className="pcot-previa-fila">
+              <span className="pcot-previa-quien">
+                <Link to={`/detalle/${c.id}`} target="_blank" rel="noreferrer" className="table-link" style={{ fontWeight: 700 }}>#{c.codigo}</Link>
+                {" "}{c.cliente || "Sin cliente"}
+                <span style={{ color: "#64748b" }}> · {c.estado}{c.vendedor ? ` · ${quien(c.vendedor)}` : ""}</span>
+              </span>
+              <span className="pcot-previa-margen" style={{ color: c.alerta ? "#b91c1c" : baja ? "#b45309" : "#166534" }} title={c.alerta || undefined}>
+                {conMargen && c.margen_antes != null
+                  ? <>Margen {pct(c.margen_antes)} → <b>{pct(c.margen_despues)}</b></>
+                  : c.cambia_total ? <>Neto {clp(c.neto_antes)} → <b>{clp(c.neto_despues)}</b></> : "cambia el costo"}
+              </span>
+            </span>
+          );
+        })}
+      </span>
+      <span className="pcot-previa-nota">
+        Las cotizaciones no cambian solas: al confirmar se abre la lista para elegir cuáles actualizar. {notaOtras} {alcance}{notaSku}
+      </span>
+    </span>
+  );
+}
 
 function AvisoCotizaciones({ lista, onRevisar, onDescartar }) {
   const momentaneas = lista.filter((x) => x.linea_id).length;
@@ -1735,12 +1861,12 @@ export default function ActualizacionPrecios() {
       </div>
 
       {vista === "costos" && verCostos
-        ? <PestanaCostos costos={costos} setToast={setToast} onParaCotizaciones={(l, decision) => agregarPorCotizar(l, decision)} onResuelto={(decision) => Promise.all([cargarCostos(), ...(decision === "definitiva" ? [cargarProductos(), cargarEstado(), cargarHistorial()] : [])])} />
+        ? <PestanaCostos costos={costos} setToast={setToast} onParaCotizaciones={(l, decision, abrir) => { agregarPorCotizar(l, decision); if (abrir) setVerCotizaciones(true); }} onResuelto={(decision) => Promise.all([cargarCostos(), ...(decision === "definitiva" ? [cargarProductos(), cargarEstado(), cargarHistorial()] : [])])} />
         : vista === "sheet"
         ? <PestanaSheet estado={estado} verCostos={verCostos} envios={envios} onProbar={() => cargarEstado(true)} onCambio={() => Promise.all([cargarEstado(), cargarHistorial()])} setToast={setToast} />
         : vista === "historial"
           ? <PestanaHistorial cambios={cambios} />
-          : <PestanaPrecios productos={productos} cargando={cargando} verCostos={verCostos} estado={estado} ediciones={ediciones} setEdiciones={setEdiciones} onGuardado={() => Promise.all([cargarProductos(), cargarEstado(), cargarHistorial()])} onParaCotizaciones={(l) => agregarPorCotizar(l, "precios")} setToast={setToast} />}
+          : <PestanaPrecios productos={productos} cargando={cargando} verCostos={verCostos} estado={estado} ediciones={ediciones} setEdiciones={setEdiciones} onGuardado={() => Promise.all([cargarProductos(), cargarEstado(), cargarHistorial()])} onParaCotizaciones={(l, abrir) => { agregarPorCotizar(l, "precios"); if (abrir) setVerCotizaciones(true); }} setToast={setToast} />}
     </div>
   );
 }

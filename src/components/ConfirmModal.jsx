@@ -15,16 +15,19 @@ export default function ConfirmModal({
   confirmTone = "danger",
   hideCancel = false,
   icon: IconProp,
+  // (2026-12-17) Ancho propio para confirmaciones con una lista adentro, y confirmar en espera mientras esa lista carga.
+  width,
+  confirmDisabled = false,
 }) {
   useEffect(() => {
     if (!open) return undefined;
     function onKey(e) {
       if (e.key === "Escape") onCancel?.();
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) onConfirm?.();
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !confirmDisabled) onConfirm?.();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onCancel, onConfirm]);
+  }, [open, onCancel, onConfirm, confirmDisabled]);
 
   if (!open) return null;
 
@@ -39,7 +42,7 @@ export default function ConfirmModal({
       style={overlay}
     >
       <style>{ESTILOS}</style>
-      <div className="cm-pop" style={caja}>
+      <div className="cm-pop" style={width ? { ...caja, width } : caja}>
         <button
           type="button"
           onClick={onCancel}
@@ -102,11 +105,13 @@ export default function ConfirmModal({
           <button
             type="button"
             onClick={onConfirm}
+            disabled={confirmDisabled}
             className="cm-btn cm-btn-primary"
             style={{
               ...btnPrim,
               background: conf.btnBg,
               boxShadow: `0 6px 14px -4px ${conf.iconShadow}`,
+              ...(confirmDisabled ? { opacity: 0.55, cursor: "not-allowed" } : null),
             }}
           >
             {confirmTone === "danger" && <Trash2 size={14} strokeWidth={2.4} />}
@@ -178,7 +183,8 @@ const caja = {
   maxWidth: "100%",
   background: "#ffffff",
   borderRadius: 16,
-  overflow: "hidden",
+  overflow: "hidden auto",
+  maxHeight: "calc(100vh - 32px)",
   position: "relative",
   boxShadow:
     "0 24px 60px -12px rgba(15,23,42,.30), 0 8px 20px -8px rgba(15,23,42,.12)",

@@ -330,6 +330,66 @@ export function planificarCotizaciones(
   return { cotizaciones: salida, excluidas };
 }
 
+/* ── Aviso ANTES de guardar (2026-12-17) ────────────────────────────────────
+   Pedido de Ariel: «antes de realizar la modificación, el warning nos debe
+   primero indicar: "Esta modificación afectará el margen de las siguientes
+   cotizaciones…"». Aquí el cambio todavía no existe: «antes» es el catálogo
+   de hoy y «ahora» lo que la persona está por guardar (o el costo de la
+   recepción, en el alza definitiva o momentánea). Con eso se arma el mismo
+   plan de siempre, así el aviso nombra exactamente las cotizaciones que
+   después se ofrecen para actualizar. */
+export interface ProductoCatalogo { id: number; sku?: string | null; nombre?: string | null; costo?: any; lista1?: any; lista2?: any; lista3?: any }
+export function cambiosPropuestos(
+  productos: ProductoCatalogo[],
+  propuestos: { producto_id: number; ahora: Valores }[],
+  verCostos: boolean,
+): { cambios: CambioCatalogo[]; sinSku: number } {
+  const porId = new Map<number, ProductoCatalogo>();
+  for (const p of productos || []) porId.set(Number(p.id), p);
+  const campos = (verCostos ? ['costo', 'lista1', 'lista2', 'lista3'] : ['lista1', 'lista2', 'lista3']) as (keyof Valores)[];
+  const cambios: CambioCatalogo[] = [];
+  let sinSku = 0;
+  for (const pr of propuestos || []) {
+    const p = porId.get(Number(pr?.producto_id));
+    if (!p) continue;
+    const antes: Valores = {};
+    const ahora: Valores = {};
+    let cambia = false;
+    for (const k of campos) {
+      const a = num((p as any)[k]) ?? 0;
+      const propuesto = num(pr?.ahora?.[k]);
+      const b = propuesto != null && propuesto >= 0 ? propuesto : a;
+      antes[k] = a;
+      ahora[k] = b;
+      if (Math.abs(a - b) > 0.005) cambia = true;
+    }
+    if (!cambia) continue;
+    if (!claveSku(p.sku)) { sinSku++; continue; }
+    cambios.push({ producto_id: Number(p.id), sku: String(p.sku).trim(), nombre: p.nombre || null, antes, ahora });
+  }
+  return { cambios, sinSku };
+}
+
+/* Lo que el aviso muestra de cada cotización (sin el detalle por línea). */
+export function resumenAfectada(c: CotizacionPlan) {
+  return {
+    id: c.id,
+    codigo: c.codigo,
+    cliente: c.cliente || c.nombre,
+    estado: c.estado,
+    tipo: c.tipo,
+    vendedor: c.vendedor,
+    lineas: c.lineas.length,
+    productos: [...new Set(c.lineas.map((l) => l.sku || l.producto))],
+    neto_antes: c.neto_antes,
+    neto_despues: c.neto_despues,
+    cambia_total: !!c.escrituras.totales,
+    margen_antes: c.margen_antes,
+    margen_despues: c.margen_despues,
+    alerta: c.alerta,
+  };
+}
+
 /* Texto para el historial de acciones de la cotización. */
 export function detalleAccion(plan: CotizacionPlan, origen: string): string {
   const partes = plan.lineas.map((l) => {

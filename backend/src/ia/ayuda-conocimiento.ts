@@ -2246,6 +2246,19 @@ girasol 🌻). Hoy ayuda en:
     en el historial de acciones. Solo cambia precios que eran el de lista
     anterior (no los manuales ni de campaña) y costos que eran el anterior o
     estaban vacíos.
+    AVISO PREVIO (desde el 17-12-2026): ANTES de guardar, la confirmación
+    («Simulación del cambio de precios», «Alza definitiva» o «Alza
+    momentánea») muestra el recuadro «Esta modificación afectará el margen de
+    las siguientes cotizaciones», con cada cotización abierta que cambiaría
+    (N°, cliente, estado, vendedor) y su margen antes → después; en rojo las
+    que caerían bajo el 20 %. No son todas las que tienen el producto: son las
+    mismas que después se pueden actualizar; las demás se cuentan en una
+    línea aparte. El botón de confirmar espera a que la lista cargue. Si la
+    lista nombra alguna, al confirmar se abre sola la ventana para elegir
+    cuáles actualizar (las cotizaciones nunca cambian solas). Se revisan las
+    abiertas del período elegido en esa ventana (90 días por defecto). Sin
+    «Ver el costo de los productos» el recuadro muestra el neto en vez del
+    margen.
   · PRODUCTOS: «Simular» antes de la carga masiva: qué se crea, qué se
     actualiza (antes → después), qué no se carga y por qué (SKU repetido,
     nuevo sin nombre, números inválidos o negativos…) y avisos; «Cargar» solo
