@@ -5,7 +5,7 @@ import DropdownSelect from "./ui/DropdownSelect";
 import DateFilter from "./DateFilter";
 import { cargarGoogleMaps } from "../lib/googleMaps";
 import { useStickyState } from "../lib/useStickyState";
-import { esRetiro, hoyChile, paradaTexto, tieneUbicacion, urlRutaGoogle } from "../lib/rutaChofer";
+import { esRetiro, hoyChile, marcaPedidosCompra, paradaTexto, pedidosDeRetiro, textoPedidosCompra, tieneUbicacion, urlRutaGoogle } from "../lib/rutaChofer";
 import { descargarPdfRuta } from "../lib/pdfRutaChofer";
 
 /* ── Rutas del chofer (2026-12-08) ───────────────────────────────────────────
@@ -319,8 +319,8 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                         <Etiqueta retiro={esRetiro(v)} postVenta={v.post_venta} />
-                        {/* (2026-12-17) Retiro de un pedido de compra de Gestión de compras. */}
-                        {v.pedido_compra_numero && <span className="despachos-pedido-chip" title="Pedido de compra que este retiro va a buscar: sus productos salen en el PDF">Pedido N° {v.pedido_compra_numero}</span>}
+                        {/* (2026-12-17) Retiro de pedidos de compra de Gestión de compras ((2026-12-18) puede ser más de uno). */}
+                        {pedidosDeRetiro(v).length > 0 && <span className="despachos-pedido-chip" title={`${textoPedidosCompra(pedidosDeRetiro(v))}: lo que este retiro va a buscar; sus productos salen en el PDF`}>{marcaPedidosCompra(pedidosDeRetiro(v))}</span>}
                         <b style={{ fontSize: 13, overflowWrap: "anywhere" }}>{v.numero_amso || v.titulo || "Viaje"}</b>
                         <span style={{ fontSize: 11, fontWeight: 700, color: ESTADO_COLOR[v.estado] || "#64748b" }}>{v.estado}</span>
                       </div>

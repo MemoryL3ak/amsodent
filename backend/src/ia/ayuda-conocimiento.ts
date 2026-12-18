@@ -598,8 +598,10 @@ NOVEDADES nov 2026:
   fecha, quién), el más reciente primero; «Deshacer» devuelve sus pedidos a
   pendientes. «PDF» = solicitud de compra con todos los productos de la fila.
   RETIRO DEL PEDIDO (desde el 17-12-2026): un pedido numerado se puede asignar
-  a un retiro en Despachos y choferes («Nuevo retiro» → «Pedido de compra»);
-  en «Ver gestionados» su fila muestra «Retiro: chofer · estado · día».
+  a un retiro en Despachos y choferes («Nuevo retiro» → se elige el proveedor
+  y, debajo, «Pedidos de compra del proveedor»; un retiro puede llevar varios
+  pedidos del mismo proveedor); en «Ver gestionados» su fila muestra «Retiro:
+  chofer · estado · día».
   Un producto con varios proveedores sale en la fila de cada uno («También
   con …») hasta gestionarlo con alguno; al cerrar una fila con pedidos
   compartidos pregunta si cerrarlos todos o solo los que son únicamente de
@@ -1171,15 +1173,19 @@ dibuja la ruta con km y minutos; «Guardar ruta» deja el orden y el chofer ve
 sus viajes numerados («Parada N») en su portal con «Ver mi ruta en el mapa»;
 «Abrir en Google Maps» abre la ruta completa. Requiere la migración
 20261208_viajes_retiros_rutas.sql.
-RETIRO DE UN PEDIDO DE COMPRA (desde el 17-12-2026): al crear o editar un
-retiro, «Pedido de compra (opcional)» deja elegir uno de los pedidos numerados
-de Gestión de compras (nacen al marcar «Pedido Gestionado» en el Consolidado).
-Al elegirlo se completa su proveedor con su dirección y se listan sus
-productos con cantidades; el título vacío queda «Retiro · Pedido N° X ·
-proveedor». El retiro lleva la marca «Pedido N° X» en el listado y en la ruta;
-el chofer ve los productos en su portal y salen en «Detalle del pedido» del
-PDF de la ruta. Un pedido puede tener más de un retiro (se avisa). Si el
-pedido se deshace en Gestión de compras, el retiro conserva su número.
+RETIRO DE PEDIDOS DE COMPRA (desde el 17-12-2026; más de un pedido desde el
+18-12-2026): al crear o editar un retiro, primero se elige el proveedor y,
+debajo, «Pedidos de compra del proveedor (opcional)» deja marcar uno o más de
+sus pedidos numerados de Gestión de compras (nacen al marcar «Pedido
+Gestionado» en el Consolidado). Solo se ofrecen los pedidos del proveedor
+elegido (sin proveedor, el desplegable dice «Elige primero el proveedor»); al
+cambiar de proveedor se sueltan los del anterior. De cada pedido se listan sus
+productos con cantidades («Quitar» lo saca del retiro); el título vacío queda
+«Retiro · Pedidos N° X y Z · proveedor». El retiro lleva la marca «Pedido N°
+X» o «Pedidos N° X y Z» en el listado y en la ruta; el chofer ve los productos
+de cada pedido en su portal y salen en «Detalle del pedido» del PDF de la
+ruta. Un pedido puede tener más de un retiro (se avisa). Si un pedido se
+deshace en Gestión de compras, el retiro conserva su número.
 Requiere la migración 20261218_viajes_pedido_compra.sql.
 
 ### Tracking en Vivo (/tracking-choferes)

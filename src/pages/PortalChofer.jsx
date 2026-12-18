@@ -16,7 +16,7 @@ import {
   Camera,
   Route,
 } from "lucide-react";
-import { urlRutaGoogle } from "../lib/rutaChofer";
+import { pedidosDeRetiro, urlRutaGoogle } from "../lib/rutaChofer";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 const TOKEN_KEY = "portal_chofer_token";
@@ -598,21 +598,24 @@ function SeccionViajes({ titulo, viajes, onCambiar, onSubirFoto, subiendoId, sol
                 <span>{v.bultos ? `${v.bultos} ${v.bultos === 1 ? "caja" : "cajas"}` : "Carga"}{v.detalle_carga ? ` · ${v.detalle_carga}` : ""}</span>
               </div>
             )}
-            {/* (2026-12-17) Retiro de un pedido de compra: qué productos va a buscar. */}
-            {v.pedido_compra_numero && (
-              <div style={{ marginTop: 8, background: "#eef2ff", border: "1px solid #c7d2fe", borderRadius: 8, padding: "8px 10px" }}>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: "#3730a3" }}>Pedido de compra N° {v.pedido_compra_numero}</div>
-                {(v.pedido_compra?.productos || []).length > 0 && (
-                  <ul style={{ listStyle: "none", margin: "4px 0 0", padding: 0, display: "grid", gap: 3 }}>
-                    {v.pedido_compra.productos.map((x, i) => (
-                      <li key={`${x.sku}-${i}`} style={{ fontSize: 13, color: "#0f172a", lineHeight: 1.35, overflowWrap: "anywhere" }}>
-                        <b>{x.cantidad > 0 ? `${x.cantidad} × ` : ""}</b>{x.producto || "Sin nombre"}{x.sku ? <span style={{ color: "#64748b" }}> ({x.sku})</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+            {/* (2026-12-17) Retiro de pedidos de compra: qué productos va a buscar ((2026-12-18) uno o más pedidos). */}
+            {pedidosDeRetiro(v).map((numero) => {
+              const productos = (v.pedidos_compra || []).find((p) => Number(p.numero) === numero)?.productos || [];
+              return (
+                <div key={numero} style={{ marginTop: 8, background: "#eef2ff", border: "1px solid #c7d2fe", borderRadius: 8, padding: "8px 10px" }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: "#3730a3" }}>Pedido de compra N° {numero}</div>
+                  {productos.length > 0 && (
+                    <ul style={{ listStyle: "none", margin: "4px 0 0", padding: 0, display: "grid", gap: 3 }}>
+                      {productos.map((x, i) => (
+                        <li key={`${x.sku}-${i}`} style={{ fontSize: 13, color: "#0f172a", lineHeight: 1.35, overflowWrap: "anywhere" }}>
+                          <b>{x.cantidad > 0 ? `${x.cantidad} × ` : ""}</b>{x.producto || "Sin nombre"}{x.sku ? <span style={{ color: "#64748b" }}> ({x.sku})</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
             {v.receptor_nombre && <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 4 }}>Recibe: {v.receptor_nombre}</div>}
             {v.notas && <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 4, background: "#f8fafc", borderRadius: 8, padding: "6px 10px" }}>{v.notas}</div>}
 

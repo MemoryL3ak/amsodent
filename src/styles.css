@@ -4323,6 +4323,13 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .despachos-pedido-compra li { display: flex; gap: 6px; font-size: 12.5px; color: #1f2937; line-height: 1.35; }
 .despachos-pedido-compra li b { flex: 0 0 auto; min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 .despachos-pedido-compra li span { min-width: 0; overflow-wrap: anywhere; }
+/* (2026-12-18) Un retiro puede llevar varios pedidos: una tarjeta por pedido, con un solo scroll. */
+.despachos-pedidos-compra { display: grid; gap: 6px; min-width: 0; }
+.despachos-pedidos-compra-total { font-size: 12px; font-weight: 700; color: #3730a3; }
+.despachos-pedidos-compra-lista { display: grid; gap: 6px; max-height: 300px; overflow-y: auto; min-width: 0; }
+.despachos-pedidos-compra-lista .despachos-pedido-compra ul { max-height: none; overflow: visible; }
+.despachos-pedido-compra-quitar { margin-left: auto; border: none; background: none; padding: 0 2px; font-size: 11.5px; font-weight: 700; color: #b91c1c; cursor: pointer; }
+.despachos-pedido-compra-quitar:hover { text-decoration: underline; }
 
 /* (2026-12-08) CampoFecha: calendario propio en lugar del nativo (fecha, hora, mes). */
 .campo-fecha { display: block; min-width: 0; }

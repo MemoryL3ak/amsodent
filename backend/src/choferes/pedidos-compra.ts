@@ -50,3 +50,27 @@ export function agruparPedidosCompra(filas: any[], nombres: Map<number, string> 
   for (const p of pedidos.values()) p.cotizaciones.sort((a, b) => a - b);
   return pedidos;
 }
+
+/* (2026-12-18) Pedido de Ariel: «en los retiros debe permitir asignar más de 1
+   pedido». El retiro guarda una lista de N° de pedido (viajes.pedido_compra_numeros). */
+export const MAX_PEDIDOS_POR_RETIRO = 30;
+
+/* Lo que llega del navegador o de la base (arreglo, número suelto o nada) →
+   números de pedido válidos, sin repetir y en el orden recibido. */
+export function numerosDePedido(valor: any): number[] {
+  const lista = Array.isArray(valor) ? valor : valor == null || valor === '' ? [] : [valor];
+  const numeros: number[] = [];
+  for (const x of lista) {
+    const n = Math.trunc(Number(x));
+    if (Number.isInteger(n) && n > 0 && !numeros.includes(n)) numeros.push(n);
+  }
+  return numeros.slice(0, MAX_PEDIDOS_POR_RETIRO);
+}
+
+/* «Pedido N° 12» · «Pedidos N° 12 y 13» · «Pedidos N° 12, 13 y 14». */
+export function textoPedidos(numeros: number[]): string {
+  const l = (numeros || []).map(String);
+  if (!l.length) return '';
+  if (l.length === 1) return `Pedido N° ${l[0]}`;
+  return `Pedidos N° ${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}`;
+}
