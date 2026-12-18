@@ -602,6 +602,14 @@ NOVEDADES nov 2026:
   y, debajo, «Pedidos de compra del proveedor»; un retiro puede llevar varios
   pedidos del mismo proveedor); en «Ver gestionados» su fila muestra «Retiro:
   chofer · estado · día».
+  FILAS MINIMIZADAS Y RANGO DE FECHAS (desde el 18-12-2026): las filas del
+  Consolidado parten minimizadas; un clic en la fila, o «Expandir todo»,
+  muestra el detalle. Dos campos de fecha filtran por rango: en los
+  pendientes, «Ingresados desde» y «Hasta» dejan los proveedores con algún
+  producto que entró al Consolidado en esas fechas (cada fila dice cuándo
+  ingresaron sus productos; la fila se muestra completa); en «Ver
+  gestionados», «Gestionados desde» y «Hasta» filtran por el día en que se
+  marcó «Pedido Gestionado». «Limpiar filtros» quita el rango.
   Un producto con varios proveedores sale en la fila de cada uno («También
   con …») hasta gestionarlo con alguno; al cerrar una fila con pedidos
   compartidos pregunta si cerrarlos todos o solo los que son únicamente de
