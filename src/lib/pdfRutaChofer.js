@@ -1,5 +1,5 @@
 import { descargarReportePDF } from "./reporteStock";
-import { esRetiro } from "./rutaChofer";
+import { esRetiro, pedidosDeRetiro } from "./rutaChofer";
 
 /* ── PDF de la ruta del chofer (2026-12-10) ──────────────────────────────────
    Pedido de Ariel (punto 10): «permitir exportar a pdf con el detalle de la
@@ -41,20 +41,32 @@ export function detalleParada(v, detalle) {
   const lineas = [];
   if (v?.bultos) lineas.push(`${v.bultos} ${Number(v.bultos) === 1 ? "caja" : "cajas"}`);
   if (v?.detalle_carga) lineas.push(String(v.detalle_carga).trim());
-  const items = Array.isArray(detalle?.items) ? detalle.items.filter((it) => it && (it.producto || it.sku)) : [];
-  // (2026-12-17) Retiro de un pedido de compra (Consolidado de Gestión de compras).
-  const pedido = detalle?.fuente === "pedido_compra" ? detalle.pedido_numero || v?.pedido_compra_numero : v?.pedido_compra_numero;
-  if (items.length) {
-    lineas.push(
-      detalle.fuente === "pedido_compra" ? `Pedido de compra N° ${pedido || ""}:`.replace(" :", ":")
-        : detalle.fuente === "guia" ? `Guía ${detalle.guia || ""}:`.replace(" :", ":")
-          : `Productos de la cotización${detalle.cotizacion_id ? ` #${detalle.cotizacion_id}` : ""}:`,
-    );
+  const validos = (items) => (Array.isArray(items) ? items.filter((it) => it && (it.producto || it.sku)) : []);
+  const listar = (titulo, items) => {
+    lineas.push(titulo);
     for (const it of items.slice(0, MAX_LINEAS_DETALLE)) lineas.push(`${Number(it.cantidad) > 0 ? `${cantidad(it.cantidad)} × ` : ""}${it.producto || "Sin nombre"}${it.sku ? ` (${it.sku})` : ""}`);
     if (items.length > MAX_LINEAS_DETALLE) lineas.push(`… y ${items.length - MAX_LINEAS_DETALLE} producto${items.length - MAX_LINEAS_DETALLE === 1 ? "" : "s"} más`);
-  } else if (pedido) {
-    // El pedido se deshizo en Gestión de compras o no se pudo leer: queda al menos su número.
-    lineas.push(`Pedido de compra N° ${pedido}`);
+  };
+  // (2026-12-17) Retiro de pedidos de compra (Consolidado de Gestión de compras):
+  // (2026-12-18) uno o más, cada uno con sus productos.
+  const numeros = pedidosDeRetiro(v);
+  if (detalle?.fuente === "pedido_compra" || numeros.length) {
+    const leidos = new Map((Array.isArray(detalle?.pedidos) ? detalle.pedidos : []).map((p) => [Number(p.numero), validos(p.items)]));
+    for (const numero of numeros.length ? numeros : [...leidos.keys()]) {
+      const items = leidos.get(numero) || [];
+      // Sin productos: el pedido se deshizo en Gestión de compras o no se pudo leer; queda al menos su número.
+      if (items.length) listar(`Pedido de compra N° ${numero}:`, items);
+      else lineas.push(`Pedido de compra N° ${numero}`);
+    }
+    return lineas.join("\n") || "—";
+  }
+  const items = validos(detalle?.items);
+  if (items.length) {
+    listar(
+      detalle.fuente === "guia" ? `Guía ${detalle.guia || ""}:`.replace(" :", ":")
+        : `Productos de la cotización${detalle.cotizacion_id ? ` #${detalle.cotizacion_id}` : ""}:`,
+      items,
+    );
   }
   return lineas.join("\n") || "—";
 }

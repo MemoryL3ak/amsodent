@@ -404,13 +404,14 @@ export class GestionComprasExtrasService {
      permitir asignar a uno de los pedidos que se crea en consolidado de
      compra». Los retiros (Despachos y choferes) asignados a cada pedido
      numerado, para mostrarlos en su fila: N° de pedido → retiros no
-     cancelados. Sin la migración 20261218_viajes_pedido_compra.sql, ninguno. */
+     cancelados. Sin la migración 20261218_viajes_pedido_compra.sql, ninguno.
+     (2026-12-18) Un retiro puede llevar más de un pedido: sale en cada uno. */
   async retirosDePedidos(): Promise<Record<number, { estado: string; chofer_nombre: string | null; ruta_fecha: string | null }[]>> {
     const porPedido: Record<number, { estado: string; chofer_nombre: string | null; ruta_fecha: string | null }[]> = {};
     const { data, error } = await this.db
       .from('viajes')
-      .select('estado, chofer_id, ruta_fecha, pedido_compra_numero')
-      .not('pedido_compra_numero', 'is', null)
+      .select('estado, chofer_id, ruta_fecha, pedido_compra_numeros')
+      .neq('pedido_compra_numeros', '{}')
       .neq('estado', 'Cancelado')
       .order('created_at', { ascending: true })
       .limit(2000);
@@ -422,8 +423,11 @@ export class GestionComprasExtrasService {
       for (const c of (choferes || []) as any[]) nombres.set(String(c.id), String(c.nombre || ''));
     }
     for (const v of data as any[]) {
-      const n = Number(v.pedido_compra_numero);
-      (porPedido[n] ||= []).push({ estado: String(v.estado || ''), chofer_nombre: nombres.get(String(v.chofer_id)) || null, ruta_fecha: v.ruta_fecha || null });
+      for (const x of Array.isArray(v.pedido_compra_numeros) ? v.pedido_compra_numeros : []) {
+        const n = Number(x);
+        if (!n) continue;
+        (porPedido[n] ||= []).push({ estado: String(v.estado || ''), chofer_nombre: nombres.get(String(v.chofer_id)) || null, ruta_fecha: v.ruta_fecha || null });
+      }
     }
     return porPedido;
   }

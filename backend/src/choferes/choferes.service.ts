@@ -11,7 +11,7 @@ import { MailingsService } from '../mailings/mailings.service';
 import { plantillaBienvenidaChofer } from '../correos/correos.templates';
 import { direccionesDe } from '../proveedores/proveedor-direcciones';
 import { BsaleService } from '../bsale/bsale.service';
-import { agruparPedidosCompra, PedidoCompra } from './pedidos-compra';
+import { agruparPedidosCompra, numerosDePedido, PedidoCompra, textoPedidos } from './pedidos-compra';
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12h
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -151,11 +151,17 @@ const textoCorto = (v: any, max: number) => String(v ?? '').trim().slice(0, max)
 /* (2026-12-17) Pedido de Ariel: «cuando se genera un nuevo retiro, se debe
    permitir asignar a uno de los pedidos que se crea en consolidado de compra».
    El pedido de compra es el cierre numerado («Pedido Gestionado», Pedido N° X)
-   del Consolidado de Gestión de compras; el retiro guarda ese número en
-   viajes.pedido_compra_numero (migración 20261218_viajes_pedido_compra.sql).
+   del Consolidado de Gestión de compras.
+   (2026-12-18) «en los retiros debe permitir asignar más de 1 pedido»: el
+   retiro guarda la lista de números en viajes.pedido_compra_numeros (migración
+   20261218_viajes_pedido_compra.sql); todos del proveedor del retiro.
    Sin la migración el retiro se crea como siempre; elegir un pedido avisa. */
 export const MIGRACION_PEDIDO_COMPRA =
-  'Falta aplicar la migración 20261218_viajes_pedido_compra.sql en Supabase: sin ella un retiro no se puede asignar a un pedido de compra.';
+  'Falta aplicar la migración 20261218_viajes_pedido_compra.sql en Supabase: sin ella un retiro no se puede asignar a pedidos de compra.';
+const SIN_NUMERACION_PEDIDOS =
+  'Gestión de compras todavía no numera sus pedidos: falta aplicar la migración 20261217_gestion_compras_numero_pedido.sql en Supabase.';
+const pedidoYaNoExiste = (numero: number) =>
+  `El pedido de compra N° ${numero} ya no existe (pudo deshacerse en Gestión de compras): recarga y elige otro.`;
 const sinColumnaPedido = (error: any) => faltaEsquema(error) && /pedido_compra_numero/i.test(String(error?.message || ''));
 
 // ── Fotos del despacho (bucket privado, URLs firmadas) ──────────────────
@@ -721,24 +727,41 @@ export class ChoferesService {
     return { listo: true, pedidos: agruparPedidosCompra(filas, nombres) };
   }
 
-  /* El pedido que se quiere asignar a un retiro: tiene que existir y seguir gestionado. */
-  private async pedidoCompraExigido(numero: number): Promise<PedidoCompra> {
-    const { listo, pedidos } = await this.pedidosCompra([numero]);
-    if (!listo) throw new BadRequestException('Gestión de compras todavía no numera sus pedidos: falta aplicar la migración 20261217_gestion_compras_numero_pedido.sql en Supabase.');
-    const p = pedidos.get(numero);
-    if (!p) throw new BadRequestException(`El pedido de compra N° ${numero} ya no existe (pudo deshacerse en Gestión de compras): recarga y elige otro.`);
-    return p;
+  /* Los pedidos que se quieren asignar a un retiro: tienen que existir y seguir gestionados. */
+  private async pedidosCompraExigidos(numeros: number[]): Promise<PedidoCompra[]> {
+    if (!numeros.length) return [];
+    const { listo, pedidos } = await this.pedidosCompra(numeros);
+    if (!listo) throw new BadRequestException(SIN_NUMERACION_PEDIDOS);
+    return numeros.map((n) => {
+      const p = pedidos.get(n);
+      if (!p) throw new BadRequestException(pedidoYaNoExiste(n));
+      return p;
+    });
   }
 
-  /* Lista para el selector «Pedido de compra» del retiro: cada pedido con su
+  /* (2026-12-18) Un retiro va a un solo proveedor: sus pedidos tienen que ser
+     de ese. Devuelve el proveedor que resulta (el indicado o el de los pedidos). */
+  private exigirMismoProveedor(pedidos: PedidoCompra[], proveedorId: number | null): number | null {
+    let prov = proveedorId;
+    for (const p of pedidos) {
+      if (!p.proveedor_id) continue;
+      if (prov && p.proveedor_id !== prov) {
+        throw new BadRequestException(`El pedido de compra N° ${p.numero} es de otro proveedor${p.proveedor_nombre ? ` (${p.proveedor_nombre})` : ''}: un retiro lleva pedidos de un solo proveedor.`);
+      }
+      prov = p.proveedor_id;
+    }
+    return prov;
+  }
+
+  /* Lista para el selector «Pedidos de compra» del retiro: cada pedido con su
      proveedor, sus productos y los retiros que ya tiene (no cancelados). */
   async pedidosCompraParaRetiros() {
     const { listo, pedidos } = await this.pedidosCompra();
     if (!listo) return { listo: false, mensaje: 'Gestión de compras todavía no numera sus pedidos (falta la migración 20261217_gestion_compras_numero_pedido.sql).', pedidos: [] };
     const { data: vinculados, error } = await this.client
       .from('viajes')
-      .select('id, estado, chofer_id, ruta_fecha, pedido_compra_numero')
-      .not('pedido_compra_numero', 'is', null)
+      .select('id, estado, chofer_id, ruta_fecha, pedido_compra_numeros')
+      .neq('pedido_compra_numeros', '{}')
       .neq('estado', 'Cancelado')
       .order('created_at', { ascending: true })
       .limit(2000);
@@ -749,10 +772,11 @@ export class ChoferesService {
     const conChofer = await this.enriquecerConChofer((vinculados || []) as any[]);
     const retiros = new Map<number, { id: string; estado: string; chofer_nombre: string | null; ruta_fecha: string | null }[]>();
     for (const v of conChofer) {
-      const n = Number(v.pedido_compra_numero);
-      const l = retiros.get(n) || [];
-      l.push({ id: String(v.id), estado: String(v.estado || ''), chofer_nombre: v.chofer_nombre || null, ruta_fecha: v.ruta_fecha || null });
-      retiros.set(n, l);
+      for (const n of numerosDePedido(v.pedido_compra_numeros)) {
+        const l = retiros.get(n) || [];
+        l.push({ id: String(v.id), estado: String(v.estado || ''), chofer_nombre: v.chofer_nombre || null, ruta_fecha: v.ruta_fecha || null });
+        retiros.set(n, l);
+      }
     }
     return {
       listo: true,
@@ -760,16 +784,16 @@ export class ChoferesService {
     };
   }
 
-  /* A cada retiro con pedido de compra le agrega `pedido_compra` (número y
-     productos), para que el chofer vea qué va a buscar. Una sola consulta. */
+  /* A cada retiro con pedidos de compra le agrega `pedidos_compra` (número y
+     productos de cada uno), para que el chofer vea qué va a buscar. Una sola consulta. */
   private async adjuntarPedidoCompra(viajes: any[]): Promise<any[]> {
-    const numeros = [...new Set((viajes || []).map((v: any) => Number(v?.pedido_compra_numero)).filter(Boolean))];
+    const numeros = [...new Set((viajes || []).flatMap((v: any) => numerosDePedido(v?.pedido_compra_numeros)))];
     if (!numeros.length) return viajes || [];
     const { pedidos } = await this.pedidosCompra(numeros).catch(() => ({ pedidos: new Map<number, PedidoCompra>() }));
     return viajes.map((v: any) => {
-      const n = Number(v?.pedido_compra_numero);
-      if (!n) return v;
-      return { ...v, pedido_compra: { numero: n, productos: pedidos.get(n)?.productos || [] } };
+      const suyos = numerosDePedido(v?.pedido_compra_numeros);
+      if (!suyos.length) return v;
+      return { ...v, pedidos_compra: suyos.map((n) => ({ numero: n, productos: pedidos.get(n)?.productos || [] })) };
     });
   }
 
@@ -883,25 +907,26 @@ export class ChoferesService {
      Se pide solo al exportar, para no cargar la pantalla de la ruta. */
   async detalleParadas(ids: any) {
     const viajeIds = [...new Set<string>((Array.isArray(ids) ? ids : []).map((x: any) => String(x || '').trim()).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 100);
-    const detalles: Record<string, { fuente: 'guia' | 'cotizacion' | 'pedido_compra'; guia: string | null; cotizacion_id: number | null; pedido_numero?: number; items: { sku: string; producto: string; cantidad: number }[] }> = {};
+    const detalles: Record<string, { fuente: 'guia' | 'cotizacion' | 'pedido_compra'; guia: string | null; cotizacion_id: number | null; pedidos?: { numero: number; items: { sku: string; producto: string; cantidad: number }[] }[]; items: { sku: string; producto: string; cantidad: number }[] }> = {};
     if (!viajeIds.length) return { detalles };
     const leer = (columnas: string) => this.client.from('viajes').select(columnas).in('id', viajeIds);
-    let { data: viajes, error } = await leer('id, licitacion_documento_id, pedido_compra_numero');
+    let { data: viajes, error } = await leer('id, licitacion_documento_id, pedido_compra_numeros');
     // Sin la migración del pedido de compra: lo de siempre.
     if (error && sinColumnaPedido(error)) ({ data: viajes, error } = await leer('id, licitacion_documento_id'));
     if (error) throw new BadRequestException(error.message);
 
-    // (2026-12-17) Retiros de un pedido de compra: los productos de ese pedido.
-    const numerosPedido = [...new Set(((viajes || []) as any[]).map((v) => Number(v.pedido_compra_numero)).filter(Boolean))];
+    // (2026-12-17) Retiros de pedidos de compra: los productos de cada pedido.
+    const numerosPedido = [...new Set(((viajes || []) as any[]).flatMap((v) => numerosDePedido(v.pedido_compra_numeros)))];
     if (numerosPedido.length) {
       const { pedidos } = await this.pedidosCompra(numerosPedido).catch((e: any) => {
         this.logger.warn(`Ruta: no se pudieron leer los pedidos de compra: ${e?.message || e}`);
         return { pedidos: new Map<number, PedidoCompra>() };
       });
       for (const v of (viajes || []) as any[]) {
-        const n = Number(v.pedido_compra_numero);
-        const items = n ? pedidos.get(n)?.productos || [] : [];
-        if (items.length) detalles[String(v.id)] = { fuente: 'pedido_compra', guia: null, cotizacion_id: null, pedido_numero: n, items };
+        const suyos = numerosDePedido(v.pedido_compra_numeros).map((n) => ({ numero: n, items: pedidos.get(n)?.productos || [] }));
+        if (suyos.some((p) => p.items.length)) {
+          detalles[String(v.id)] = { fuente: 'pedido_compra', guia: null, cotizacion_id: null, pedidos: suyos, items: suyos.flatMap((p) => p.items) };
+        }
       }
     }
 
@@ -1019,18 +1044,20 @@ export class ChoferesService {
     const tipo = TIPOS_VIAJE.includes(body?.tipo) ? body.tipo : 'despacho';
     if (tipo === 'retiro') {
       if (body?.licitacion_documento_id) throw new BadRequestException('Un retiro no se vincula a una guía de despacho.');
-      if (!row.titulo && !row.destino_direccion && !body?.proveedor_id && !body?.pedido_compra_numero) throw new BadRequestException('Un retiro necesita al menos un título, el proveedor, un pedido de compra o la dirección donde se retira.');
+      if (!row.titulo && !row.destino_direccion && !body?.proveedor_id && !numerosDePedido(body?.pedido_compra_numeros).length) throw new BadRequestException('Un retiro necesita al menos un título, el proveedor, un pedido de compra o la dirección donde se retira.');
       row.tipo = 'retiro';
       // (2026-12-10) El título por omisión se arma más abajo (con el proveedor, si hay).
     }
-    // (2026-12-17) Retiro de un pedido de compra (el cierre numerado del
-    // Consolidado): queda el vínculo y, si no se indicó otro, su proveedor.
-    let pedidoCompra: PedidoCompra | null = null;
-    const numeroPedido = Math.trunc(Number(body?.pedido_compra_numero)) || null;
-    if (numeroPedido) {
-      if (tipo !== 'retiro') throw new BadRequestException('Solo un retiro se asigna a un pedido de compra.');
-      pedidoCompra = await this.pedidoCompraExigido(numeroPedido);
-      row.pedido_compra_numero = pedidoCompra.numero;
+    // (2026-12-17) Retiro de pedidos de compra (los cierres numerados del
+    // Consolidado): queda el vínculo y, si no se indicó, su proveedor.
+    // (2026-12-18) Puede ser más de uno, todos del mismo proveedor.
+    const numerosPedido = numerosDePedido(body?.pedido_compra_numeros);
+    let proveedorPedidos: number | null = null;
+    if (numerosPedido.length) {
+      if (tipo !== 'retiro') throw new BadRequestException('Solo un retiro se asigna a pedidos de compra.');
+      const pedidosCompra = await this.pedidosCompraExigidos(numerosPedido);
+      proveedorPedidos = this.exigirMismoProveedor(pedidosCompra, Number(body?.proveedor_id) || null);
+      row.pedido_compra_numeros = numerosPedido;
     }
     const ruta = fechaIso(body?.ruta_fecha);
     if (ruta) row.ruta_fecha = ruta;
@@ -1057,7 +1084,7 @@ export class ChoferesService {
 
     // (2026-12-10) Proveedor en un viaje libre o un retiro (punto 10): su
     // dirección elegida ya viene en destino_direccion; acá queda el vínculo.
-    const proveedorId = Number(body?.proveedor_id) || pedidoCompra?.proveedor_id || null;
+    const proveedorId = Number(body?.proveedor_id) || proveedorPedidos || null;
     if (proveedorId && !body?.licitacion_documento_id && !adicional) {
       const { data: prov } = await this.client.from('proveedores').select('id, razon_social').eq('id', proveedorId).maybeSingle();
       // El proveedor que viene del pedido de compra pudo borrarse: el retiro se crea igual.
@@ -1065,10 +1092,10 @@ export class ChoferesService {
       if (prov) {
         row.proveedor_id = Number(prov.id);
         row.proveedor_nombre = textoCorto(prov.razon_social, 200) || null;
-        if (!row.titulo) row.titulo = `${tipo === 'retiro' ? 'Retiro' : 'Viaje'}${pedidoCompra ? ` · Pedido N° ${pedidoCompra.numero}` : ''} · ${row.proveedor_nombre}`;
+        if (!row.titulo) row.titulo = `${tipo === 'retiro' ? 'Retiro' : 'Viaje'}${numerosPedido.length ? ` · ${textoPedidos(numerosPedido)}` : ''} · ${row.proveedor_nombre}`;
       }
     }
-    if (pedidoCompra && !row.titulo) row.titulo = `Retiro · Pedido N° ${pedidoCompra.numero}`;
+    if (numerosPedido.length && !row.titulo) row.titulo = `Retiro · ${textoPedidos(numerosPedido)}`;
     if (tipo === 'retiro' && !row.titulo && row.destino_direccion) row.titulo = `Retiro en ${row.destino_direccion}`;
 
     const docId = adicional ? Number(adicional.documento_id) : body?.licitacion_documento_id ? Number(body.licitacion_documento_id) : null;
@@ -1094,7 +1121,7 @@ export class ChoferesService {
 
     let { data, error } = await this.client.from('viajes').insert(row).select().single();
     // (2026-12-17) Sin la migración del pedido de compra: se eligió un pedido y no hay dónde guardarlo.
-    if (error && 'pedido_compra_numero' in row && sinColumnaPedido(error)) throw new BadRequestException(MIGRACION_PEDIDO_COMPRA);
+    if (error && 'pedido_compra_numeros' in row && sinColumnaPedido(error)) throw new BadRequestException(MIGRACION_PEDIDO_COMPRA);
     // (2026-12-10) Sin la migración del 10-12: «Post Venta» y los adicionales
     // no se pueden guardar; el proveedor se omite (su dirección ya va en el destino).
     let fila: Record<string, any> = row;
@@ -1133,7 +1160,7 @@ export class ChoferesService {
     await this.client.from('viaje_eventos').insert({
       viaje_id: data.id,
       estado: 'Asignado',
-      nota: `${row.tipo === 'retiro' ? 'Retiro' : 'Viaje'}${row.post_venta ? ' Post Venta' : ''} asignado a ${chofer.nombre}.${row.postventa_solicitud_id ? ` Viene de la solicitud de postventa N° ${row.postventa_solicitud_id}.` : ''}${pedidoCompra ? ` Va a buscar el pedido de compra N° ${pedidoCompra.numero}.` : ''}`,
+      nota: `${row.tipo === 'retiro' ? 'Retiro' : 'Viaje'}${row.post_venta ? ' Post Venta' : ''} asignado a ${chofer.nombre}.${row.postventa_solicitud_id ? ` Viene de la solicitud de postventa N° ${row.postventa_solicitud_id}.` : ''}${numerosPedido.length ? ` Va a buscar ${numerosPedido.length === 1 ? 'el pedido' : 'los pedidos'} de compra ${textoPedidos(numerosPedido).replace(/^Pedidos? /, '')}.` : ''}`,
       autor: creadoPor || null,
     });
     return data;
@@ -1150,15 +1177,21 @@ export class ChoferesService {
     if (!viaje) throw new NotFoundException('Viaje no encontrado.');
 
     const patch: any = { actualizado_at: new Date().toISOString() };
-    // (2026-12-17) Asignar, cambiar o quitar el pedido de compra de un retiro.
-    if (body?.pedido_compra_numero !== undefined) {
-      const n = Math.trunc(Number(body.pedido_compra_numero)) || null;
-      if (n) {
-        if (viaje.tipo !== 'retiro') throw new BadRequestException('Solo un retiro se asigna a un pedido de compra.');
-        // El que ya tenía no se vuelve a validar (pudo deshacerse en Gestión de compras).
-        if (Number(viaje.pedido_compra_numero) !== n) await this.pedidoCompraExigido(n);
+    // (2026-12-17) Asignar, cambiar o quitar los pedidos de compra de un retiro
+    // ((2026-12-18) más de uno, todos del proveedor del retiro).
+    if (body?.pedido_compra_numeros !== undefined) {
+      const numeros = numerosDePedido(body.pedido_compra_numeros);
+      if (numeros.length) {
+        if (viaje.tipo !== 'retiro') throw new BadRequestException('Solo un retiro se asigna a pedidos de compra.');
+        // Los que ya tenía no se vuelven a exigir (pudieron deshacerse en Gestión de compras).
+        const previos = numerosDePedido(viaje.pedido_compra_numeros);
+        const { listo, pedidos } = await this.pedidosCompra(numeros);
+        const faltante = numeros.find((n) => !previos.includes(n) && !pedidos.get(n));
+        if (faltante) throw new BadRequestException(listo ? pedidoYaNoExiste(faltante) : SIN_NUMERACION_PEDIDOS);
+        const proveedorFinal = body?.proveedor_id !== undefined ? Number(body.proveedor_id) || null : Number(viaje.proveedor_id) || null;
+        this.exigirMismoProveedor(numeros.map((n) => pedidos.get(n)).filter((p): p is PedidoCompra => !!p), proveedorFinal);
       }
-      patch.pedido_compra_numero = n;
+      patch.pedido_compra_numeros = numeros;
     }
     if (body?.chofer_id) {
       const chofer = await this.buscarChofer({ id: String(body.chofer_id) });
@@ -1211,9 +1244,9 @@ export class ChoferesService {
     let fila: Record<string, any> = patch;
     let { error } = await this.client.from('viajes').update(fila).eq('id', id);
     // (2026-12-17) Sin la migración del pedido de compra: quitarlo no cambia nada; asignarlo avisa.
-    if (error && 'pedido_compra_numero' in fila && sinColumnaPedido(error)) {
-      if (fila.pedido_compra_numero != null) throw new BadRequestException(MIGRACION_PEDIDO_COMPRA);
-      const { pedido_compra_numero: _sinPedido, ...resto } = fila;
+    if (error && 'pedido_compra_numeros' in fila && sinColumnaPedido(error)) {
+      if (fila.pedido_compra_numeros.length) throw new BadRequestException(MIGRACION_PEDIDO_COMPRA);
+      const { pedido_compra_numeros: _sinPedidos, ...resto } = fila;
       fila = resto;
       ({ error } = await this.client.from('viajes').update(fila).eq('id', id));
     }

@@ -1,4 +1,4 @@
-import { agruparPedidosCompra } from './pedidos-compra';
+import { agruparPedidosCompra, numerosDePedido, textoPedidos } from './pedidos-compra';
 
 /* (2026-12-17) Retiro asignado a un pedido de compra: el registro de Gestión
    de compras trae una fila por cotización × producto; el retiro necesita cada
@@ -36,5 +36,28 @@ describe('agruparPedidosCompra', () => {
 
   it('no falla con datos que no son una lista', () => {
     expect(agruparPedidosCompra(undefined as any).size).toBe(0);
+  });
+});
+
+/* (2026-12-18) Un retiro puede llevar más de un pedido de compra. */
+describe('numerosDePedido', () => {
+  it('acepta un arreglo, un número suelto o nada', () => {
+    expect(numerosDePedido([12, '13'])).toEqual([12, 13]);
+    expect(numerosDePedido('12')).toEqual([12]);
+    expect(numerosDePedido(null)).toEqual([]);
+    expect(numerosDePedido(undefined)).toEqual([]);
+    expect(numerosDePedido('')).toEqual([]);
+  });
+  it('descarta lo que no es un número de pedido y lo repetido, sin reordenar', () => {
+    expect(numerosDePedido([13, 12, 13, 0, -4, 'x', null, 12.9])).toEqual([13, 12]);
+  });
+});
+
+describe('textoPedidos', () => {
+  it('nombra uno, dos o varios pedidos', () => {
+    expect(textoPedidos([])).toBe('');
+    expect(textoPedidos([12])).toBe('Pedido N° 12');
+    expect(textoPedidos([12, 13])).toBe('Pedidos N° 12 y 13');
+    expect(textoPedidos([12, 13, 14])).toBe('Pedidos N° 12, 13 y 14');
   });
 });

@@ -29,12 +29,13 @@ import {
 import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import DropdownSelect from "../components/ui/DropdownSelect";
+import MultiSelect from "../components/ui/MultiSelect";
 import DateFilter from "../components/DateFilter";
 import AutocompleteDireccion from "../components/AutocompleteDireccion";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import ConfirmModal from "../components/ConfirmModal";
 import RutaChofer from "../components/RutaChofer";
-import { hoyChile } from "../lib/rutaChofer";
+import { hoyChile, marcaPedidosCompra, pedidosDeRetiro, textoPedidosCompra } from "../lib/rutaChofer";
 
 /* ── Catálogos ──────────────────────────────────────────────────────── */
 const ESTADOS_VIAJE = [
@@ -623,8 +624,8 @@ function DespachosTab({ viajes, porDespachar, choferes, fChofer, setFChofer, fEs
                     <span style={{ fontSize: 11, fontWeight: 700, color: "#7c3aed", background: "#f3e8ff", padding: "1px 8px", borderRadius: 999 }}>Viaje libre</span>
                   )}
                   {v.post_venta && <span style={{ marginLeft: 6 }}><MarcaPostVenta /></span>}
-                  {/* (2026-12-17) Retiro de un pedido de compra de Gestión de compras. */}
-                  {v.pedido_compra_numero && <span className="despachos-pedido-chip" style={{ marginLeft: 6 }} title="Pedido de compra (Consolidado de Gestión de compras) que este retiro va a buscar">Pedido N° {v.pedido_compra_numero}</span>}
+                  {/* (2026-12-17) Retiro de pedidos de compra de Gestión de compras ((2026-12-18) puede ser más de uno). */}
+                  {pedidosDeRetiro(v).length > 0 && <span className="despachos-pedido-chip" style={{ marginLeft: 6 }} title={`${textoPedidosCompra(pedidosDeRetiro(v))}: lo que este retiro va a buscar (Consolidado de Gestión de compras)`}>{marcaPedidosCompra(pedidosDeRetiro(v))}</span>}
                   {v.ruta_fecha && v.ruta_orden != null && (
                     <span style={{ marginLeft: 6, fontSize: 11, color: "#0f766e", fontWeight: 700, whiteSpace: "nowrap" }} title="Parada de la ruta armada en «Rutas»">Ruta {v.ruta_fecha.split("-").reverse().join("-")} · parada {v.ruta_orden}</span>
                   )}
@@ -1088,9 +1089,11 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
   // (2026-12-17) Pedido de Ariel: «cuando se genera un nuevo retiro, se debe
   // permitir asignar a uno de los pedidos que se crea en consolidado de compra».
   // El pedido de compra es el cierre numerado (Pedido N° X) de Gestión de compras.
+  // (2026-12-18) «debe permitir asignar más de 1 pedido» y «el pedido se debe
+  // seleccionar después que se selecciona el proveedor»: una lista de números,
+  // y solo se ofrecen los pedidos del proveedor elegido.
   const [pedidosCompra, setPedidosCompra] = useState(null); // null = sin cargar
-  const [pedidoNumero, setPedidoNumero] = useState(viaje?.pedido_compra_numero ? String(viaje.pedido_compra_numero) : "");
-  const [buscaPedido, setBuscaPedido] = useState("");
+  const [pedidoNumeros, setPedidoNumeros] = useState(() => pedidosDeRetiro(viaje).map(String));
 
   useEffect(() => {
     if (!esRetiroViaje || pedidosCompra) return;
@@ -1136,6 +1139,8 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
   }
   function elegirProveedor(id) {
     setProveedorId(id);
+    // (2026-12-18) Los pedidos son del proveedor: al cambiarlo, se van los que no son suyos.
+    setPedidoNumeros((antes) => antes.filter((n) => (pedidosCompra?.pedidos || []).some((p) => String(p.numero) === n && String(p.proveedor_id || "") === String(id || ""))));
     const p = (proveedores || []).find((x) => String(x.id) === String(id));
     const ds = p?.direcciones || [];
     if (!ds.length) { setDirProv(""); return; }
@@ -1144,33 +1149,39 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
     usarDireccionProveedor(ds[i]);
   }
 
-  // (2026-12-17) Pedido de compra del retiro: al elegirlo se pone su proveedor
-  // (con su dirección); el título queda libre y, vacío, lo arma el servidor.
-  const pedido = useMemo(() => (pedidosCompra?.pedidos || []).find((p) => String(p.numero) === String(pedidoNumero)) || null, [pedidosCompra, pedidoNumero]);
+  // (2026-12-17) Pedidos de compra del retiro. (2026-12-18) Varios, y los del
+  // proveedor elegido; el título queda libre y, vacío, lo arma el servidor.
+  const pedidosElegidos = useMemo(
+    () => pedidoNumeros.map((n) => (pedidosCompra?.pedidos || []).find((p) => String(p.numero) === n) || { numero: Number(n), ausente: true, productos: [], cotizaciones: [], retiros: [], unidades: 0 }),
+    [pedidosCompra, pedidoNumeros],
+  );
+  const pedidosDelProveedor = useMemo(
+    () => (pedidosCompra?.pedidos || []).filter((p) => String(p.proveedor_id || "") === String(proveedorId || "")),
+    [pedidosCompra, proveedorId],
+  );
   const opcionesPedido = useMemo(() => {
-    const t = buscaPedido.trim().toLowerCase();
-    const todos = pedidosCompra?.pedidos || [];
-    const lista = todos.filter((p) => !t || `pedido ${p.numero} n°${p.numero} ${p.proveedor_nombre || ""} ${(p.cotizaciones || []).map((c) => `#${c}`).join(" ")} ${(p.productos || []).map((x) => `${x.sku} ${x.producto}`).join(" ")}`.toLowerCase().includes(t));
-    const sel = todos.find((p) => String(p.numero) === String(pedidoNumero));
-    if (sel && !lista.includes(sel)) lista.unshift(sel);
-    const opciones = lista.slice(0, 200).map((p) => {
+    const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+    const opciones = pedidosDelProveedor.slice(0, 200).map((p) => {
       const otros = (p.retiros || []).filter((r) => r.id !== viaje?.id).length;
+      const cots = p.cotizaciones || [];
       return {
         value: String(p.numero),
-        label: `Pedido N° ${p.numero} · ${p.proveedor_nombre || "Sin proveedor"}`,
-        detalle: `${(p.productos || []).length} producto${(p.productos || []).length === 1 ? "" : "s"} · ${p.unidades || 0} unidad${p.unidades === 1 ? "" : "es"}${otros ? ` · ya tiene ${otros === 1 ? "un retiro" : `${otros} retiros`}` : ""}`,
+        label: `Pedido N° ${p.numero}`,
+        detalle: `${plural((p.productos || []).length, "producto", "productos")} · ${plural(p.unidades || 0, "unidad", "unidades")}${cots.length ? ` · cotizaciones ${cots.slice(0, 4).map((c) => `#${c}`).join(", ")}${cots.length > 4 ? "…" : ""}` : ""}${otros ? ` · ya tiene ${otros === 1 ? "un retiro" : `${otros} retiros`}` : ""}`,
       };
     });
-    // El retiro conserva su número aunque el pedido se haya deshecho en Gestión de compras.
-    if (pedidoNumero && !sel) opciones.unshift({ value: String(pedidoNumero), label: `Pedido N° ${pedidoNumero}`, detalle: "Ya no figura entre los pedidos gestionados" });
-    return [{ value: "", label: "Sin pedido de compra" }, ...opciones];
-  }, [pedidosCompra, buscaPedido, pedidoNumero, viaje]);
-  function elegirPedido(n) {
-    setPedidoNumero(n);
-    const p = (pedidosCompra?.pedidos || []).find((x) => String(x.numero) === String(n));
-    if (p?.proveedor_id && String(p.proveedor_id) !== String(proveedorId) && (proveedores || []).some((x) => String(x.id) === String(p.proveedor_id))) elegirProveedor(String(p.proveedor_id));
-  }
-  const otrosRetirosPedido = (pedido?.retiros || []).filter((r) => r.id !== viaje?.id);
+    // Un pedido ya asignado se conserva aunque se haya deshecho en Gestión de compras o sea de otro proveedor.
+    const fuera = pedidosElegidos.filter((p) => !pedidosDelProveedor.includes(p)).map((p) => ({
+      value: String(p.numero),
+      label: `Pedido N° ${p.numero}`,
+      detalle: p.ausente ? "Ya no figura entre los pedidos gestionados" : `De ${p.proveedor_nombre || "otro proveedor"}`,
+    }));
+    return [...fuera, ...opciones];
+  }, [pedidosDelProveedor, pedidosElegidos, viaje]);
+  const textoSinPedidos = pedidosCompra === null ? "Cargando pedidos…"
+    : pedidosCompra.listo === false ? "No disponible"
+      : opcionesPedido.length ? "Elige uno o más pedidos…"
+        : proveedorId ? "Este proveedor no tiene pedidos" : "Elige primero el proveedor";
 
   const guiasFiltradas = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -1204,12 +1215,12 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
           // (2026-12-10) Proveedor (viaje libre / retiro) y «Post Venta» (despacho con guía).
           ...(esLibre ? { proveedor_id: proveedorId ? Number(proveedorId) : null } : {}),
           // (2026-12-17) Pedido de compra del retiro (se puede cambiar o quitar).
-          ...(esRetiroViaje ? { pedido_compra_numero: pedidoNumero ? Number(pedidoNumero) : null } : {}),
+          ...(esRetiroViaje ? { pedido_compra_numeros: pedidoNumeros.map(Number) } : {}),
           ...(viaje.licitacion_documento_id ? { post_venta: postVenta } : {}),
         });
       } else {
         if (!fijarGuia && tipo === "guia" && !docId) { onError("Selecciona una guía interna."); setGuardando(false); return; }
-        const conPedido = tipo === "retiro" && !!pedidoNumero;
+        const conPedido = tipo === "retiro" && pedidoNumeros.length > 0;
         if (!fijarGuia && (tipo === "libre" || tipo === "retiro") && !titulo.trim() && !direccion.trim() && !proveedorId && !conPedido) { onError(tipo === "retiro" ? "Indica qué se retira, el pedido de compra, el proveedor o la dirección donde se retira." : "Indica un título o dirección de destino."); setGuardando(false); return; }
         const conGuia = fijarGuia || tipo === "guia";
         await api.post("/choferes/viajes", {
@@ -1221,7 +1232,7 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
           ...(esAdicional ? { despacho_adicional_id: guiaInicial.adicional_id } : {}),
           ...(conGuia ? { post_venta: postVenta } : {}),
           ...(!conGuia && proveedorId ? { proveedor_id: Number(proveedorId) } : {}),
-          ...(!fijarGuia && conPedido ? { pedido_compra_numero: Number(pedidoNumero) } : {}),
+          ...(!fijarGuia && conPedido ? { pedido_compra_numeros: pedidoNumeros.map(Number) } : {}),
           licitacion_documento_id: esAdicional ? null : fijarGuia ? guiaInicial.documento_id : tipo === "guia" ? docId : null,
           titulo: titulo.trim() || null,
           destino_direccion: direccion.trim() || null,
@@ -1315,57 +1326,8 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
         </>
       )}
 
-      {/* (2026-12-17) El retiro puede ir a buscar un pedido de compra: el
-          cierre numerado («Pedido Gestionado») del Consolidado de Gestión de compras. */}
-      {esRetiroViaje && !fijarGuia && (
-        <div className="despachos-extra-proveedor">
-          <Campo label="Pedido de compra (opcional)">
-            <div className="despachos-extra-fila">
-              <input className="input" style={{ flex: "1 1 140px", minWidth: 120 }} value={buscaPedido} onChange={(e) => setBuscaPedido(e.target.value)} placeholder="Buscar N°, proveedor o producto…" />
-              <div style={{ flex: "2 1 220px", minWidth: 200 }}>
-                <DropdownSelect
-                  value={pedidoNumero}
-                  onChange={elegirPedido}
-                  placeholder={pedidosCompra === null ? "Cargando pedidos…" : "Elige un pedido…"}
-                  disabled={pedidosCompra === null || (pedidosCompra.listo === false && !pedidoNumero)}
-                  minWidth={260}
-                  style={{ width: "100%" }}
-                  options={opcionesPedido}
-                />
-              </div>
-            </div>
-          </Campo>
-          {pedidosCompra && pedidosCompra.listo === false && (
-            <div style={{ fontSize: 12, color: "#b45309" }}>{pedidosCompra.mensaje || "Los pedidos de compra no están disponibles."}</div>
-          )}
-          {pedidosCompra?.listo && !pedidosCompra.pedidos.length && (
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Todavía no hay pedidos: aparecen al marcar «Pedido Gestionado» en el Consolidado de Gestión de compras.</div>
-          )}
-          {pedido && (
-            <div className="despachos-pedido-compra">
-              <div className="despachos-pedido-compra-cab">
-                <b>Pedido N° {pedido.numero}</b>
-                <span>{(pedido.productos || []).length} producto{(pedido.productos || []).length === 1 ? "" : "s"} · {pedido.unidades || 0} unidad{pedido.unidades === 1 ? "" : "es"}</span>
-                {(pedido.cotizaciones || []).length > 0 && <span>Cotizaciones {pedido.cotizaciones.slice(0, 6).map((c) => `#${c}`).join(", ")}{pedido.cotizaciones.length > 6 ? ` y ${pedido.cotizaciones.length - 6} más` : ""}</span>}
-              </div>
-              <ul>
-                {(pedido.productos || []).map((x, i) => (
-                  <li key={`${x.sku}-${i}`}><b>{x.cantidad > 0 ? `${x.cantidad} ×` : "—"}</b> <span>{x.producto || "Sin nombre"}{x.sku ? ` (${x.sku})` : ""}</span></li>
-                ))}
-              </ul>
-              {otrosRetirosPedido.length > 0 && (
-                <div style={{ fontSize: 12, color: "#b45309", fontWeight: 700 }}>
-                  Este pedido ya tiene {otrosRetirosPedido.length === 1 ? "un retiro" : `${otrosRetirosPedido.length} retiros`}: {otrosRetirosPedido.map((r) => `${r.chofer_nombre || "sin chofer"} (${r.estado})`).join(", ")}. Este será otro.
-                </div>
-              )}
-              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Estos productos los ve el chofer en su portal y salen en el PDF de la ruta.</div>
-            </div>
-          )}
-        </div>
-      )}
-
       {mostrarTitulo && (
-        <Campo label={esRetiroViaje ? "Qué se retira" : "Título del viaje"}><input className="input" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={esRetiroViaje ? (pedidoNumero && !editando ? `Vacío queda «Retiro · Pedido N° ${pedidoNumero}${pedido?.proveedor_nombre ? ` · ${pedido.proveedor_nombre}` : ""}»` : "Ej: Devolución de equipo en Clínica Dental Sur") : "Ej: Entrega de muestras"} /></Campo>
+        <Campo label={esRetiroViaje ? "Qué se retira" : "Título del viaje"}><input className="input" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={esRetiroViaje ? (pedidoNumeros.length && !editando ? `Vacío queda «Retiro · ${textoPedidosCompra(pedidoNumeros)}${proveedor ? ` · ${proveedor.razon_social}` : ""}»` : "Ej: Devolución de equipo en Clínica Dental Sur") : "Ej: Entrega de muestras"} /></Campo>
       )}
       {!editando && !fijarGuia && tipo === "retiro" && (
         <Campo label="Día del retiro (opcional)">
@@ -1410,6 +1372,76 @@ function ModalViaje({ choferes, guiaInicial, viaje, tipoInicial, choferInicial, 
           )}
           {proveedor && (proveedor.direcciones || []).length > 0 && (
             <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>La dirección del proveedor queda como destino; puedes ajustarla abajo.</div>
+          )}
+        </div>
+      )}
+
+      {/* (2026-12-17) El retiro puede ir a buscar pedidos de compra: los cierres
+          numerados («Pedido Gestionado») del Consolidado de Gestión de compras.
+          (2026-12-18) Más de uno, y se eligen después del proveedor: por eso
+          van debajo de él y solo se ofrecen los suyos. */}
+      {esRetiroViaje && !fijarGuia && (
+        <div className="despachos-extra-proveedor">
+          <Campo label="Pedidos de compra del proveedor (opcional)">
+            <MultiSelect
+              value={pedidoNumeros}
+              onChange={(vals) => setPedidoNumeros(vals.map(String).sort((a, b) => Number(a) - Number(b)))}
+              options={opcionesPedido}
+              placeholder={textoSinPedidos}
+              resumen={() => (pedidoNumeros.length ? textoPedidosCompra(pedidoNumeros) : textoSinPedidos)}
+              disabled={pedidosCompra === null || !opcionesPedido.length}
+              minWidth={260}
+              style={{ width: "100%" }}
+            />
+          </Campo>
+          {pedidosCompra && pedidosCompra.listo === false && (
+            <div style={{ fontSize: 12, color: "#b45309" }}>{pedidosCompra.mensaje || "Los pedidos de compra no están disponibles."}</div>
+          )}
+          {pedidosCompra?.listo && !opcionesPedido.length && (
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+              {proveedorId
+                ? `${proveedor?.razon_social || "Este proveedor"} no tiene pedidos: aparecen al marcar «Pedido Gestionado» en el Consolidado de Gestión de compras.`
+                : "Elige arriba el proveedor y acá aparecen sus pedidos de compra."}
+            </div>
+          )}
+          {pedidosElegidos.length > 0 && (
+            <div className="despachos-pedidos-compra">
+              {pedidosElegidos.length > 1 && (
+                <div className="despachos-pedidos-compra-total">
+                  {pedidosElegidos.length} pedidos · {pedidosElegidos.reduce((a, p) => a + (p.productos || []).length, 0)} productos · {pedidosElegidos.reduce((a, p) => a + (Number(p.unidades) || 0), 0)} unidades
+                </div>
+              )}
+              <div className="despachos-pedidos-compra-lista">
+                {pedidosElegidos.map((p) => {
+                  const otros = (p.retiros || []).filter((r) => r.id !== viaje?.id);
+                  return (
+                    <div key={p.numero} className="despachos-pedido-compra">
+                      <div className="despachos-pedido-compra-cab">
+                        <b>Pedido N° {p.numero}</b>
+                        {p.ausente
+                          ? <span>Ya no figura entre los pedidos gestionados</span>
+                          : <span>{(p.productos || []).length} producto{(p.productos || []).length === 1 ? "" : "s"} · {p.unidades || 0} unidad{p.unidades === 1 ? "" : "es"}</span>}
+                        {(p.cotizaciones || []).length > 0 && <span>Cotizaciones {p.cotizaciones.slice(0, 6).map((c) => `#${c}`).join(", ")}{p.cotizaciones.length > 6 ? ` y ${p.cotizaciones.length - 6} más` : ""}</span>}
+                        <button type="button" className="despachos-pedido-compra-quitar" onClick={() => setPedidoNumeros((antes) => antes.filter((n) => n !== String(p.numero)))} title={`Quitar el pedido N° ${p.numero} de este retiro`}>Quitar</button>
+                      </div>
+                      {(p.productos || []).length > 0 && (
+                        <ul>
+                          {p.productos.map((x, i) => (
+                            <li key={`${x.sku}-${i}`}><b>{x.cantidad > 0 ? `${x.cantidad} ×` : "—"}</b> <span>{x.producto || "Sin nombre"}{x.sku ? ` (${x.sku})` : ""}</span></li>
+                          ))}
+                        </ul>
+                      )}
+                      {otros.length > 0 && (
+                        <div style={{ fontSize: 12, color: "#b45309", fontWeight: 700 }}>
+                          Este pedido ya tiene {otros.length === 1 ? "un retiro" : `${otros.length} retiros`}: {otros.map((r) => `${r.chofer_nombre || "sin chofer"} (${r.estado})`).join(", ")}. Este será otro.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Estos productos los ve el chofer en su portal y salen en el PDF de la ruta.</div>
+            </div>
           )}
         </div>
       )}

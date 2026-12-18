@@ -14,6 +14,21 @@ export function paradaTexto(v) {
 export const tieneUbicacion = (v) => paradaTexto(v).length > 0;
 export const esRetiro = (v) => v?.tipo === "retiro";
 
+/* (2026-12-18) Pedido de Ariel: «en los retiros debe permitir asignar más de 1
+   pedido». Los pedidos de compra (cierres numerados del Consolidado de Gestión
+   de compras) que un retiro va a buscar: siempre un arreglo de números. */
+export const pedidosDeRetiro = (v) => (Array.isArray(v?.pedido_compra_numeros) ? v.pedido_compra_numeros.map(Number).filter((n) => n > 0) : []);
+
+/** «Pedido N° 12» · «Pedidos N° 12 y 13» · «Pedidos N° 12, 13 y 14». */
+export function textoPedidosCompra(numeros) {
+  const l = (Array.isArray(numeros) ? numeros : []).map(String);
+  if (!l.length) return "";
+  if (l.length === 1) return `Pedido N° ${l[0]}`;
+  return `Pedidos N° ${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`;
+}
+/** Para una marca angosta: con más de tres, cuántos son. */
+export const marcaPedidosCompra = (numeros) => (numeros.length > 3 ? `${numeros.length} pedidos de compra` : textoPedidosCompra(numeros));
+
 /* Google Maps acepta hasta 9 paradas intermedias en el enlace (más el destino). */
 export const MAX_PARADAS_ENLACE = 10;
 
