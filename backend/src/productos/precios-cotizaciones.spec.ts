@@ -235,4 +235,38 @@ describe('precios → cotizaciones abiertas', () => {
       expect(r.cotizaciones.find((c) => c.id === 11)!.grupo).toBe('adjudicada');
     });
   });
+
+  /* (2026-12-18, corrección) Alza de costo: solo adjudicadas de 30 días y asociadas a mano; nada de abiertas. */
+  describe('alza de costo: solo adjudicadas', () => {
+    const alza = [cambio({ soloAdjudicadas: true })];
+    const conGrupos = (cots: CotizacionAbierta[], items: ItemCotizacion[], grupos: [number, Grupo][], cambios = alza, documentos = new Map<number, string[]>()) =>
+      planificarCotizaciones(cots, items, cambios, { ahora, documentos, verCostos: true, grupos: new Map(grupos) });
+
+    it('una cotización abierta ni se actualiza ni aparece como excluida', () => {
+      expect(conGrupos([cot(), cot({ id: 12, id_licitacion: '12', estado: 'Pendiente Aprobación' })], [item(), item({ id: 102, licitacion_id: 12 })], [])).toEqual({ cotizaciones: [], excluidas: [] });
+    });
+
+    it('la adjudicada cambia de costo y nunca de precio, aunque el alza traiga listas nuevas', () => {
+      const r = conGrupos([cot({ estado: 'Adjudicada', fecha_adjudicada: '2026-12-05' })], [item()], [[10, 'adjudicada']]);
+      expect(r.cotizaciones[0]).toMatchObject({ grupo: 'adjudicada', solo_costo: true, sugerida: false });
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ precio_despues: null, costo_despues: 1200 });
+      expect(r.cotizaciones[0].escrituras.totales).toBeNull();
+    });
+
+    it('la asociada a mano que sigue abierta también cambia solo el costo', () => {
+      const r = conGrupos([cot()], [item()], [[10, 'manual']]);
+      expect(r.cotizaciones[0]).toMatchObject({ grupo: 'manual', solo_costo: true, sugerida: true });
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ precio_despues: null, costo_antes: 1000, costo_despues: 1200 });
+      expect(r.cotizaciones[0].escrituras).toEqual({ items: [{ id: 100, costo: 1200 }], totales: null });
+    });
+
+    it('un cambio de la grilla de precios sigue llegando a las abiertas en la misma pasada', () => {
+      const grilla = cambio({ producto_id: 2, sku: 'ADX0002', nombre: 'Mascarillas', antes: { costo: 500, lista1: 900, lista2: 950, lista3: 0 }, ahora: { costo: 500, lista1: 990, lista2: 950, lista3: 0 } });
+      const r = conGrupos([cot()], [item(), item({ id: 103, sku: 'ADX0002', producto: 'Mascarillas', valor_unitario: 900, costo: 500, total: 1800 })], [], [...alza, grilla]);
+      expect(r.cotizaciones).toHaveLength(1);
+      // Solo la línea de la grilla; la del alza de costo no se toca en una abierta.
+      expect(r.cotizaciones[0].lineas.map((l) => l.sku)).toEqual(['ADX0002']);
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ precio_despues: 990, costo_despues: null });
+    });
+  });
 });

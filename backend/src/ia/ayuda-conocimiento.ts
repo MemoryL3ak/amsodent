@@ -2259,21 +2259,25 @@ girasol 🌻). Hoy ayuda en:
     abiertas del período elegido en esa ventana (90 días por defecto). Sin
     «Ver el costo de los productos» el recuadro muestra el neto en vez del
     margen.
-    ADJUDICADAS Y AGREGAR A MANO (desde el 18-12-2026), igual para el alza
-    MOMENTÁNEA y la DEFINITIVA: la ventana «Llevar los cambios a las
-    cotizaciones» tiene tres partes. «Abiertas»: como siempre. «Adjudicadas en
-    los últimos 30 días» (por fecha de adjudicación): a esas SOLO se les cambia
-    el costo de la línea —y con él el margen de la cotización—; el precio
-    vendido y los totales no se tocan, tengan o no OC, guía o factura; llegan
-    SIN marcar y se eligen todas («Marcar todas») o algunas. «Agregar otra
-    cotización»: buscador por número, código de Mercado Público o cliente para
-    sumar una que la búsqueda no trajo (adjudicada hace más de 30 días, con el
-    costo escrito a mano…); queda marcada, se le cambia el costo del producto
-    aunque la línea tuviera otro y, si no tiene el producto, lo dice y se puede
-    quitar. En el alza momentánea el costo del producto en la lista de precios
-    NO cambia: solo cambian las cotizaciones elegidas. Las adjudicadas solo se
-    revisan si el cambio trae un costo nuevo y la persona ve costos. Cada
-    cotización cambiada queda en su historial de acciones.
+    ALZA DE COSTO: ADJUDICADAS Y ASOCIAR A MANO (desde el 18-12-2026), igual
+    para el alza MOMENTÁNEA y la DEFINITIVA: tanto el aviso previo de la
+    confirmación como la ventana «Llevar los cambios a las cotizaciones» traen
+    SOLO las cotizaciones adjudicadas en los últimos 30 días (por fecha de
+    adjudicación) que tienen el producto. Las abiertas (En espera, Pendiente
+    de aprobación) NO entran en un alza de costo: solo se ofrecen cuando el
+    cambio se guarda desde la grilla de precios. A las adjudicadas SOLO se les
+    cambia el costo de la línea —y con él el margen de la cotización—; el
+    precio vendido y los totales no se tocan, tengan o no OC, guía o factura;
+    llegan SIN marcar y se eligen todas («Marcar todas») o algunas. La ventana
+    se abre SIEMPRE al confirmar el alza, aunque no haya adjudicadas
+    recientes, y trae «Asociar otra cotización»: buscador por número, código
+    de Mercado Público o cliente para sumar cualquiera que la búsqueda no
+    trajo (adjudicada hace más de 30 días, en otro estado…); queda marcada, se
+    le cambia el costo del producto aunque la línea tuviera otro y, si no
+    tiene el producto, lo dice y se puede quitar. En el alza momentánea el
+    costo del producto en la lista de precios NO cambia: solo cambian las
+    cotizaciones elegidas. Cada cotización cambiada queda en su historial de
+    acciones.
   · PRODUCTOS: «Simular» antes de la carga masiva: qué se crea, qué se
     actualiza (antes → después), qué no se carga y por qué (SKU repetido,
     nuevo sin nombre, números inválidos o negativos…) y avisos; «Cargar» solo

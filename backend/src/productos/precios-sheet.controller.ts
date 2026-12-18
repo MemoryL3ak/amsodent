@@ -95,7 +95,7 @@ export class PreciosSheetController {
      alza de costo, qué cotizaciones abiertas verían cambiar su margen. Solo lee. */
   @Post('cotizaciones/afectadas')
   async cotizacionesAfectadas(@Body() body: any, @Req() req: any) {
-    return this.cotizaciones.afectadas(body?.cambios, body?.dias, await this.verCostos(req));
+    return this.cotizaciones.afectadas(body?.cambios, body?.dias, await this.verCostos(req), body?.alza === true);
   }
 
   @Post('cotizaciones/simular')
