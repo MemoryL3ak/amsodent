@@ -80,6 +80,7 @@ import EventoInscripciones from "./pages/EventoInscripciones";
 import ComunidadRegistro from "./pages/ComunidadRegistro";
 import ComunidadBaja from "./pages/ComunidadBaja";
 import ComunidadRegistros from "./pages/ComunidadRegistros";
+import ContactosCampana from "./pages/ContactosCampana";
 import PortalCliente from "./pages/PortalCliente";
 import PortalDespachos from "./pages/PortalDespachos";
 import SorteoRegistros from "./pages/SorteoRegistros";
@@ -464,6 +465,8 @@ export default function App() {
               </RequireModulo>
             }
           />
+          {/* (2026-12-17) Contactos de campaña asignados: cada ejecutivo ve los suyos (sin módulo: llega por el aviso). */}
+          <Route path="contactos-campana" element={<ContactosCampana />} />
 
           {/* COMUNICACIONES (solo admin) */}
           <Route

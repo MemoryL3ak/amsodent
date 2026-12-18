@@ -21,6 +21,8 @@ import {
   Banknote,
   MessageCircle,
   Reply,
+  UserPlus,
+  Flag,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -395,6 +397,13 @@ function getNotifVisuales(notif) {
   // (2026-12-10) Alguien respondió el correo de una campaña (leído en contacto@).
   if (tipo === "campana_correo_respuesta") {
     return { icono: Reply, color: "#1d4ed8", bg: "#dbeafe", etiqueta: "Respuesta al correo" };
+  }
+  // (2026-12-17) Fin del ciclo de una campaña: contactos asignados al ejecutivo, y aviso a quien la lleva.
+  if (tipo === "campana_asignada") {
+    return { icono: UserPlus, color: "#5b21b6", bg: "#ede9fe", etiqueta: "Contacto de campaña" };
+  }
+  if (tipo === "campana_ciclo_terminado") {
+    return { icono: Flag, color: "#5b21b6", bg: "#ede9fe", etiqueta: "Campaña terminada" };
   }
   // (2026-11-26) Personas que abrieron un mailing enviado por el usuario.
   if (tipo === "mailing_apertura") {

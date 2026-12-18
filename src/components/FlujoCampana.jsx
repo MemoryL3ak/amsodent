@@ -22,7 +22,8 @@ import { fechaHora, nombreRuta, num, pasoDe, pasosDe, usuarioCorto } from "./flu
                    resultado.
    Aquí va la lista de campañas (tabla paginada con su mini-embudo) y, al
    abrir una, su embudo y la bandeja de contactos (flujo-campana/
-   DetalleCampana.jsx). La plataforma no envía WhatsApp ni llama: deja el
+   DetalleCampana.jsx). (2026-12-17) Cuando ya no queda nadie en curso la
+   lista dice «Ciclo terminado» y cuántos faltan por asignar a un ejecutivo. La plataforma no envía WhatsApp ni llama: deja el
    enlace listo y registra cada gestión. El avance entre pasos lo calcula el
    servidor al abrir la campaña (backend/src/comunidad/campanas-flujo.ts).
 
@@ -215,8 +216,15 @@ export default function FlujoCampana({ setToast, pedido = null, onPedidoAtendido
                   </td>
                   <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                     <b style={{ color: e.respondieron ? "#15803d" : undefined }}>{num(e.respondieron)}</b>{e.tasa_respuesta != null ? ` · ${e.tasa_respuesta} %` : ""}
+                    {/* (2026-12-17) Cuántos ya tienen ejecutivo, o cuántos de los que respondieron faltan por asignar. */}
+                    {e.respondieron_sin_asignar > 0 && e.terminado
+                      ? <div style={{ fontSize: 11, color: "#5b21b6", fontWeight: 600 }}>{num(e.respondieron_sin_asignar)} por asignar</div>
+                      : e.asignados > 0 ? <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{num(e.asignados)} con ejecutivo</div> : null}
                   </td>
-                  <td><span className={`badge ${c.estado === "cerrada" ? "badge-neutral" : "badge-success"}`}>{c.estado === "cerrada" ? "Cerrada" : "Activa"}</span></td>
+                  <td>
+                    <span className={`badge ${c.estado === "cerrada" ? "badge-neutral" : "badge-success"}`}>{c.estado === "cerrada" ? "Cerrada" : "Activa"}</span>
+                    {e.terminado && c.estado !== "cerrada" ? <div style={{ fontSize: 11, color: "#5b21b6", fontWeight: 600, marginTop: 2 }} title="Ya no queda nadie en curso: toca asignar a los que respondieron">Ciclo terminado</div> : null}
+                  </td>
                   <td>
                     <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", alignItems: "center" }}>
                       <button type="button" className="fc-btn" onClick={(ev) => { ev.stopPropagation(); setAbierta(c.id); }}>Abrir</button>

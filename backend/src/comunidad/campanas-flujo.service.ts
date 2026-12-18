@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { ComunidadService } from './comunidad.service';
@@ -17,6 +17,7 @@ import {
   contactosIniciales,
   embudo,
   esAccion,
+  esAccionTrasCiclo,
   sinCamposWhatsapp,
   sinTabla,
   nombreRuta,
@@ -24,6 +25,7 @@ import {
   validarCampana,
   vistaContacto,
 } from './campanas-flujo';
+import { Aviso, Ejecutivo, MIGRACION_ASIGNACION, avisoAsignacion, avisoCicloTerminado, ejecutivosDe, resultados, vistaAsignado } from './campanas-asignacion';
 
 /* ── Flujo de campaña: Mailing → WhatsApp → Llamada (2026-12-03) ─────────────
    Ver campanas-flujo.ts (las reglas). Este servicio pone la base de datos:
@@ -37,6 +39,11 @@ import {
      · accion     → una gestión a mano sobre una o varias filas (respondió,
                     WhatsApp enviado, resultado de la llamada, pasar al
                     siguiente, reabrir, corregir el teléfono, nota).
+     · (2026-12-17) al terminar el ciclo: asignar los contactos a un
+                    ejecutivo (acción `asignar`, con aviso en su campana), el
+                    seguimiento que anota el ejecutivo, el aviso de «ciclo
+                    terminado» a quien lleva la campaña y el embudo de
+                    resultados (reglas en campanas-asignacion.ts).
    No envía WhatsApp ni correos: solo registra lo que hace el equipo (el envío
    automático del WhatsApp está en campanas-whatsapp.service.ts).
    Tablas: campanas_flujo y campanas_flujo_contactos (migración
@@ -47,6 +54,8 @@ const T_CAMP = 'campanas_flujo';
 const T_CONT = 'campanas_flujo_contactos';
 const LOTE = 500;
 const COLS_EMBUDO = 'id, campana_id, email, telefono, paso, estado, resultado, respondio_en, paso_desde, whatsapp_enviado_at';
+// (2026-12-17) Con la migración de la asignación, el embudo cuenta además los asignados.
+const COLS_EMBUDO_ASIGNACION = `${COLS_EMBUDO}, asignado_a`;
 
 @Injectable()
 export class CampanasFlujoService {
@@ -65,8 +74,8 @@ export class CampanasFlujoService {
   }
 
   /* Error de una consulta a las tablas del flujo: si falta la migración, lo dice. */
-  private fallo(error: any): BadRequestException {
-    return new BadRequestException(sinTabla(error) ? MIGRACION_CAMPANAS : error?.message || 'No se pudo completar la operación.');
+  private fallo(error: any, migracion = MIGRACION_CAMPANAS): BadRequestException {
+    return new BadRequestException(sinTabla(error) ? migracion : error?.message || 'No se pudo completar la operación.');
   }
 
   private reglas(camp: any): ReglasCampana {
@@ -102,6 +111,8 @@ export class CampanasFlujoService {
       whatsapp_auto: camp.whatsapp_auto === true,
       whatsapp_auto_at: camp.whatsapp_auto_at || null,
       whatsapp_auto_por: camp.whatsapp_auto_por || null,
+      // (2026-12-17) Cuándo se avisó que el ciclo terminó (sin la migración, null).
+      ciclo_fin_at: camp.ciclo_fin_at || null,
       envio: envio ? { id: Number(envio.id), asunto: String(envio.asunto || ''), total: Number(envio.total) || 0, creado_at: envio.creado_at || null } : null,
     };
   }
@@ -116,15 +127,30 @@ export class CampanasFlujoService {
 
   /* Todos los contactos de una o más campañas, de a 1.000 (el tope por consulta de la API). */
   private async contactosDe(campanaIds: number[], columnas = '*'): Promise<any[]> {
+    const r = await this.leerContactos(campanaIds, columnas);
+    if (r.error) throw this.fallo(r.error);
+    return r.filas;
+  }
+
+  private async leerContactos(campanaIds: number[], columnas: string): Promise<{ filas: any[]; error: any }> {
     const filas: any[] = [];
-    if (!campanaIds.length) return filas;
+    if (!campanaIds.length) return { filas, error: null };
     for (let desde = 0; desde < 80000; desde += 1000) {
       const { data, error } = await this.db.from(T_CONT).select(columnas).in('campana_id', campanaIds).order('id', { ascending: true }).range(desde, desde + 999);
-      if (error) throw this.fallo(error);
+      if (error) return { filas: [], error };
       filas.push(...((data || []) as any[]));
       if (!data || data.length < 1000) break;
     }
-    return filas;
+    return { filas, error: null };
+  }
+
+  /* Lo justo para el embudo de la lista. Con la migración de la asignación
+     trae además quién tiene a cargo cada contacto; sin ella, lo de siempre. */
+  private async contactosEmbudo(campanaIds: number[]): Promise<any[]> {
+    const r = await this.leerContactos(campanaIds, COLS_EMBUDO_ASIGNACION);
+    if (!r.error) return r.filas;
+    if (!sinTabla(r.error)) throw this.fallo(r.error);
+    return this.contactosDe(campanaIds, COLS_EMBUDO);
   }
 
   /* Correos dados de baja de los mailings: a esas personas no se les sigue contactando. */
@@ -141,10 +167,10 @@ export class CampanasFlujoService {
   /* Guarda contactos completos (los que cambiaron), de a 500. Sin las columnas
      del envío automático de WhatsApp: esas las escribe solo
      CampanasWhatsappService, y una gestión leída antes no debe pisar la cola. */
-  private async guardar(contactos: ContactoFlujo[]) {
+  private async guardar(contactos: ContactoFlujo[], migracion = MIGRACION_CAMPANAS) {
     for (let i = 0; i < contactos.length; i += LOTE) {
       const { error } = await this.db.from(T_CONT).upsert(contactos.slice(i, i + LOTE).map((c) => sinCamposWhatsapp(c)) as any[], { onConflict: 'id' });
-      if (error) throw this.fallo(error);
+      if (error) throw this.fallo(error, migracion);
     }
   }
 
@@ -194,7 +220,7 @@ export class CampanasFlujoService {
     if (!campanas.length) return { listo: true, mensaje: null, campanas: [] };
     const [envios, contactos, bajas] = await Promise.all([
       this.envios([...new Set(campanas.map((c) => Number(c.envio_id)))]),
-      this.contactosDe(campanas.map((c) => Number(c.id)), COLS_EMBUDO),
+      this.contactosEmbudo(campanas.map((c) => Number(c.id))),
       this.bajas(),
     ]);
     const porCampana = new Map<number, any[]>();
@@ -242,6 +268,7 @@ export class CampanasFlujoService {
       await this.guardar(cambiados);
       this.logger.log(`Flujo de campaña ${camp.id}: ${cambiados.length} contacto(s) avanzaron solos (barrido del envío automático)`);
     }
+    await this.finDeCiclo(camp, contactos);
     return { camp, reglas, contactos, bajas, avanzados: cambiados.length };
   }
 
@@ -284,13 +311,18 @@ export class CampanasFlujoService {
         this.logger.warn(`Flujo de campaña ${camp.id}: no se guardó el avance automático: ${e?.message || e}`);
       }
     }
+    // (2026-12-17) Si ya no queda nadie en curso, se avisa (una vez) que toca asignar.
+    const cicloFin = await this.finDeCiclo(camp, contactos);
 
     return {
       listo: true,
       mensaje: null,
-      campana: this.vistaCampana(camp, envios.get(Number(camp.envio_id)) || null),
+      campana: { ...this.vistaCampana(camp, envios.get(Number(camp.envio_id)) || null), ciclo_fin_at: cicloFin },
       avanzados: cambiados.length,
       embudo: embudo(contactos),
+      resultados: resultados(contactos, reglas.pasos || [...PASOS_OMISION], correos),
+      // Sin la migración de la asignación la pantalla no ofrece asignar.
+      asignacion_lista: 'ciclo_fin_at' in camp,
       contactos: contactos.map((c) => {
         const correo = correos.get(c.email);
         return {
@@ -391,12 +423,25 @@ export class CampanasFlujoService {
 
   async accion(id: number, body: any, usuarioEmail: string | null) {
     const camp = await this.cargar(id);
-    if (camp.estado === 'cerrada') throw new BadRequestException('La campaña está cerrada: reábrela para seguir gestionando sus contactos.');
     const accion = body?.accion;
     if (!esAccion(accion)) throw new BadRequestException('Esa acción no existe.');
+    // (2026-12-17) Asignar y el seguimiento del ejecutivo valen también con la campaña cerrada: el ciclo ya terminó.
+    const trasCiclo = esAccionTrasCiclo(accion);
+    if (camp.estado === 'cerrada' && !trasCiclo) throw new BadRequestException('La campaña está cerrada: reábrela para seguir gestionando sus contactos.');
     const ids = new Set<number>((Array.isArray(body?.ids) ? body.ids : []).map((x: any) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, MAX_IDS_ACCION));
     if (!ids.size) throw new BadRequestException('Indica a qué contactos aplicar la acción.');
     if (accion === 'telefono' && ids.size !== 1) throw new BadRequestException('El teléfono se corrige de a un contacto.');
+
+    // El ejecutivo se elige de la lista del equipo comercial (no vale cualquier correo).
+    let ejecutivo: Ejecutivo | null = null;
+    let quienAsigna: string | null = null;
+    if (accion === 'asignar') {
+      const { ejecutivos, nombres } = await this.equipo();
+      const pedido = String(body?.ejecutivo ?? '').trim().toLowerCase();
+      ejecutivo = ejecutivos.find((e) => e.email === pedido) || null;
+      if (!ejecutivo) throw new BadRequestException('Elige un ejecutivo de la lista del equipo comercial.');
+      quienAsigna = nombres.get(String(usuarioEmail || '').toLowerCase()) || null;
+    }
 
     const reglas = this.reglas(camp);
     const [filas, bajas] = await Promise.all([this.contactosDe([Number(camp.id)]), this.bajas()]);
@@ -406,7 +451,12 @@ export class CampanasFlujoService {
     const todos = filas.map((f) => {
       const c = this.contacto(f);
       if (!ids.has(Number(c.id))) return c;
-      const r = aplicarAccion(c, accion, { resultado: body?.resultado, nota: body?.nota, telefono: body?.telefono }, { ahora, usuario: usuarioEmail, deBaja: bajas.has(c.email), pasos: reglas.pasos });
+      const r = aplicarAccion(
+        c,
+        accion,
+        { resultado: body?.resultado, nota: body?.nota, telefono: body?.telefono, ejecutivo, seguimiento: body?.seguimiento },
+        { ahora, usuario: usuarioEmail, deBaja: bajas.has(c.email), pasos: reglas.pasos },
+      );
       if ('error' in r) {
         omitidos.push({ id: Number(c.id), email: c.email, motivo: r.error });
         return c;
@@ -416,8 +466,17 @@ export class CampanasFlujoService {
       return nuevo;
     });
     if (!cambiados.length) throw new BadRequestException(omitidos[0]?.motivo || 'Esos contactos no son de esta campaña.');
-    await this.guardar(cambiados);
+    await this.guardar(cambiados, trasCiclo ? MIGRACION_ASIGNACION : MIGRACION_CAMPANAS);
     await this.db.from(T_CAMP).update({ updated_at: ahora.toISOString() }).eq('id', Number(camp.id));
+
+    // (2026-12-17) El ejecutivo se entera en su campana (y en la ventana emergente) de lo que le asignaron.
+    if (ejecutivo) {
+      await this.avisar(avisoAsignacion({ id: Number(camp.id), nombre: String(camp.nombre || '') }, ejecutivo, cambiados, { email: usuarioEmail, nombre: quienAsigna }, body?.nota));
+      this.logger.log(`Flujo de campaña ${camp.id}: ${cambiados.length} contacto(s) asignados a ${ejecutivo.email} por ${usuarioEmail}`);
+    }
+    // Con esta gestión pudo salir el último que seguía en curso (o volver alguno al flujo).
+    const cicloFin = await this.finDeCiclo(camp, todos);
+    const correos = await this.correosDe(Number(camp.envio_id));
 
     return {
       ok: true,
@@ -427,6 +486,116 @@ export class CampanasFlujoService {
       // Solo los contactos que cambiaron: la pantalla los mezcla con lo que ya tiene (las aperturas no cambian aquí).
       contactos: cambiados.map((c) => vistaContacto(c, reglas)),
       embudo: embudo(todos),
+      resultados: resultados(todos, reglas.pasos || [...PASOS_OMISION], correos),
+      ciclo_fin_at: cicloFin,
     };
+  }
+
+  /* ── Fin del ciclo y asignación a ejecutivo (2026-12-17) ──────────────────
+     Pedido de Ariel: «Cuando finaliza el ciclo de campaña (Mailing, wsp,
+     llamada, etc), debe dar la opción de asignar a ejecutivo. Debe levantar
+     una alerta/notificación.» */
+
+  private async avisar(aviso: Aviso | null) {
+    if (!aviso || !aviso.destinos.length) return;
+    const { error } = await this.db.from('notificaciones').insert(aviso.destinos.map((user_email) => ({ user_email, tipo: aviso.tipo, mensaje: aviso.mensaje, link: aviso.link, metadata: aviso.metadata })));
+    if (error) this.logger.warn(`Flujo de campaña: no se guardó el aviso «${aviso.tipo}»: ${error.message}`);
+  }
+
+  /* El equipo comercial (a quién se puede asignar) y el nombre de cada usuario por su correo. */
+  private async equipo(): Promise<{ ejecutivos: Ejecutivo[]; nombres: Map<string, string> }> {
+    const { data, error } = await this.db.from('profiles').select('*').order('nombre', { ascending: true });
+    if (error) throw new BadRequestException(`No se pudo leer el equipo comercial: ${error.message}`);
+    const perfiles = (data || []) as any[];
+    const nombres = new Map<string, string>();
+    for (const p of perfiles) {
+      const email = String(p?.email || '').trim().toLowerCase();
+      if (email && p?.nombre) nombres.set(email, String(p.nombre).trim());
+    }
+    return { ejecutivos: ejecutivosDe(perfiles), nombres };
+  }
+
+  /** A quién se le puede asignar un contacto: el equipo comercial. */
+  async ejecutivos() {
+    return { ejecutivos: (await this.equipo()).ejecutivos };
+  }
+
+  /* Si ya no queda nadie en curso, avisa UNA vez a quien lleva la campaña
+     (`ciclo_fin_at` guarda cuándo; si alguien vuelve al flujo se borra y el
+     aviso saldrá de nuevo al terminar). Devuelve la fecha vigente. Sin la
+     migración 20261218 no hay dónde anotarlo: no avisa (se repetiría en cada
+     lectura). Nunca falla: un aviso no puede botar la lectura de la campaña. */
+  private async finDeCiclo(camp: any, contactos: ContactoFlujo[]): Promise<string | null> {
+    try {
+      if (!('ciclo_fin_at' in camp)) return null;
+      const actual: string | null = camp.ciclo_fin_at || null;
+      const e = embudo(contactos);
+      if (!e.terminado) {
+        if (actual) {
+          await this.db.from(T_CAMP).update({ ciclo_fin_at: null }).eq('id', Number(camp.id));
+          camp.ciclo_fin_at = null;
+        }
+        return null;
+      }
+      if (actual || camp.estado === 'cerrada') return actual;
+      // Solo avisa quien logra anotar la fecha: la web y el proceso de fondo pueden llegar a la vez.
+      const ahora = new Date().toISOString();
+      const { data, error } = await this.db.from(T_CAMP).update({ ciclo_fin_at: ahora }).eq('id', Number(camp.id)).is('ciclo_fin_at', null).select('id');
+      if (error) {
+        this.logger.warn(`Flujo de campaña ${camp.id}: no se anotó el fin del ciclo: ${error.message}`);
+        return null;
+      }
+      if (!((data || []) as any[]).length) return ahora;
+      camp.ciclo_fin_at = ahora;
+      await this.avisar(avisoCicloTerminado({ id: Number(camp.id), nombre: String(camp.nombre || ''), creado_por: camp.creado_por, whatsapp_auto_por: camp.whatsapp_auto_por }, e));
+      this.logger.log(`Flujo de campaña ${camp.id} «${camp.nombre}»: terminó su ciclo (${e.respondieron} respondieron, ${e.cerrados} cerrados)`);
+      return ahora;
+    } catch (e: any) {
+      this.logger.warn(`Flujo de campaña ${camp?.id}: falló la revisión del fin del ciclo: ${e?.message || e}`);
+      return camp?.ciclo_fin_at || null;
+    }
+  }
+
+  /**
+   * Los contactos a cargo de un ejecutivo (o de todos, con `de` en null), del
+   * más recién asignado al más antiguo, con el nombre de su campaña.
+   */
+  async asignados(de: string | null) {
+    let q = this.db.from(T_CONT).select('*').not('asignado_a', 'is', null).order('asignado_at', { ascending: false }).limit(2000);
+    const yo = String(de || '').trim().toLowerCase();
+    if (de !== null) {
+      if (!yo) return { listo: true, mensaje: null, contactos: [] };
+      q = q.eq('asignado_a', yo);
+    }
+    const { data, error } = await q;
+    if (error) {
+      if (sinTabla(error)) return { listo: false, mensaje: MIGRACION_ASIGNACION, contactos: [] };
+      throw new BadRequestException(error.message);
+    }
+    const filas = ((data || []) as any[]).map((f) => this.contacto(f)).filter((c) => c.estado !== 'en_curso');
+    const campanas = new Map<number, any>();
+    const ids = [...new Set(filas.map((c) => Number(c.campana_id)))];
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: camps, error: eCamp } = await this.db.from(T_CAMP).select('id, nombre, estado').in('id', ids.slice(i, i + 200));
+      if (eCamp) break;
+      for (const c of (camps || []) as any[]) campanas.set(Number(c.id), c);
+    }
+    return { listo: true, mensaje: null, contactos: filas.map((c) => vistaAsignado(c, campanas.get(Number(c.campana_id)) || null)) };
+  }
+
+  /** El ejecutivo anota en qué quedó un contacto que tiene a cargo (solo los suyos). */
+  async seguimientoPropio(contactoId: number, body: any, usuarioEmail: string | null) {
+    const yo = String(usuarioEmail || '').trim().toLowerCase();
+    const { data, error } = await this.db.from(T_CONT).select('*').eq('id', Number(contactoId)).maybeSingle();
+    if (error) throw this.fallo(error, MIGRACION_ASIGNACION);
+    if (!data) throw new NotFoundException('Ese contacto no existe.');
+    const c = this.contacto(data);
+    if (!yo || String(c.asignado_a || '').toLowerCase() !== yo) throw new ForbiddenException('Ese contacto no está asignado a ti.');
+    const r = aplicarAccion(c, 'seguimiento', { seguimiento: body?.seguimiento, nota: body?.nota }, { ahora: new Date(), usuario: yo });
+    if ('error' in r) throw new BadRequestException(r.error);
+    const nuevo = conCambio(c, r);
+    await this.guardar([nuevo], MIGRACION_ASIGNACION);
+    const { data: camp } = await this.db.from(T_CAMP).select('id, nombre, estado').eq('id', Number(c.campana_id)).maybeSingle();
+    return { ok: true, contacto: vistaAsignado(nuevo, (camp as any) || null) };
   }
 }

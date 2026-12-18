@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ClipboardCheck, X, ExternalLink, Check, ShoppingCart, PackageX, Paperclip, Download, MessageSquareWarning, Banknote } from "lucide-react";
+import { ClipboardCheck, X, ExternalLink, Check, ShoppingCart, PackageX, Paperclip, Download, MessageSquareWarning, Banknote, UserPlus, Flag } from "lucide-react";
 import { api } from "../lib/api";
 import { avisoConRespaldo, descargarRespaldoQuiebre } from "../lib/respaldoQuiebre";
 import { supabase } from "../lib/supabase";
@@ -141,6 +141,41 @@ const TIPOS = {
   postventa_avance: postventa("Novedad en tu solicitud de postventa", (m) => TITULO_AVANCE[m.evento] || "Novedad en tu solicitud de postventa"),
   pago_proveedor_solicitud: pagoProveedor("Nueva solicitud de pago a proveedor", (m) => (m.evento === "comentario" ? "Comentario en una solicitud de pago" : m.prioridad === "urgente" ? "Solicitud de pago URGENTE" : "Nueva solicitud de pago a proveedor")),
   pago_proveedor_estado: pagoProveedor("Novedad en tu solicitud de pago", (m) => TITULO_PAGO[m.evento] || "Novedad en tu solicitud de pago"),
+  /* (2026-12-17) Fin del ciclo de una campaña de Comunidad, pedido de Ariel:
+     «debe dar la opción de asignar a ejecutivo. Debe levantar una
+     alerta/notificación». Salta al ejecutivo al que le asignaron contactos y a
+     quien lleva la campaña cuando ya no queda nadie en curso. La metadata la
+     arma campanas-asignacion.ts. */
+  campana_asignada: {
+    titulo: "Te asignaron un contacto de campaña",
+    tituloDe: (m) => (Number(m.total) > 1 ? `Te asignaron ${m.total} contactos de campaña` : "Te asignaron un contacto de campaña"),
+    aria: "Contactos de campaña asignados",
+    Icono: UserPlus,
+    valido: (n) => !!n?.metadata?.campana_id && esReciente(n),
+    quien: (m) => m.por_nombre || m.por || "Comunidad",
+    datos: (m) => [
+      m.campana ? ["Campaña", m.campana] : null,
+      Number(m.total) === 1 && m.telefono ? ["Teléfono", m.telefono] : null,
+      m.como_termino ? ["Terminó", m.como_termino] : null,
+      m.nota ? ["Nota", m.nota.length > 60 ? `${m.nota.slice(0, 60)}…` : m.nota] : null,
+    ],
+    destino: (n) => n.link || `/contactos-campana?campana=${n.metadata.campana_id}`,
+    boton: "Ver contactos",
+  },
+  campana_ciclo_terminado: {
+    titulo: "La campaña terminó su ciclo",
+    aria: "Una campaña terminó su ciclo",
+    Icono: Flag,
+    valido: (n) => !!n?.metadata?.campana_id && esReciente(n),
+    quien: (m) => m.campana || "Flujo de campaña",
+    datos: (m) => [
+      ["Respondieron", `${m.respondieron}${m.tasa_respuesta == null ? "" : ` (${m.tasa_respuesta} %)`}`],
+      ["Sin respuesta", m.cerrados],
+      Number(m.sin_asignar) > 0 ? ["Por asignar", m.sin_asignar] : null,
+    ],
+    destino: (n) => n.link || `/comunidad-registros?vista=flujo&campana=${n.metadata.campana_id}`,
+    boton: "Asignar a ejecutivo",
+  },
 };
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
