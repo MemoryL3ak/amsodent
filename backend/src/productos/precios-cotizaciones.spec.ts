@@ -1,4 +1,4 @@
-import { CambioCatalogo, CotizacionAbierta, ItemCotizacion, detalleAccion, motivoExclusion, planificarCotizaciones, precioDeLista, redondear } from './precios-cotizaciones';
+import { CambioCatalogo, CotizacionAbierta, ItemCotizacion, cambiosPropuestos, detalleAccion, motivoExclusion, planificarCotizaciones, precioDeLista, redondear, resumenAfectada } from './precios-cotizaciones';
 
 /* (2026-12-10) Punto 16: un cambio de precio o de costo llega a las cotizaciones abiertas. */
 describe('precios → cotizaciones abiertas', () => {
@@ -108,5 +108,55 @@ describe('precios → cotizaciones abiertas', () => {
     const r = plan([cot()], [item({ sku: ' adx0001 ' })]);
     expect(r.cotizaciones).toHaveLength(1);
     expect(detalleAccion(r.cotizaciones[0], 'Actualización de precios')).toContain('precio $2.000 → $2.200');
+  });
+
+  /* (2026-12-17) Aviso ANTES de guardar: «esta modificación afectará el margen de las siguientes cotizaciones». */
+  describe('aviso previo', () => {
+    const catalogo = [
+      { id: 1, sku: 'ADX0001', nombre: 'Guantes', costo: 1000, lista1: 2000, lista2: 2500, lista3: 0 },
+      { id: 2, sku: '', nombre: 'Transitorio', costo: 500, lista1: 900, lista2: 0, lista3: 0 },
+    ];
+
+    it('arma el cambio con el catálogo como «antes» y lo propuesto como «ahora»', () => {
+      const r = cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { costo: 1500 } }], true);
+      expect(r.cambios).toHaveLength(1);
+      expect(r.cambios[0].antes).toEqual({ costo: 1000, lista1: 2000, lista2: 2500, lista3: 0 });
+      expect(r.cambios[0].ahora).toEqual({ costo: 1500, lista1: 2000, lista2: 2500, lista3: 0 });
+    });
+
+    it('ignora lo que no cambia, lo negativo, los productos sin SKU y el costo sin permiso', () => {
+      expect(cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { costo: 1000, lista1: 2000 } }], true).cambios).toHaveLength(0);
+      expect(cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { lista1: -5 } }], true).cambios).toHaveLength(0);
+      expect(cambiosPropuestos(catalogo, [{ producto_id: 99, ahora: { costo: 1 } }], true).cambios).toHaveLength(0);
+      const sinSku = cambiosPropuestos(catalogo, [{ producto_id: 2, ahora: { costo: 700 } }], true);
+      expect(sinSku.cambios).toHaveLength(0);
+      expect(sinSku.sinSku).toBe(1);
+      // Sin «ver costos» un cambio solo de costo no existe para esa persona.
+      expect(cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { costo: 1500 } }], false).cambios).toHaveLength(0);
+      const soloPrecio = cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { costo: 1500, lista1: 2400 } }], false).cambios[0];
+      expect(soloPrecio.antes.costo).toBeUndefined();
+      expect(soloPrecio.ahora).toEqual({ lista1: 2400, lista2: 2500, lista3: 0 });
+    });
+
+    it('un alza de costo (definitiva o momentánea) nombra la cotización con su margen antes y después', () => {
+      const { cambios } = cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { costo: 1500 } }], true);
+      const r = plan([cot()], [item()], cambios);
+      expect(r.cotizaciones).toHaveLength(1);
+      const a = resumenAfectada(r.cotizaciones[0]);
+      expect(a).toMatchObject({ id: 10, codigo: '10', cliente: 'Clínica', estado: 'En espera', lineas: 1, productos: ['ADX0001'], cambia_total: false, margen_antes: 50, margen_despues: 25 });
+      expect((a as any).escrituras).toBeUndefined();
+    });
+
+    it('no nombra las que no se tocan: con documentos o con el costo escrito a mano', () => {
+      const { cambios } = cambiosPropuestos(catalogo, [{ producto_id: 1, ahora: { costo: 1500 } }], true);
+      const r = plan(
+        [cot(), cot({ id: 11, id_licitacion: '11' })],
+        [item(), item({ id: 101, licitacion_id: 11, costo: 1234 })],
+        cambios,
+        new Map([[10, ['orden_compra']]]),
+      );
+      expect(r.cotizaciones).toHaveLength(0);
+      expect(r.excluidas.map((x) => x.id).sort()).toEqual([10, 11]);
+    });
   });
 });

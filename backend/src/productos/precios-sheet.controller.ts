@@ -91,6 +91,13 @@ export class PreciosSheetController {
   /* (2026-12-10) Punto 16: llevar los cambios de precio y costo a las
      cotizaciones abiertas que tienen esos productos. Simular no escribe nada;
      Actualizar aplica solo las cotizaciones elegidas (con su huella). */
+  /* (2026-12-17) Aviso previo: antes de guardar un precio o de resolver un
+     alza de costo, qué cotizaciones abiertas verían cambiar su margen. Solo lee. */
+  @Post('cotizaciones/afectadas')
+  async cotizacionesAfectadas(@Body() body: any, @Req() req: any) {
+    return this.cotizaciones.afectadas(body?.cambios, body?.dias, await this.verCostos(req));
+  }
+
   @Post('cotizaciones/simular')
   async simularCotizaciones(@Body() body: any, @Req() req: any) {
     return this.cotizaciones.simular(body?.cambios, body?.dias, await this.verCostos(req));

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
-import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, ESTADOS_ABIERTOS, ItemCotizacion, Valores, detalleAccion, planificarCotizaciones } from './precios-cotizaciones';
+import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, ESTADOS_ABIERTOS, ItemCotizacion, Valores, cambiosPropuestos, detalleAccion, planificarCotizaciones, resumenAfectada } from './precios-cotizaciones';
 
 /* ── Cambios de precio → cotizaciones abiertas (2026-12-10) ─────────────────
    Ver precios-cotizaciones.ts (la regla). Siempre en dos pasos, como el resto
@@ -146,9 +146,14 @@ export class PreciosCotizacionesService {
   }
 
   private async planificar(entrada: any, diasIn: any, verCostos: boolean) {
-    const dias = DIAS_PERMITIDOS.includes(Number(diasIn)) ? Number(diasIn) : 90;
     const entradas = this.normalizar(entrada);
     const { cambios, sinSku } = await this.cambiosDeCatalogo(entradas, verCostos);
+    return this.planDe(cambios, sinSku, diasIn, verCostos);
+  }
+
+  /* El plan para un conjunto de cambios ya armado (guardados o todavía propuestos). */
+  private async planDe(cambios: CambioCatalogo[], sinSku: number, diasIn: any, verCostos: boolean) {
+    const dias = DIAS_PERMITIDOS.includes(Number(diasIn)) ? Number(diasIn) : 90;
     if (!cambios.length) return { dias, cambios, sinSku, cotizaciones: [] as CotizacionPlan[], excluidas: [] as any[], revisadas: 0 };
     const abiertas = await this.cotizacionesAbiertas(dias);
     const items = await this.itemsDe(abiertas.map((c) => Number(c.id)));
@@ -162,6 +167,45 @@ export class PreciosCotizacionesService {
       { ahora: new Date(), documentos, verCostos },
     );
     return { dias, cambios, sinSku, ...plan, revisadas: abiertas.length };
+  }
+
+  /* (2026-12-17) Aviso ANTES de guardar: qué cotizaciones abiertas verían
+     cambiar su margen con un cambio que todavía no se hace. Recibe lo que la
+     persona está por guardar ({ producto_id, ahora: { costo, lista1… } }); los
+     valores de antes son los del catálogo. No escribe nada. */
+  async afectadas(entrada: any, dias: any, verCostos: boolean) {
+    const lista = Array.isArray(entrada) ? entrada : [];
+    if (lista.length > MAX_PRODUCTOS) throw new BadRequestException(`Son más de ${MAX_PRODUCTOS} productos: revísalos por partes.`);
+    const propuestos = new Map<number, { producto_id: number; ahora: Valores }>();
+    for (const c of lista) {
+      const id = Number(c?.producto_id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const ahora: Valores = {};
+      for (const k of ['costo', 'lista1', 'lista2', 'lista3'] as const) {
+        const v = num(c?.ahora?.[k]);
+        if (v != null && v >= 0) ahora[k] = v;
+      }
+      propuestos.set(id, { producto_id: id, ahora });
+    }
+    const ids = [...propuestos.keys()];
+    const productos: any[] = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await this.db.from('productos').select('id, sku, nombre, costo, lista1, lista2, lista3').in('id', ids.slice(i, i + 200));
+      if (error) throw new BadRequestException(error.message);
+      productos.push(...((data || []) as any[]));
+    }
+    const { cambios, sinSku } = cambiosPropuestos(productos, [...propuestos.values()], verCostos);
+    const p = await this.planDe(cambios, sinSku, dias, verCostos);
+    return {
+      previa: true,
+      dias: p.dias,
+      productos: p.cambios.length,
+      sin_sku: p.sinSku,
+      revisadas: p.revisadas,
+      ver_costos: verCostos,
+      cotizaciones: p.cotizaciones.map(resumenAfectada),
+      excluidas: p.excluidas.length,
+    };
   }
 
   async simular(entrada: any, dias: any, verCostos: boolean) {
