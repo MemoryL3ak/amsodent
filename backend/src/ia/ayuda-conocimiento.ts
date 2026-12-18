@@ -2289,7 +2289,12 @@ girasol 🌻). Hoy ayuda en:
     «Exportar PDF» de la ruta en orden (desde el 17-12-2026 sin la columna
     «Estado» y con «Detalle del pedido»: cajas, detalle de la carga y, en los
     despachos, los productos y cantidades de la guía; si la guía no se puede
-    leer, los de la cotización, indicándolo); proveedor (y cuál de sus direcciones)
+    leer, los de la cotización, indicándolo; desde el 18-12-2026 el encabezado
+    de cada pedido —pedido de compra, guía o cotización— es un enlace «ver
+    PDF» que abre una página con sus productos y descarga el PDF de ese
+    pedido: funciona sin iniciar sesión, es propio de cada parada y vence a
+    los 30 días, tras lo cual hay que exportar de nuevo el PDF de la ruta; las
+    paradas sin productos no llevan enlace); proveedor (y cuál de sus direcciones)
     en viaje libre y retiro; «Otro despacho» suma más de un despacho a la
     misma guía, con nota y casilla «Post Venta».
   · FLETES: «Quitar fila» saca una cotización de la Conciliación (reversible

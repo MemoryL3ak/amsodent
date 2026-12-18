@@ -134,9 +134,10 @@ export default function RutaChofer({ choferes, porDespachar, setToast, onNuevoRe
     setExportando(true);
     try {
       // (2026-12-17) Productos y cantidades de cada parada. Si no se pueden leer, el PDF sale igual.
-      const conDocumento = enRuta.some((v) => v.licitacion_documento_id);
+      // (2026-12-18) También los retiros con pedidos de compra traen productos.
+      const conDocumento = enRuta.some((v) => v.licitacion_documento_id || pedidosDeRetiro(v).length > 0);
       const detalle = conDocumento ? await api.post("/choferes/rutas/detalle", { viaje_ids: enRuta.map((v) => v.id) }).catch(() => null) : { detalles: {} };
-      const ok = await descargarPdfRuta({ chofer: choferes.find((c) => c.id === choferId), fecha, origen, paradas: enRuta, resumen: resumenMapa, detalles: detalle?.detalles || {} });
+      const ok = await descargarPdfRuta({ chofer: choferes.find((c) => c.id === choferId), fecha, origen, paradas: enRuta, resumen: resumenMapa, detalles: detalle?.detalles || {}, enlaces: detalle?.enlaces || {}, base: window.location.origin });
       if (ok === false) throw new Error("No se pudo generar el PDF.");
       if (!detalle) setToast?.({ type: "warning", message: "PDF descargado, pero sin los productos de cada despacho: no se pudieron leer. Vuelve a exportarlo en un momento." });
       else if (cambios) setToast?.({ type: "success", message: "PDF descargado con el orden en pantalla. Recuerda guardar la ruta para que el chofer la vea así." });

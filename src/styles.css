@@ -4331,6 +4331,37 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .despachos-pedido-compra-quitar { margin-left: auto; border: none; background: none; padding: 0 2px; font-size: 11.5px; font-weight: 700; color: #b91c1c; cursor: pointer; }
 .despachos-pedido-compra-quitar:hover { text-decoration: underline; }
 
+/* (2026-12-18) Página pública /detalle-parada: los productos de un pedido de la ruta (destino del «ver PDF» del PDF de la ruta). */
+.detalle-parada { min-height: 100vh; padding: 20px 12px 32px; background: #f1f5f9; display: flex; justify-content: center; align-items: flex-start; }
+.detalle-parada-tarjeta { width: 100%; max-width: 760px; min-width: 0; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 14px; box-shadow: 0 10px 30px -18px rgba(15, 23, 42, .35); padding: 20px; display: grid; gap: 16px; }
+.detalle-parada-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding-bottom: 14px; border-bottom: 3px solid #25b7bd; }
+.detalle-parada-cab img { height: 34px; width: auto; }
+.detalle-parada-cab div { min-width: 0; flex: 1 1 200px; }
+.detalle-parada-cab h1 { margin: 0; font-size: 19px; font-weight: 800; color: #0f172a; }
+.detalle-parada-cab p { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: #0f766e; overflow-wrap: anywhere; }
+.detalle-parada-datos { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 16px; }
+.detalle-parada-datos > div { min-width: 0; }
+.detalle-parada-datos .detalle-parada-ancho { grid-column: 1 / -1; }
+.detalle-parada-datos dt { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #64748b; }
+.detalle-parada-datos dd { margin: 2px 0 0; font-size: 14px; color: #0f172a; overflow-wrap: anywhere; display: flex; align-items: flex-start; gap: 5px; }
+.detalle-parada-datos dd svg { flex: 0 0 auto; margin-top: 3px; color: #0f766e; }
+.detalle-parada-acciones { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: 13px; font-weight: 700; color: #334155; }
+.detalle-parada-aviso { font-size: 12.5px; color: #0f766e; }
+.detalle-parada-grupo { border: 1px solid var(--border, #e2e8f0); border-radius: 10px; overflow: hidden; }
+.detalle-parada-grupo h2 { margin: 0; padding: 8px 12px; font-size: 13.5px; font-weight: 800; color: #fff; background: #0f766e; }
+.detalle-parada-grupo ol { list-style: none; margin: 0; padding: 0; }
+.detalle-parada-grupo li { display: flex; gap: 10px; padding: 8px 12px; font-size: 14px; color: #1f2937; line-height: 1.35; }
+.detalle-parada-grupo li:nth-child(even) { background: #f8fafc; }
+.detalle-parada-grupo li b { flex: 0 0 auto; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; color: #0f172a; }
+.detalle-parada-grupo li span { min-width: 0; overflow-wrap: anywhere; }
+.detalle-parada-grupo li small { display: inline-block; margin-left: 6px; font-size: 11.5px; color: #64748b; }
+.detalle-parada-estado { display: grid; justify-items: center; gap: 6px; padding: 26px 10px; text-align: center; font-size: 14px; color: #475569; }
+.detalle-parada-estado b { color: #0f172a; }
+.detalle-parada-error svg { color: #b91c1c; }
+.detalle-parada-gira { animation: detalle-parada-giro 1s linear infinite; }
+@keyframes detalle-parada-giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .detalle-parada-gira { animation: none; } }
+
 /* (2026-12-08) CampoFecha: calendario propio en lugar del nativo (fecha, hora, mes). */
 .campo-fecha { display: block; min-width: 0; }
 .campo-fecha .react-datepicker-wrapper { width: 100%; }

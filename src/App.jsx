@@ -112,6 +112,7 @@ import DespachosChoferes from "./pages/DespachosChoferes";
 import CosteoFletes from "./pages/CosteoFletes";
 import TrackingChoferes from "./pages/TrackingChoferes";
 import PortalChofer from "./pages/PortalChofer";
+import DetalleParada from "./pages/DetalleParada";
 
 // Envuelve DetalleLicitacion con key={id} para forzar el remontaje al cambiar
 // de cotización (p. ej. al abrir otra desde las notificaciones): así el estado
@@ -143,6 +144,8 @@ export default function App() {
         <Route path="/despachos" element={<PortalDespachos />} />
         <Route path="/portal-cliente" element={<PortalStockCliente />} />
         <Route path="/portal-chofer" element={<PortalChofer />} />
+        {/* (2026-12-18) Destino del enlace «ver PDF» del PDF de la ruta: productos de un pedido, sin sesión. */}
+        <Route path="/detalle-parada/:token" element={<DetalleParada />} />
 
         {/* (2026-12-17) Claude abre esta página para pedir permiso. Sin menú; revisa la sesión por su cuenta. */}
         <Route path="/conector-claude/autorizar" element={<AutorizarClaude />} />

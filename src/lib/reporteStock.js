@@ -448,7 +448,10 @@ export async function descargarReportePDF({
     rows.forEach((fila, ri) => {
       const celdas = fila.map((c, i) => {
         const a = aligns[i] || "left";
-        const texto = String(c ?? "");
+        // (2026-12-18) Celda con enlaces: { texto, enlaces: { [n° de línea del texto]: url } }.
+        // Esas líneas se dibujan como enlace (color y subrayado) y abren su dirección.
+        const rica = c && typeof c === "object" && !Array.isArray(c) ? c : null;
+        const texto = String((rica ? rica.texto : c) ?? "");
         if (a === "center" && tonoDeEstado(texto)) {
           return { tipo: "pill", texto };
         }
@@ -462,9 +465,23 @@ export async function descargarReportePDF({
         // La primera columna se dibuja en negrita: se mide en negrita para que
         // el corte de línea calce con lo que se imprime.
         if (i === 0) doc.setFont(FONT, "bold");
-        const lineas = doc.splitTextToSize(texto, cabe);
+        let lineas;
+        let urls = null;
+        if (rica?.enlaces && a === "left") {
+          // Se corta párrafo por párrafo para saber a qué línea del texto pertenece cada renglón.
+          lineas = [];
+          urls = [];
+          texto.split("\n").forEach((parrafo, n) => {
+            for (const renglon of doc.splitTextToSize(parrafo || " ", cabe)) {
+              lineas.push(renglon);
+              urls.push(rica.enlaces[n] || null);
+            }
+          });
+        } else {
+          lineas = doc.splitTextToSize(texto, cabe);
+        }
         if (i === 0) doc.setFont(FONT, "normal");
-        return { tipo: "texto", lineas, align: a };
+        return { tipo: "texto", lineas, align: a, urls };
       });
       const maxLineas = Math.max(1, ...celdas.map((c) => c.lineas?.length || 1));
       const rowH = Math.max(altoMinFila, maxLineas * lineH + padY * 2);
@@ -517,10 +534,21 @@ export async function descargarReportePDF({
                 : colX[i] + padX;
           if (celda.tam) doc.setFontSize(celda.tam);
           celda.lineas.forEach((ln, li) => {
-            doc.text(ln, tx, y + padY + li * lineH, {
+            const url = celda.urls?.[li];
+            const ly = y + padY + li * lineH;
+            if (url) setColor(C.teal);
+            doc.text(ln, tx, ly, {
               align: a === "left" ? "left" : a,
               baseline: "top",
             });
+            if (url) {
+              const ancho = doc.getTextWidth(ln);
+              setDraw(C.teal);
+              doc.setLineWidth(0.5);
+              doc.line(tx, ly + fuenteFila + 0.3, tx + ancho, ly + fuenteFila + 0.3);
+              doc.link(tx, ly - 1, ancho, lineH, { url });
+              setColor(i === 0 ? C.titulo : C.texto);
+            }
           });
           if (celda.tam) doc.setFontSize(fuenteFila);
           doc.setFont(FONT, "normal");
