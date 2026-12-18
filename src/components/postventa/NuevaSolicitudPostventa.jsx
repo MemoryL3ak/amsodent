@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquareWarning, PackagePlus, Search, X } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
 import ProductosAfectados from "./ProductosAfectados";
+import ProductosEnQuiebre from "./ProductosEnQuiebre";
+import { cargarQuiebresActivos } from "../../lib/quiebresStock";
 import { ElegirAdjuntos, cuerpoConAdjuntos } from "./AdjuntosPostventa";
-import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, esInternoPv, fechaCorta, llevaSeguimientoPv, quien } from "./postventaComun";
+import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, PRODUCTOS_MAX_PV, TIPOS_DOCUMENTO_AFECTABLE, esInternoPv, fechaCorta, llevaSeguimientoPv, quien, unirProductosPv } from "./postventaComun";
 
 /* ── Ventana «Nueva solicitud de postventa» (2026-11-26) ─────────────────────
    Se elige el cliente (por nombre o RUT), opcionalmente la cotización afectada
@@ -26,7 +28,15 @@ import { EMPRESAS_DESPACHO_PV, NOMBRE_DOCUMENTO, TIPOS_DOCUMENTO_AFECTABLE, esIn
    con el botón «Despacho Post Venta» del detalle (despachos-postventa).
 
    (2026-12-10) Archivos adjuntos (fotos, PDF, Excel…): hasta 5; con archivos
-   el envío va en multipart (AdjuntosPostventa.jsx → cuerpoConAdjuntos). */
+   el envío va en multipart (AdjuntosPostventa.jsx → cuerpoConAdjuntos).
+
+   (2026-12-18) El campo «Categoría» se llama «Asunto». Con el asunto «Quiebre
+   de stock» se abre, bajo el campo, la lista de productos que Compras tiene
+   con quiebre declarado en Gestión de compras (ProductosEnQuiebre.jsx,
+   selección múltiple): los marcados se guardan como productos afectados,
+   junto a los que se marquen de la cotización o se agreguen a mano. */
+
+const PRODUCTOS_MAX = PRODUCTOS_MAX_PV;
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 4 };
@@ -64,6 +74,9 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
   const [categoria, setCategoria] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [productos, setProductos] = useState([]);
+  const [quiebres, setQuiebres] = useState(null); // null = aún no se piden / cargando
+  const [enQuiebre, setEnQuiebre] = useState({}); // id del quiebre → cantidad (texto)
+  const bloqueQuiebre = useRef(null);
   const [vendedor, setVendedor] = useState("");
   const [conDespacho, setConDespacho] = useState(false);
   const [notaDespacho, setNotaDespacho] = useState("");
@@ -94,6 +107,24 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
       .catch((e) => { if (vivo) { setCot({ cotizacion: null, documentos: [], productos: [] }); setError(e?.message || "No se pudo cargar la cotización."); } });
     return () => { vivo = false; };
   }, [licId]);
+
+  // (2026-12-18) Asunto «Quiebre de stock»: se piden los productos con quiebre
+  // vigente y el bloque queda a la vista.
+  const esQuiebre = categoria === "quiebre_stock";
+  useEffect(() => {
+    if (!esQuiebre) return undefined;
+    let vivo = true;
+    cargarQuiebresActivos({ fresco: true }).then((lista) => { if (vivo) setQuiebres(lista); });
+    bloqueQuiebre.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    return () => { vivo = false; };
+  }, [esQuiebre]);
+  const delQuiebre = useMemo(
+    () =>
+      esQuiebre
+        ? (quiebres || []).filter((p) => p.id in enQuiebre).map((p) => ({ sku: p.sku || null, nombre: p.producto || p.sku, cantidad: Number(String(enQuiebre[p.id] ?? "").replace(",", ".")) || null }))
+        : [],
+    [esQuiebre, quiebres, enQuiebre],
+  );
 
   function elegirCliente(c) {
     setCliente(c);
@@ -135,7 +166,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
         ...(manual ? { documento_tipo: docTipo, documento_numero: docNumero.trim() } : doc ? { documento_id: Number(doc) } : {}),
         categoria,
         descripcion: descripcion.trim(),
-        productos,
+        productos: unirProductosPv(productos, delQuiebre),
         ...(vendedor ? { vendedor_email: vendedor } : {}),
         ...(porCreador ? { responsable: "creador_cotizacion" } : {}),
       };
@@ -285,11 +316,12 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
             </div>
           )}
 
-          {/* Categoría y descripción */}
+          {/* Asunto (la categoría de la solicitud) y descripción.
+              (2026-12-18) Pedido de Ariel: «en nueva solicitud de postventa, cambiar el campo categoría por Asunto». */}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-              <span style={etiqueta}>Categoría *</span>
-              <DropdownSelect value={categoria} onChange={setCategoria} disabled={enviando} minWidth={280} style={{ width: "100%" }} placeholder="Elige la categoría" options={(contexto?.categorias || []).map((c, i) => ({ value: c.clave, label: `${i + 1}. ${c.nombre}` }))} />
+              <span style={etiqueta}>Asunto *</span>
+              <DropdownSelect value={categoria} onChange={setCategoria} disabled={enviando} minWidth={280} style={{ width: "100%" }} placeholder="Elige el asunto" options={(contexto?.categorias || []).map((c, i) => ({ value: c.clave, label: `${i + 1}. ${c.nombre}` }))} />
             </div>
             <div style={{ flex: "1 1 240px", minWidth: 0 }}>
               <span style={etiqueta}>Vendedor responsable</span>
@@ -299,6 +331,12 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
               />
             </div>
           </div>
+          {/* (2026-12-18) Asunto «Quiebre de stock»: productos con quiebre declarado en Gestión de compras. */}
+          {esQuiebre && (
+            <div ref={bloqueQuiebre}>
+              <ProductosEnQuiebre quiebres={quiebres} marcados={enQuiebre} onCambiar={setEnQuiebre} disabled={enviando} tope={Math.max(0, PRODUCTOS_MAX - productos.length)} />
+            </div>
+          )}
           <div>
             <span style={etiqueta}>Descripción del reclamo *</span>
             <textarea className="input campo-descripcion-postventa" value={descripcion} onChange={(e) => setDescripcion(e.target.value.slice(0, 2000))} disabled={enviando} rows={3} placeholder="Qué pasó, cuándo y qué pide el cliente" style={{ width: "100%", height: "auto", minHeight: 76, padding: "8px 10px", resize: "vertical" }} />
@@ -312,7 +350,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
 
           {/* Productos afectados */}
           <div>
-            <span style={etiqueta}>Productos afectados (opcional)</span>
+            <span style={etiqueta}>{esQuiebre ? "Otros productos afectados (opcional)" : "Productos afectados (opcional)"}</span>
             <ProductosAfectados key={licId || "sin-cotizacion"} sugeridos={cot?.productos || []} onCambiar={setProductos} disabled={enviando} preMarcados={String(licId) === String(inicial?.licitacion_id || "") ? inicial?.productos || null : null} />
           </div>
 
@@ -325,7 +363,7 @@ export default function NuevaSolicitudPostventa({ contexto, onCerrar, onCreada, 
           </span>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-secondary" onClick={onCerrar} disabled={enviando}>Cancelar</button>
-            <button type="button" className="btn btn-primary btn-registrar-postventa" onClick={guardar} disabled={!completo} title={completo ? (pideDespacho ? "Registra la solicitud y pide el despacho Post Venta" : "Registra la solicitud") : pideDespacho && notaDespacho.trim().length < 3 ? "Falta la nota del despacho Post Venta" : "Falta el cliente, la categoría o la descripción"}>
+            <button type="button" className="btn btn-primary btn-registrar-postventa" onClick={guardar} disabled={!completo} title={completo ? (pideDespacho ? "Registra la solicitud y pide el despacho Post Venta" : "Registra la solicitud") : pideDespacho && notaDespacho.trim().length < 3 ? "Falta la nota del despacho Post Venta" : "Falta el cliente, el asunto o la descripción"}>
               {enviando ? "Registrando…" : "Registrar solicitud"}
             </button>
           </div>

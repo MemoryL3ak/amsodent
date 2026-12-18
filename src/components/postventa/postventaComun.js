@@ -85,3 +85,26 @@ export const soloNumero = (v) => String(v ?? "").replace(/[^\d.,]/g, "");
 
 let ultimoUid = 0;
 export const nuevoUid = () => `p${Date.now().toString(36)}${(ultimoUid += 1)}`;
+
+/* (2026-12-18) Tope de productos de una solicitud: el del servidor (postventa.reglas.ts). */
+export const PRODUCTOS_MAX_PV = 50;
+const clavePv = (p) => String(p?.sku || "").trim().toLowerCase() || `n:${String(p?.nombre || "").replace(/\s+/g, " ").trim().toLowerCase()}`;
+
+/* Productos de la solicitud: los de «Productos afectados» más los marcados de
+   la lista de quiebres, sin repetir (si un producto viene por los dos lados
+   queda una vez, con la cantidad que se haya escrito). */
+export function unirProductosPv(afectados, delQuiebre) {
+  const salida = (afectados || []).map((p) => ({ ...p }));
+  const porClave = new Map(salida.map((p) => [clavePv(p), p]));
+  for (const p of delQuiebre || []) {
+    const previo = porClave.get(clavePv(p));
+    if (previo) {
+      if (previo.cantidad == null && p.cantidad != null) previo.cantidad = p.cantidad;
+      continue;
+    }
+    const nuevo = { ...p };
+    salida.push(nuevo);
+    porClave.set(clavePv(nuevo), nuevo);
+  }
+  return salida.slice(0, PRODUCTOS_MAX_PV);
+}

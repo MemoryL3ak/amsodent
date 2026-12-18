@@ -16,7 +16,7 @@ export const MIGRACION_POSTVENTA =
    documento afectado amplían dos CHECK de la tabla: sin esta migración la base
    rechaza esas solicitudes (el resto del módulo sigue funcionando). */
 export const MIGRACION_POSTVENTA_MEJORAS =
-  'Faltan migraciones de postventa en Supabase (20261203_postventa_mejoras.sql y 20261208_postventa_cierre_forzado.sql): sin ellas no se pueden guardar solicitudes «Cambio de producto» o «Cierre forzado», ni con una orden de compra como documento afectado.';
+  'Faltan migraciones de postventa en Supabase (20261203_postventa_mejoras.sql, 20261208_postventa_cierre_forzado.sql y 20261218_postventa_quiebre_stock.sql): sin ellas no se pueden guardar solicitudes «Cambio de producto», «Cierre forzado» o «Quiebre de stock», ni con una orden de compra como documento afectado.';
 
 /* Las categorías del pedido, en su orden. La clave es lo que se guarda.
    (2026-12-03) Se sumó «Cambio de producto» (pedido de Ariel: «Agregar
@@ -33,11 +33,16 @@ export const CATEGORIAS = [
   // (2026-12-08) Pedido de Ariel: «En postventa, agregar categoría de “Cierre
   // Forzado”». Es interna: el portal del cliente no la ofrece.
   { clave: 'cierre_forzado', nombre: 'Cierre forzado' },
+  // (2026-12-18) Pedido de Ariel: «agregar una nueva opción "Quiebre de
+  // Stock"». También interna: al elegirla, la ventana «Nueva solicitud» abre
+  // los productos con quiebre declarado en Gestión de compras
+  // (GET /quiebres-stock/activos) para marcar los afectados.
+  { clave: 'quiebre_stock', nombre: 'Quiebre de stock' },
   { clave: 'otros', nombre: 'Otros' },
 ] as const;
 
 /* Categorías que solo usa el equipo (el portal no las ofrece al cliente). */
-export const CATEGORIAS_INTERNAS: readonly string[] = ['cierre_forzado'];
+export const CATEGORIAS_INTERNAS: readonly string[] = ['cierre_forzado', 'quiebre_stock'];
 export const categoriasPortal = () =>
   CATEGORIAS.filter((c) => !CATEGORIAS_INTERNAS.includes(c.clave)).map((c) => ({ clave: c.clave, nombre: c.nombre }));
 
