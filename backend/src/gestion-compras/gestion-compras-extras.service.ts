@@ -530,6 +530,36 @@ export class GestionComprasExtrasService {
     return { listo: true, quiebres: ((data || []) as any[]).map((q) => this.vistaQuiebre(q)) };
   }
 
+  /* (2026-12-18) Productos con quiebre vigente para el resto del equipo: la
+     ventana «Nueva solicitud» de Postventa (asunto «Quiebre de stock») y el
+     aviso por línea al crear una cotización. Va sin las cotizaciones afectadas
+     ni el respaldo: solo qué producto, por qué y hasta cuándo. Si falta la
+     tabla o falla la lectura devuelve la lista vacía (nadie se queda sin
+     cotizar por esto). */
+  async quiebresVigentes() {
+    const { data, error } = await this.db
+      .from('quiebres_stock')
+      .select('id, sku, producto, producto_id, motivo, fecha_estimada, created_at')
+      .eq('estado', 'activo')
+      .order('id', { ascending: false })
+      .range(0, 999);
+    if (error) {
+      if (!this.sinTabla(error)) this.logger.warn(`No se pudieron leer los quiebres de stock vigentes: ${error.message}`);
+      return { quiebres: [] };
+    }
+    return {
+      quiebres: ((data || []) as any[]).map((q) => ({
+        id: Number(q.id),
+        sku: String(q.sku || '').trim(),
+        producto: String(q.producto || '').trim(),
+        producto_id: q.producto_id == null ? null : Number(q.producto_id),
+        motivo: String(q.motivo || '').trim(),
+        fecha_estimada: q.fecha_estimada ? String(q.fecha_estimada).slice(0, 10) : null,
+        desde: q.created_at || null,
+      })),
+    };
+  }
+
   /* Declara el quiebre de un producto y avisa a los vendedores de las cotizaciones afectadas. */
   async declarar(
     body: any,

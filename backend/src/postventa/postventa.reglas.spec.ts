@@ -55,13 +55,17 @@ describe('Postventa: catálogos', () => {
       'Cambio de producto',
       'Gestión de apelación de multa',
       'Cierre forzado',
+      'Quiebre de stock',
       'Otros',
     ]);
     expect(esCategoria('cambio_producto')).toBe(true);
     // (2026-12-08) «Cierre forzado» es interna: el portal no la ofrece.
     expect(esCategoria('cierre_forzado')).toBe(true);
     expect(categoriasPortal().some((c) => c.clave === 'cierre_forzado')).toBe(false);
-    expect(categoriasPortal().length).toBe(CATEGORIAS.length - 1);
+    // (2026-12-18) «Quiebre de stock» también: la abre el equipo, no el cliente.
+    expect(esCategoria('quiebre_stock')).toBe(true);
+    expect(categoriasPortal().some((c) => c.clave === 'quiebre_stock')).toBe(false);
+    expect(categoriasPortal().length).toBe(CATEGORIAS.length - 2);
     // «Otros» queda siempre al final.
     expect(CATEGORIAS[CATEGORIAS.length - 1].clave).toBe('otros');
   });

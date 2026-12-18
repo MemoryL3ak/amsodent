@@ -1813,6 +1813,17 @@ girasol 🌻). Hoy ayuda en:
 - PRODUCTOS SIN PESO: al crear una cotización, los ítems cuyo producto no
   tiene peso registrado se destacan en color violeta con el aviso "Producto
   sin peso registrado".
+- PRODUCTO CON QUIEBRE DE STOCK (desde el 18-12-2026): al crear una
+  cotización, si se elige un producto que Compras tiene con quiebre de stock
+  declarado en Gestión de compras, la línea se pinta de NARANJA, con una
+  franja a la izquierda y la advertencia «Producto con quiebre de stock»
+  (cuándo se declaró, el motivo y la fecha estimada de reposición, si la
+  hay). Arriba, en «Ítems», aparece cuántas líneas están así («N con quiebre
+  de stock»). Es solo un aviso: no bloquea el guardado; conviene confirmar el
+  plazo de entrega con Compras antes de comprometerlo. Desaparece cuando el
+  quiebre se cierra (al despachar o al quitarlo en Gestión de compras). Por
+  ahora el aviso está en «Nueva Cotización», no en el detalle de una
+  cotización ya guardada.
 - MEDIDAS Y PESO DE PRODUCTOS: solo se pueden editar en productos
   TRANSITORIOS (y en Pendiente Aprobación); en los Activos vienen del maestro
   y quedan de solo lectura.
@@ -1985,12 +1996,23 @@ girasol 🌻). Hoy ayuda en:
   fecha de vencimiento, producto no corresponde, faltan cantidades, sobran
   cantidades, cambio a petición del cliente, gestión de apelación de multa,
   otros). «Nueva solicitud»: cliente, cotización, factura o guía afectada,
-  categoría, descripción y productos. Queda «Ingresada» y avisa en la campana
+  «Asunto» (así se llama desde el 18-12-2026 el campo de la categoría en esa
+  ventana; en el filtro y en el detalle sigue «Categoría»), descripción y
+  productos. Queda «Ingresada» y avisa en la campana
   al vendedor responsable (el de la cotización o el asignado al cliente).
   Desde el 11-12-2026 quien registra la solicitud puede cambiar el responsable
   en «Vendedor responsable» (por defecto viene el propuesto); antes solo un
   administrador. Cambiarlo después, en el detalle, sigue siendo de
   administración.
+  ASUNTO «QUIEBRE DE STOCK» (desde el 18-12-2026; interno como «Cierre
+  forzado»: el portal del cliente no lo ofrece): al elegirlo en «Nueva
+  solicitud» se abre, bajo el campo, la lista de productos con quiebre de
+  stock declarado en Gestión de compras (SKU, desde cuándo, motivo y fecha
+  estimada de reposición). Se marcan uno o varios (buscador y «Marcar
+  todos») y, opcionalmente, la cantidad afectada; quedan como productos
+  afectados de la solicitud junto a los marcados de la cotización o
+  agregados a mano (hasta 50 en total, sin repetir). Si no hay quiebres
+  declarados la lista lo dice y el producto se agrega a mano.
   Gestión: «Tomar» (pasa a «En gestión»), comentarios y tres acciones:
   emisión de nota de crédito, de otra factura o de guía de despacho, que abren
   la ventana de emisión habitual (simular → emitir) y dejan el documento

@@ -44,6 +44,7 @@ import { GirosRapidos } from "../components/GirosEditor";
 import { escucharProductosActualizados, itemEsDelProducto } from "../lib/productosCanal";
 import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../constants/regiones";
 import CampoFecha from "../components/ui/CampoFecha";
+import { cargarQuiebresActivos, detalleQuiebre, indiceQuiebres, quiebreDeLinea } from "../lib/quiebresStock";
 
 /* ============================================================
    TOOLTIP SOLO PARA PRODUCTO (NO TOCA EL INPUT DEL SELECT)
@@ -528,6 +529,25 @@ export default function CrearLicitacion() {
   // portal): se resuelven contra el catálogo cuando este ya cargó.
   const [itemsPendientesPorSku, setItemsPendientesPorSku] = useState(null);
   const [items, setItems] = useState([crearItemVacio()]);
+
+  /* (2026-12-18) Pedido de Ariel: «cuando se crea una cotización y se
+     selecciona un producto con quiebre de stock, se debe marcar con un color
+     distinto y con una advertencia». Son los quiebres que Compras declara en
+     Gestión de compras; se releen al volver a la pestaña (la lista vive un
+     minuto en lib/quiebresStock.js). No bloquea: solo avisa. */
+  const [quiebresActivos, setQuiebresActivos] = useState([]);
+  useEffect(() => {
+    let vivo = true;
+    const leer = () =>
+      cargarQuiebresActivos().then((lista) => {
+        if (vivo) setQuiebresActivos((prev) => (prev.length === lista.length && prev.every((q, i) => q.id === lista[i].id) ? prev : lista));
+      });
+    leer();
+    window.addEventListener("focus", leer);
+    return () => { vivo = false; window.removeEventListener("focus", leer); };
+  }, []);
+  const idxQuiebres = useMemo(() => indiceQuiebres(quiebresActivos), [quiebresActivos]);
+  const itemsEnQuiebre = useMemo(() => items.filter((it) => quiebreDeLinea(idxQuiebres, it)).length, [items, idxQuiebres]);
   // Índice del ítem para el que está abierto el buscador de productos (popup).
   const [pickerIndex, setPickerIndex] = useState(null);
   // Producto transitorio con >30 días de creado elegido para un ítem: se pide
@@ -3481,6 +3501,16 @@ export default function CrearLicitacion() {
           {/* (2026-11-03) Productos con la ficha técnica incompleta: mientras
               haya alguno, la cotización se guarda sin PDF. */}
           <ChipSinFicha productos={productosSinFicha} admin={esAdmin} />
+          {/* (2026-12-18) Cuántas líneas llevan un producto con quiebre de stock. */}
+          {itemsEnQuiebre > 0 && (
+            <span
+              className="chip-quiebre-items"
+              title="Productos que Compras declaró con quiebre de stock en Gestión de compras. Puedes cotizarlos, pero confirma el plazo de entrega antes de comprometerlo."
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 999, border: "1px solid #fdba74", background: "#fff7ed", color: "#c2410c", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}
+            >
+              <AlertTriangle size={13} /> {itemsEnQuiebre} con quiebre de stock
+            </span>
+          )}
           {/* (2026-10-07) Todas las fichas técnicas de los productos de la
               cotización en un ZIP (los que están en el catálogo). */}
           <BotonDescargarFichas
@@ -3527,6 +3557,8 @@ export default function CrearLicitacion() {
               const sinPeso = tieneProductoSel && getPesoParaItem(it) === 0;
               // Producto del catálogo detrás de la línea (ficha técnica y botón Editar).
               const prodLinea = buscarProductoPorSku(it.sku) || productos.find((p) => String(p.nombre || "").trim() === String(it.producto || "").trim() && String(it.producto || "").trim()) || null;
+              // (2026-12-18) Producto con quiebre de stock vigente: franja naranja + advertencia.
+              const quiebre = tieneProductoSel ? quiebreDeLinea(idxQuiebres, it) : null;
 
               return (
                 <SortableItem
@@ -3538,10 +3570,25 @@ export default function CrearLicitacion() {
                   {({ dragHandleProps, onInsertAfter }) => (
                     <div
                       className={`bg-white border rounded-lg p-4 shadow-sm space-y-3 ${
-                        isLowMargin ? "border-red-400 bg-red-50" : sinPeso ? "border-violet-500 bg-violet-50" : tieneEquiv ? "border-amber-400 bg-amber-50" : "border-gray-200"
-                      }`}
-                      style={sinPeso ? { boxShadow: "0 0 0 1px #8b5cf6, 0 1px 2px rgba(139,92,246,.25)" } : undefined}
+                        isLowMargin ? "border-red-400 bg-red-50" : sinPeso ? "border-violet-500 bg-violet-50" : tieneEquiv ? "border-amber-400 bg-amber-50" : quiebre ? "border-orange-400 bg-orange-50" : "border-gray-200"
+                      }${quiebre ? " item-con-quiebre" : ""}`}
+                      style={{
+                        ...(sinPeso ? { boxShadow: "0 0 0 1px #8b5cf6, 0 1px 2px rgba(139,92,246,.25)" } : null),
+                        // La franja izquierda se suma a los otros destaques (bajo margen, sin peso, equivalencias).
+                        // El fondo va en línea: la clase bg-white de la tarjeta le gana a las bg-*-50.
+                        ...(quiebre ? { borderLeft: "6px solid #ea580c", background: "#fff7ed" } : null),
+                      }}
                     >
+                    {quiebre && (
+                      <div className="aviso-quiebre-linea" role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "6px 10px", borderRadius: 8, background: "repeating-linear-gradient(135deg, #fff7ed 0 14px, #ffedd5 14px 28px)", border: "1px solid #fdba74" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: "#c2410c", whiteSpace: "nowrap" }}>
+                          <AlertTriangle size={14} /> Producto con quiebre de stock
+                        </span>
+                        <span style={{ fontSize: 11, color: "#9a3412", minWidth: 0, overflowWrap: "anywhere" }}>
+                          — {detalleQuiebre(quiebre)}. Confirma el plazo de entrega con Compras antes de comprometerlo.
+                        </span>
+                      </div>
+                    )}
                     {sinPeso && (
                       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 8, background: "linear-gradient(90deg,#f5f3ff,#ede9fe)", border: "1px solid #c4b5fd" }}>
                         <span style={{ fontSize: 11.5, fontWeight: 700, color: "#6d28d9" }}>
