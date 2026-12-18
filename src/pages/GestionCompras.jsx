@@ -77,6 +77,13 @@ const fechaCL = (iso) => {
   const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : "—";
 };
+/* (2026-12-18) El día (AAAA-MM-DD, hora de Chile) de un momento del servidor: para filtrar por rango de fechas. */
+const diaChile = (iso) => {
+  const s = String(iso || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return s && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-CA", { timeZone: "America/Santiago" }) : "";
+};
 const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const diasEntre = (desde, hasta) => {
   const a = String(desde || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -565,6 +572,12 @@ export default function GestionCompras() {
   }, [desde, setDesde]);
   useEffect(() => { cargar(); }, [cargar]);
   useEffect(() => { setPagina(1); setAbiertas([]); }, [q, estado, vendedor, filtroOc, orden, pestana]);
+  /* (2026-12-18) Pedido de Ariel: en el Consolidado, «agregar un filtro de rango
+     de fechas». En los pendientes es el día en que el producto entró al
+     Consolidado; en «Ver gestionados», el día en que se marcó «Pedido Gestionado». */
+  const [consDesde, setConsDesde] = useState("");
+  const [consHasta, setConsHasta] = useState("");
+  useEffect(() => { setPagina(1); }, [consDesde, consHasta]);
 
   const texto = sinTildes(q.trim());
   const proveedores = useMemo(() => datos?.proveedores || [], [datos]);
@@ -657,7 +670,10 @@ export default function GestionCompras() {
      migración 20261214 (`pedidos_registro` false) queda el cálculo en vivo. */
   const [verGestionados, setVerGestionados] = useState(false);
   const [marcandoPedido, setMarcandoPedido] = useState(null);
-  const [contraidas, setContraidas] = useState([]); // filas del consolidado con el detalle contraído (parten desplegadas)
+  /* (2026-12-18) Pedido de Ariel: «por defecto aparecen todas abiertas. Esto no
+     debe ser, por defecto deben aparecer todas minimizadas». Se guardan las
+     filas con el detalle a la vista; las demás (y las nuevas) parten cerradas. */
+  const [desplegadas, setDesplegadas] = useState([]);
   const consolidado = useMemo(() => {
     const registro = datos?.pedidos_registro === true;
     const registrados = registro ? datos?.pedidos || [] : [];
@@ -666,6 +682,8 @@ export default function GestionCompras() {
         ? registrados.filter((g) => g.estado === "gestionado").map((g) => [`${g.licitacion_id}|${g.clave}`, { ...g, created_at: g.gestionado_at || g.created_at }])
         : (datos?.pedidos_gestionados || []).map((g) => [`${g.licitacion_id}|${g.clave}`, g]),
     );
+    // (2026-12-18) Día en que cada pedido entró al Consolidado (para el filtro por fechas).
+    const ingreso = new Map(registrados.map((r) => [`${r.licitacion_id}|${r.clave}`, diaChile(r.created_at)]));
     const cotPorId = new Map((datos?.cotizaciones || []).map((c) => [c.id, c]));
     const proveedorPorId = new Map(proveedores.map((p) => [p.id, p]));
     const compraPorClave = new Map(comprasEntidad.map((e) => [e.clave, e]));
@@ -708,6 +726,8 @@ export default function GestionCompras() {
         sinFaltante: !(x.faltaVivo > 0),
         valor: x.e.costo ? Math.round(x.e.costo * x.cantidad) : null,
         gestionado,
+        // Sin registro (migración 20261214 sin aplicar) queda la fecha de adjudicación de la cotización.
+        ingreso: ingreso.get(k) || diaChile(cotPorId.get(x.cid)?.fecha_adjudicada),
       };
     });
     // Filas: una abierta por proveedor (`p:`) y una por cada cierre (`g:` proveedor + momento).
@@ -738,13 +758,17 @@ export default function GestionCompras() {
         cotizaciones: [...new Set(g.pedidos.map((x) => x.cot.id))],
         productos: new Set(g.pedidos.map((x) => x.e.clave)).size,
         compartidos: g.pedidos.filter((x) => x.otros.length > 0).length,
+        // Fechas de la fila: la del cierre, o las de ingreso de sus pedidos.
+        dias: g.cerrada ? [diaChile(g.cuando)].filter(Boolean) : [...new Set(g.pedidos.map((x) => x.ingreso).filter(Boolean))].sort(),
       };
     });
+    const enRango = (g) => (!consDesde && !consHasta) || g.dias.some((d) => (!consDesde || d >= consDesde) && (!consHasta || d <= consHasta));
     const nombre = (g) => String(g.proveedor.razon_social || "");
     const calza = (g) => !texto || sinTildes(`${nombre(g)} ${g.proveedor.rut || ""} ${g.numero != null ? `pedido ${g.numero} n°${g.numero}` : ""} ${g.pedidos.map((x) => `${x.e.sku} ${x.e.producto} #${x.cot.id} ${x.cot.cliente} ${x.cot.oc || ""}`).join(" ")}`).includes(texto);
     const lista = filas
       .filter((g) => g.cerrada === verGestionados)
       .filter(calza)
+      .filter(enRango)
       // Pendientes por proveedor; gestionados, el cierre más reciente primero.
       .sort((a, b) => (verGestionados ? b.cuando.localeCompare(a.cuando) : 0) || nombre(a).localeCompare(nombre(b), "es"));
     return {
@@ -754,7 +778,7 @@ export default function GestionCompras() {
       cerradas: filas.filter((g) => g.cerrada).length,
       sinProveedor: comprasEntidad.filter((e) => !(e.proveedores || []).some((id) => nombreProveedor.has(id))).length,
     };
-  }, [comprasEntidad, proveedores, nombreProveedor, texto, datos, verGestionados]);
+  }, [comprasEntidad, proveedores, nombreProveedor, texto, datos, verGestionados, consDesde, consHasta]);
 
   const quiebres = useMemo(
     () => (datos?.quiebres || []).filter((x) => !texto || sinTildes(`${x.sku} ${x.producto} ${x.motivo} ${x.cotizaciones.map((c) => `#${c.id} ${c.cliente} ${c.vendedor}`).join(" ")}`).includes(texto)),
@@ -784,8 +808,8 @@ export default function GestionCompras() {
   const lista = pestana === "compras" ? compras : pestana === "consolidado" ? consolidado.lista : pestana === "quiebres" ? quiebres : cotizaciones;
   const visibles = lista.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   const k = datos?.kpis;
-  const hayFiltros = !!q.trim() || estado !== "pendientes" || !!vendedor || !!filtroOc || orden !== "antigua" || !!desde;
-  const limpiar = () => { setQ(""); setEstado("pendientes"); setVendedor(""); setFiltroOc(""); setOrden("antigua"); setDesde(""); };
+  const hayFiltros = !!q.trim() || estado !== "pendientes" || !!vendedor || !!filtroOc || orden !== "antigua" || !!desde || !!consDesde || !!consHasta;
+  const limpiar = () => { setQ(""); setEstado("pendientes"); setVendedor(""); setFiltroOc(""); setOrden("antigua"); setDesde(""); setConsDesde(""); setConsHasta(""); };
 
   // Desglose por estado para el KPI de cotizaciones (sobre lo que está en gestión, no sobre lo filtrado).
   const desglose = useMemo(() => {
@@ -795,7 +819,7 @@ export default function GestionCompras() {
 
   const todasAbiertas = visibles.length > 0 && visibles.every((c) => abiertas.includes(c.id));
   const alternarTodas = () => setAbiertas(todasAbiertas ? [] : visibles.map((c) => c.id));
-  const todasContraidas = pestana === "consolidado" && visibles.length > 0 && visibles.every((g) => contraidas.includes(g.id));
+  const todasDesplegadas = pestana === "consolidado" && visibles.length > 0 && visibles.every((g) => desplegadas.includes(g.id));
   const alternar = (id) => setAbiertas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const verFaltantes = (c) => { setPestana("compras"); setQ(`#${c.id}`); };
 
@@ -934,7 +958,7 @@ export default function GestionCompras() {
       setMarcandoPedido(null);
     }
   }
-  const alternarDetalle = (id) => setContraidas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const alternarDetalle = (id) => setDesplegadas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   /* Proveedores de un producto: se guarda al marcar; si el servidor rechaza, vuelve a como estaba. */
   const ponerProveedores = (clave, ids) => setDatos((prev) => (prev ? { ...prev, compras: prev.compras.map((x) => (x.clave === clave ? { ...x, proveedores: ids } : x)) } : prev));
@@ -1239,6 +1263,25 @@ export default function GestionCompras() {
             />
           </span>
         </div>
+        {/* (2026-12-18) Rango de fechas del Consolidado. */}
+        {pestana === "consolidado" && (
+          <>
+            <div className="filter-field gc-filtro-fecha" title={verGestionados ? "Pedidos marcados «Pedido Gestionado» desde este día" : "Proveedores con algún producto que entró al Consolidado desde este día"}>
+              <label className="filter-label">{verGestionados ? "Gestionados desde" : "Ingresados desde"}</label>
+              <span className="gc-fecha">
+                <CalendarDays size={14} />
+                <DateFilter value={consDesde} onChange={setConsDesde} placeholder="Desde" maxDate={consHasta ? new Date(`${consHasta}T00:00:00`) : datos?.hoy ? new Date(`${datos.hoy}T00:00:00`) : undefined} className="input" />
+              </span>
+            </div>
+            <div className="filter-field gc-filtro-fecha" title={verGestionados ? "Pedidos marcados «Pedido Gestionado» hasta este día" : "Proveedores con algún producto que entró al Consolidado hasta este día"}>
+              <label className="filter-label">Hasta</label>
+              <span className="gc-fecha">
+                <CalendarDays size={14} />
+                <DateFilter value={consHasta} onChange={setConsHasta} placeholder="Hasta" minDate={consDesde ? new Date(`${consDesde}T00:00:00`) : undefined} maxDate={datos?.hoy ? new Date(`${datos.hoy}T00:00:00`) : undefined} className="input" />
+              </span>
+            </div>
+          </>
+        )}
         {pestana === "cotizaciones" && (
           <>
             <div className="filter-field gc-filtro gc-filtro-oc">
@@ -1302,8 +1345,8 @@ export default function GestionCompras() {
             </button>
           )}
           {pestana === "consolidado" && visibles.length > 0 && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setContraidas(todasContraidas ? contraidas.filter((id) => !visibles.some((g) => g.id === id)) : [...new Set([...contraidas, ...visibles.map((g) => g.id)])])} title={todasContraidas ? "Desplegar el detalle de todas las filas de esta página" : "Contraer el detalle de todas las filas de esta página"}>
-              {todasContraidas ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />} {todasContraidas ? "Expandir todo" : "Contraer todo"}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDesplegadas(todasDesplegadas ? desplegadas.filter((id) => !visibles.some((g) => g.id === id)) : [...new Set([...desplegadas, ...visibles.map((g) => g.id)])])} title={todasDesplegadas ? "Contraer el detalle de todas las filas de esta página" : "Desplegar el detalle de todas las filas de esta página"}>
+              {todasDesplegadas ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />} {todasDesplegadas ? "Contraer todo" : "Expandir todo"}
             </button>
           )}
           {pestana === "cotizaciones" && visibles.length > 0 && (
@@ -1358,7 +1401,7 @@ export default function GestionCompras() {
               : <Vacio icono={<PackageCheck size={30} />} titulo="No hay nada que comprar." detalle="El stock del inventario alcanza para todo lo adjudicado a entidades públicas." />
             : pestana === "consolidado"
               ? consolidado.total
-                ? <Vacio icono={!texto && !verGestionados ? <PackageCheck size={30} /> : <Search size={30} />} titulo={texto ? "Ningún proveedor, cotización ni producto calza con la búsqueda." : verGestionados ? "No hay pedidos gestionados." : "No queda nada pendiente: todo está gestionado."} />
+                ? <Vacio icono={!texto && !verGestionados ? <PackageCheck size={30} /> : <Search size={30} />} titulo={texto ? "Ningún proveedor, cotización ni producto calza con la búsqueda." : consDesde || consHasta ? (verGestionados ? "Ningún pedido se gestionó en esas fechas." : "Ningún producto entró al Consolidado en esas fechas.") : verGestionados ? "No hay pedidos gestionados." : "No queda nada pendiente: todo está gestionado."} />
                 : <Vacio icono={<Building2 size={30} />} titulo="Todavía no hay proveedores elegidos." detalle={sinProveedoresListo ? "Falta aplicar la migración 20261106_gestion_compras_proveedores_quiebres.sql." : "En «Por comprar», elige uno o más proveedores para cada producto y aquí aparecerá el consolidado."}>
                     {!sinProveedoresListo && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPestana("compras")} style={{ marginTop: 6 }}><ShoppingCart size={13} /> Ir a Por comprar</button>}
                   </Vacio>
@@ -1453,7 +1496,7 @@ export default function GestionCompras() {
               </thead>
               <tbody>
                 {visibles.map((g) => {
-                  const abierta = !contraidas.includes(g.id);
+                  const abierta = desplegadas.includes(g.id);
                   const razon = g.proveedor.razon_social || `Proveedor ${g.proveedor.id}`;
                   return (
                     <Fragment key={g.id}>
@@ -1474,7 +1517,11 @@ export default function GestionCompras() {
                         <td className="gc-col-cotizaciones">
                           <ChipsCotizaciones ids={g.cotizaciones.slice(0, 8)} />
                           {g.cotizaciones.length > 8 && <span className="gc-sub-inline" title={g.cotizaciones.slice(8).map((id) => `#${id}`).join(" ")}> +{num(g.cotizaciones.length - 8)} más</span>}
-                          <div className="gc-sub">{num(g.cotizaciones.length)} cotizaci{g.cotizaciones.length === 1 ? "ón" : "ones"} · {num(g.productos)} producto{g.productos === 1 ? "" : "s"}</div>
+                          <div className="gc-sub">
+                            {num(g.cotizaciones.length)} cotizaci{g.cotizaciones.length === 1 ? "ón" : "ones"} · {num(g.productos)} producto{g.productos === 1 ? "" : "s"}
+                            {/* (2026-12-18) La fecha por la que filtra el rango: cuándo entraron sus productos. */}
+                            {!g.cerrada && g.dias.length > 0 && <span title="Día en que entraron al Consolidado los productos de esta fila (por esta fecha filtra el rango de fechas)"> · {g.dias.length === 1 ? `ingresó el ${fechaCL(g.dias[0])}` : `ingresos del ${fechaCL(g.dias[0])} al ${fechaCL(g.dias[g.dias.length - 1])}`}</span>}
+                          </div>
                         </td>
                         <td className="gc-num"><span className="gc-falta">{num(g.unidades)}</span></td>
                         <td className="gc-num gc-nowrap gc-fuerte">
