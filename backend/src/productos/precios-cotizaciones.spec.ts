@@ -1,4 +1,4 @@
-import { CambioCatalogo, CotizacionAbierta, ItemCotizacion, cambiosPropuestos, detalleAccion, motivoExclusion, planificarCotizaciones, precioDeLista, redondear, resumenAfectada } from './precios-cotizaciones';
+import { CambioCatalogo, CotizacionAbierta, Grupo, ItemCotizacion, cambiosPropuestos, detalleAccion, motivoExclusion, planificarCotizaciones, precioDeLista, redondear, resumenAfectada } from './precios-cotizaciones';
 
 /* (2026-12-10) Punto 16: un cambio de precio o de costo llega a las cotizaciones abiertas. */
 describe('precios → cotizaciones abiertas', () => {
@@ -157,6 +157,82 @@ describe('precios → cotizaciones abiertas', () => {
       );
       expect(r.cotizaciones).toHaveLength(0);
       expect(r.excluidas.map((x) => x.id).sort()).toEqual([10, 11]);
+    });
+  });
+
+  /* (2026-12-18) Alza momentánea o definitiva: adjudicadas de los últimos 30 días y cotizaciones agregadas a mano. */
+  describe('adjudicadas y agregadas a mano', () => {
+    const soloCosto = [cambio({ ahora: { costo: 1200, lista1: 2000, lista2: 2500, lista3: 0 } })];
+    const conGrupos = (cots: CotizacionAbierta[], items: ItemCotizacion[], grupos: [number, Grupo][], cambios = soloCosto, documentos = new Map<number, string[]>(), verCostos = true) =>
+      planificarCotizaciones(cots, items, cambios, { ahora, documentos, verCostos, grupos: new Map(grupos) });
+    const adjudicada = (extra: Partial<CotizacionAbierta> = {}) => cot({ estado: 'Adjudicada', fecha_adjudicada: '2026-12-01', ...extra });
+
+    it('a la adjudicada solo le cambia el costo, aunque tenga documentos, y viene sin marcar', () => {
+      const r = conGrupos([adjudicada()], [item()], [[10, 'adjudicada']], [cambio()], new Map([[10, ['orden_compra', 'guia_despacho']]]));
+      expect(r.excluidas).toHaveLength(0);
+      const c = r.cotizaciones[0];
+      expect(c).toMatchObject({ grupo: 'adjudicada', solo_costo: true, sugerida: false, adjudicada: '2026-12-01', neto_antes: 4000, neto_despues: 4000, margen_antes: 50, margen_despues: 40 });
+      // El cambio traía además precio nuevo (2000 → 2200): la adjudicada no lo toma.
+      expect(c.lineas[0]).toMatchObject({ precio_despues: null, costo_antes: 1000, costo_despues: 1200 });
+      expect(c.escrituras).toEqual({ items: [{ id: 100, costo: 1200 }], totales: null });
+    });
+
+    it('en la adjudicada el costo se cambia aunque la línea tuviera otro; si ya lo tiene, no hay nada que hacer', () => {
+      const r = conGrupos([adjudicada(), adjudicada({ id: 11, id_licitacion: '11' })], [item({ costo: 870 }), item({ id: 101, licitacion_id: 11, costo: 1200 })], [[10, 'adjudicada'], [11, 'adjudicada']]);
+      expect(r.cotizaciones.map((c) => c.id)).toEqual([10]);
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ costo_antes: 870, costo_despues: 1200 });
+      expect(r.excluidas[0]).toMatchObject({ id: 11 });
+      expect(r.excluidas[0].motivo).toContain('ya tiene ese costo');
+    });
+
+    it('una adjudicada no entra si el cambio es solo de precio o si la persona no ve costos', () => {
+      const soloPrecio = [cambio({ ahora: { costo: 1000, lista1: 2200, lista2: 2500, lista3: 0 } })];
+      expect(conGrupos([adjudicada()], [item()], [[10, 'adjudicada']], soloPrecio)).toEqual({ cotizaciones: [], excluidas: [] });
+      expect(conGrupos([adjudicada()], [item()], [[10, 'adjudicada']], [cambio()], new Map(), false)).toEqual({ cotizaciones: [], excluidas: [] });
+    });
+
+    it('avisa (sin pedir aprobación) si el margen de la adjudicada cae bajo el 20 %', () => {
+      const r = conGrupos([adjudicada()], [item({ valor_unitario: 1400, total: 2800 })], [[10, 'adjudicada']]);
+      expect(r.cotizaciones[0].margen_despues).toBeLessThan(20);
+      expect(r.cotizaciones[0].alerta).toContain('solo cambia el costo');
+    });
+
+    it('la agregada a mano que ya no está abierta se trata como adjudicada: solo costo, y viene marcada', () => {
+      const r = conGrupos([cot({ estado: 'Adjudicada', fecha_adjudicada: '2026-09-01' })], [item({ costo: 950 })], [[10, 'manual']], [cambio()]);
+      expect(r.cotizaciones[0]).toMatchObject({ grupo: 'manual', solo_costo: true, sugerida: true });
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ precio_despues: null, costo_despues: 1200 });
+    });
+
+    it('la agregada a mano que sigue abierta toma el precio de lista y fuerza el costo escrito a mano', () => {
+      const r = conGrupos([cot()], [item({ costo: 1234 })], [[10, 'manual']], [cambio()]);
+      expect(r.cotizaciones[0]).toMatchObject({ grupo: 'manual', solo_costo: false });
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ precio_antes: 2000, precio_despues: 2200, costo_antes: 1234, costo_despues: 1200 });
+      // Sin agregarla a mano, esa misma línea conserva su costo escrito a mano.
+      expect(plan([cot()], [item({ costo: 1234 })]).cotizaciones[0].lineas[0].costo_despues).toBeNull();
+    });
+
+    it('la agregada a mano calza por nombre exacto cuando la línea no tiene SKU', () => {
+      const r = conGrupos([cot()], [item({ sku: null, producto: '  guantés ' })], [[10, 'manual']]);
+      expect(r.cotizaciones[0].lineas[0]).toMatchObject({ costo_despues: 1200 });
+      // Fuera del grupo manual no se calza por nombre.
+      expect(conGrupos([cot()], [item({ sku: null, producto: 'Guantes' })], [])).toEqual({ cotizaciones: [], excluidas: [] });
+    });
+
+    it('explica por qué una agregada a mano no cambia', () => {
+      const sinProducto = conGrupos([cot()], [item({ sku: 'OTRO', producto: 'Otro' })], [[10, 'manual']]);
+      expect(sinProducto.cotizaciones).toHaveLength(0);
+      expect(sinProducto.excluidas[0].motivo).toContain('No tiene el producto');
+      const soloPrecio = [cambio({ ahora: { costo: 1000, lista1: 2200, lista2: 2500, lista3: 0 } })];
+      const cerrada = conGrupos([cot({ estado: 'Perdida' })], [item()], [[10, 'manual']], soloPrecio);
+      expect(cerrada.excluidas[0].motivo).toContain('solo se le puede cambiar el costo');
+    });
+
+    it('las abiertas siguen con su regla aunque haya otros grupos', () => {
+      const r = conGrupos([cot(), adjudicada({ id: 11, id_licitacion: '11' })], [item(), item({ id: 101, licitacion_id: 11 })], [[11, 'adjudicada']], [cambio()]);
+      const abierta = r.cotizaciones.find((c) => c.id === 10)!;
+      expect(abierta).toMatchObject({ grupo: 'abierta', solo_costo: false });
+      expect(abierta.lineas[0]).toMatchObject({ precio_despues: 2200, costo_despues: 1200 });
+      expect(r.cotizaciones.find((c) => c.id === 11)!.grupo).toBe('adjudicada');
     });
   });
 });

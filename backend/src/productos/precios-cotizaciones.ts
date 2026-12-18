@@ -23,9 +23,31 @@
    · Si el margen general cae bajo el 20 % (y no estaba aprobado) la
      cotización se muestra con alerta y NO viene marcada: el estado no se
      cambia solo; quien aplica decide.
-   Funciones puras (sin base de datos) para poder probarlas. */
+   Funciones puras (sin base de datos) para poder probarlas.
+
+   (2026-12-18) Pedido de Ariel, para el alza MOMENTÁNEA y la DEFINITIVA:
+   «mostrar las cotizaciones adjudicadas con un máximo de 30 días retroactivo
+   y dar la opción de seleccionarlas todas o algunas; permitir asociar
+   manualmente otra cotización que no se haya encontrado; cuando se
+   seleccione, modificar el costo de los productos asociados y por ende el
+   valor general de la cotización». Tres grupos:
+   · abierta    → la regla de arriba, sin cambios.
+   · adjudicada → adjudicadas en los últimos 30 días. SOLO el costo: el precio
+                  ya se vendió y no se toca (tampoco los totales), tengan o no
+                  documentos. El costo se cambia aunque la línea tuviera otro
+                  (la persona las elige una a una); vienen SIN marcar.
+   · manual     → la que la persona agrega por su número. Si sigue abierta y
+                  editable vale la regla de las abiertas, pero con el costo
+                  forzado; si no (adjudicada antigua, con documentos, cerrada)
+                  se trata como adjudicada: solo el costo. Una línea sin SKU
+                  se calza por el nombre exacto del producto.
+   El «valor general» que cambia es el margen: sale del costo de las líneas,
+   no hay un total de costo guardado en la cotización. */
 
 export const ESTADOS_ABIERTOS = ['En espera', 'Pendiente Aprobación', 'Pendiente Aprobación Peso'];
+export const ESTADO_ADJUDICADA = 'Adjudicada';
+export const DIAS_ADJUDICADAS = 30;
+export type Grupo = 'abierta' | 'adjudicada' | 'manual';
 export const MARGEN_MINIMO = 20;
 const FACTOR_LISTA_3 = 1.08;
 
@@ -53,6 +75,7 @@ export interface CotizacionAbierta {
   vendedor_nombre?: string | null;
   vendedor_correo?: string | null;
   creado_por?: string | null;
+  fecha_adjudicada?: string | null;
 }
 export interface ItemCotizacion {
   id: number;
@@ -95,6 +118,11 @@ export interface CotizacionPlan {
   margen_despues: number | null;
   alerta: string | null;
   sugerida: boolean;
+  /** De dónde salió: abierta, adjudicada en los últimos 30 días o agregada a mano. */
+  grupo: Grupo;
+  /** Solo se le cambia el costo (el precio y los totales quedan como están). */
+  solo_costo: boolean;
+  adjudicada: string | null;
   /** Lo que se escribe al aplicar. */
   escrituras: { items: { id: number; valor_unitario?: number; total?: number; costo?: number }[]; totales: { total_sin_iva: number; total_iva: number; total_con_iva: number } | null };
 }
@@ -116,6 +144,7 @@ export function redondear(valor: number): number {
 const num = (v: any): number | null => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const clp = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
 const claveSku = (s: any) => String(s ?? '').trim().toUpperCase();
+const claveNombre = (s: any) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
 
 /* Precio neto de una lista como lo toma la cotización: la lista 3 vacía es la lista 2 × 1,08.
    null = no se sabe (el dato no vino). */
@@ -171,10 +200,15 @@ export function planificarCotizaciones(
   cotizaciones: CotizacionAbierta[],
   items: ItemCotizacion[],
   cambios: CambioCatalogo[],
-  opciones: { ahora: Date; documentos: Map<number, string[]>; verCostos: boolean },
+  opciones: { ahora: Date; documentos: Map<number, string[]>; verCostos: boolean; grupos?: Map<number, Grupo> },
 ): { cotizaciones: CotizacionPlan[]; excluidas: CotizacionExcluida[] } {
   const porSku = new Map<string, CambioCatalogo>();
-  for (const c of cambios || []) if (claveSku(c.sku)) porSku.set(claveSku(c.sku), c);
+  const porNombre = new Map<string, CambioCatalogo>();
+  for (const c of cambios || []) {
+    if (!claveSku(c.sku)) continue;
+    porSku.set(claveSku(c.sku), c);
+    if (claveNombre(c.nombre)) porNombre.set(claveNombre(c.nombre), c);
+  }
   const itemsPorCot = new Map<number, ItemCotizacion[]>();
   for (const it of items || []) {
     const id = Number(it.licitacion_id);
@@ -190,16 +224,27 @@ export function planificarCotizaciones(
     const cantidadTotal = todos.reduce((a, it) => a + (Number(it.cantidad) || 0), 0);
     const fpu = cantidadTotal > 0 ? redondear((Number(c.flete_estimado) || 0) / cantidadTotal) : 0;
 
+    // De qué grupo es: de eso depende qué se le puede cambiar.
+    const grupo: Grupo = opciones.grupos?.get(Number(c.id)) ?? 'abierta';
+    const motivo = motivoExclusion(c, opciones.documentos.get(Number(c.id)) || [], opciones.ahora);
+    const soloCosto = grupo === 'adjudicada' || (grupo === 'manual' && motivo != null);
+    const forzarCosto = grupo !== 'abierta';
+
     // Líneas de la cotización a las que de verdad les toca algún cambio.
     type Toque = { it: ItemCotizacion; cambio: CambioCatalogo; precio: { antes: number; ahora: number } | null; costo: { antes: number; ahora: number } | null; sinLista: boolean };
     const toques: Toque[] = [];
+    let tieneProducto = false;
     for (const it of todos) {
-      const cambio = porSku.get(claveSku(it.sku));
+      // La agregada a mano calza además por nombre exacto cuando la línea no trae SKU.
+      const cambio = porSku.get(claveSku(it.sku)) || (grupo === 'manual' && !claveSku(it.sku) ? porNombre.get(claveNombre(it.producto)) : undefined);
       if (!cambio) continue;
+      tieneProducto = true;
       let precio: Toque['precio'] = null;
       let sinLista = false;
       const algunaLista = (['lista1', 'lista2', 'lista3'] as const).some((k) => num(cambio.antes[k]) != null && num(cambio.ahora[k]) != null && num(cambio.antes[k]) !== num(cambio.ahora[k]));
-      if (lista) {
+      if (soloCosto) {
+        // El precio ya se vendió (o el negocio está en curso): no se mira.
+      } else if (lista) {
         const a = precioDeLista(cambio.antes, lista);
         const b = precioDeLista(cambio.ahora, lista);
         if (a != null && b != null && a !== b && b > 0) precio = { antes: a, ahora: b };
@@ -214,14 +259,25 @@ export function planificarCotizaciones(
       }
       if (precio || costo || sinLista) toques.push({ it, cambio, precio, costo, sinLista });
     }
-    if (!toques.length) continue;
-
     const codigo = String(c.id_licitacion || c.id);
     const cliente = String(c.nombre_entidad || '');
     const estado = String(c.estado || '');
+    if (!toques.length) {
+      // Solo la que la persona agregó a mano merece explicación; las demás simplemente no aplican.
+      if (grupo === 'manual') {
+        excluidas.push({
+          id: Number(c.id), codigo, cliente, estado, skus: [],
+          motivo: !tieneProducto
+            ? `No tiene ${(cambios || []).length === 1 ? 'el producto' : 'ninguno de estos productos'} (se busca por SKU, o por el nombre exacto si la línea no tiene SKU).`
+            : soloCosto
+              ? `Está «${estado || 'sin estado'}»${motivo && ESTADOS_ABIERTOS.includes(estado) ? ' y ya no se puede editar' : ''}: solo se le puede cambiar el costo, y este cambio no trae un costo nuevo${opciones.verCostos ? '' : ' (o tu perfil no ve costos)'}.`
+              : 'Tiene el producto, pero el cambio no le toca ninguna línea.',
+        });
+      }
+      continue;
+    }
     const skus = [...new Set(toques.map((t) => String(t.it.sku || '').trim()))];
-    const motivo = motivoExclusion(c, opciones.documentos.get(Number(c.id)) || [], opciones.ahora);
-    if (motivo) {
+    if (motivo && grupo === 'abierta') {
       excluidas.push({ id: Number(c.id), codigo, cliente, estado, motivo, skus });
       continue;
     }
@@ -244,7 +300,11 @@ export function planificarCotizaciones(
       }
       const costoLinea = num(it.costo);
       if (t.costo) {
-        if (costoLinea == null || costoLinea === 0 || Math.abs(costoLinea - t.costo.antes) <= 0.5) costoNuevo = t.costo.ahora;
+        if (forzarCosto) {
+          // Adjudicada o agregada a mano: la persona la eligió, el costo se cambia aunque fuera otro.
+          if (costoLinea != null && Math.abs(costoLinea - t.costo.ahora) <= 0.5) notas.push('ya tiene ese costo');
+          else costoNuevo = t.costo.ahora;
+        } else if (costoLinea == null || costoLinea === 0 || Math.abs(costoLinea - t.costo.antes) <= 0.5) costoNuevo = t.costo.ahora;
         else notas.push(`costo de la línea escrito a mano (${clp(costoLinea)}): no se toca`);
       }
       const sku = String(it.sku || '').trim();
@@ -294,9 +354,14 @@ export function planificarCotizaciones(
     const margen = (venta: number, costo: number) => (venta > 0 ? Math.round(((venta - costo) / venta) * 1000) / 10 : null);
     const margenAntes = opciones.verCostos ? margen(ventaAntes, costoAntes) : null;
     const margenDespues = opciones.verCostos ? margen(ventaDespues, costoDespues) : null;
-    const alerta = margenDespues != null && margenDespues < MARGEN_MINIMO && !(margenAntes != null && margenAntes < MARGEN_MINIMO) && c.margen_aprobado !== true
-      ? `El margen general quedaría en ${margenDespues.toLocaleString('es-CL')} % (bajo el ${MARGEN_MINIMO} %): necesitaría aprobación. El estado no se cambia solo.`
-      : null;
+    const bajaDelMinimo = margenDespues != null && margenDespues < MARGEN_MINIMO && !(margenAntes != null && margenAntes < MARGEN_MINIMO);
+    const alerta = !bajaDelMinimo
+      ? null
+      : soloCosto
+        ? `El margen general quedaría en ${margenDespues!.toLocaleString('es-CL')} % (bajo el ${MARGEN_MINIMO} %). El precio ya está comprometido: solo cambia el costo.`
+        : c.margen_aprobado !== true
+          ? `El margen general quedaría en ${margenDespues!.toLocaleString('es-CL')} % (bajo el ${MARGEN_MINIMO} %): necesitaría aprobación. El estado no se cambia solo.`
+          : null;
     const cambiaPrecio = lineas.some((l) => l.precio_despues != null);
     const iva = Math.round(netoDespues * 0.19);
     salida.push({
@@ -317,7 +382,11 @@ export function planificarCotizaciones(
       margen_antes: margenAntes,
       margen_despues: margenDespues,
       alerta,
-      sugerida: !alerta,
+      // Las adjudicadas vienen sin marcar (se eligen todas o algunas); la agregada a mano ya fue elegida.
+      sugerida: grupo === 'adjudicada' ? false : grupo === 'manual' ? true : !alerta,
+      grupo,
+      solo_costo: soloCosto,
+      adjudicada: c.fecha_adjudicada || null,
       escrituras: {
         items: [...nuevo.entries()].map(([id, e]) => ({ id, ...e })),
         totales: cambiaPrecio ? { total_sin_iva: netoDespues, total_iva: iva, total_con_iva: netoDespues + iva } : null,
@@ -377,6 +446,7 @@ export function resumenAfectada(c: CotizacionPlan) {
     codigo: c.codigo,
     cliente: c.cliente || c.nombre,
     estado: c.estado,
+    grupo: c.grupo,
     tipo: c.tipo,
     vendedor: c.vendedor,
     lineas: c.lineas.length,
