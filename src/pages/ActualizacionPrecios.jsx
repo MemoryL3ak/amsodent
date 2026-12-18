@@ -1432,15 +1432,15 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
   const periodo = String(d.dias ?? dias) === "0" ? "todas" : (DIAS_COTIZACIONES.find((x) => x.value === String(d.dias ?? dias))?.label || "").toLowerCase();
   const otras = Number(d.excluidas) || 0;
   const notaOtras = otras > 0
-    ? `${otras === 1 ? "Otra cotización abierta tiene" : `Otras ${otras} cotizaciones abiertas tienen`} ${cambios.length === 1 ? "el producto" : "estos productos"} y no cambia${otras === 1 ? "" : "n"}: ya ${otras === 1 ? "tiene" : "tienen"} documentos, ${otras === 1 ? "cerró" : "cerraron"} en Mercado Público o su precio o costo se puso a mano.`
+    ? `${otras === 1 ? "Otra cotización tiene" : `Otras ${otras} cotizaciones tienen`} ${cambios.length === 1 ? "el producto" : "estos productos"} y no cambia${otras === 1 ? "" : "n"}: ya ${otras === 1 ? "tiene" : "tienen"} documentos, ${otras === 1 ? "cerró" : "cerraron"} en Mercado Público, su precio o costo se puso a mano o ya ${otras === 1 ? "tiene" : "tienen"} ese costo.`
     : "";
   const notaSku = d.sin_sku ? ` ${d.sin_sku} producto${d.sin_sku === 1 ? "" : "s"} sin SKU no se ${d.sin_sku === 1 ? "busca" : "buscan"} en las cotizaciones.` : "";
-  const alcance = `Se revisan solo las abiertas (En espera y Pendiente Aprobación)${periodo === "todas" ? "" : `, creadas en ${periodo === "último año" ? "el" : "los"} ${periodo}`}.`;
+  const alcance = `Se revisan las abiertas (En espera y Pendiente Aprobación)${periodo === "todas" ? "" : `, creadas en ${periodo === "último año" ? "el" : "los"} ${periodo}`}${conMargen ? ` y, si cambia el costo, las adjudicadas en los últimos ${d.adjudicadas_dias || 30} días (a esas solo se les cambia el costo)` : ""}.`;
 
   if (!cots.length) {
     return (
       <span className="pcot-previa pcot-previa-ok">
-        <span className="pcot-previa-titulo"><CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: 2 }} /> Esta modificación no cambia {conMargen ? "el margen de" : ""} ninguna cotización abierta.</span>
+        <span className="pcot-previa-titulo"><CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: 2 }} /> Esta modificación no cambia {conMargen ? "el margen de" : ""} ninguna cotización abierta{conMargen ? " ni adjudicada reciente" : ""}.</span>
         <span className="pcot-previa-nota">{notaOtras} {alcance}{notaSku}</span>
       </span>
     );
@@ -1459,7 +1459,8 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
               <span className="pcot-previa-quien">
                 <Link to={`/detalle/${c.id}`} target="_blank" rel="noreferrer" className="table-link" style={{ fontWeight: 700 }}>#{c.codigo}</Link>
                 {" "}{c.cliente || "Sin cliente"}
-                <span style={{ color: "#64748b" }}> · {c.estado}{c.vendedor ? ` · ${quien(c.vendedor)}` : ""}</span>
+                {c.grupo === "adjudicada" && <span className="pcot-chip">Adjudicada</span>}
+                <span style={{ color: "#64748b" }}> · {c.grupo === "adjudicada" ? "solo costo" : c.estado}{c.vendedor ? ` · ${quien(c.vendedor)}` : ""}</span>
               </span>
               <span className="pcot-previa-margen" style={{ color: c.alerta ? "#b91c1c" : baja ? "#b45309" : "#166534" }} title={c.alerta || undefined}>
                 {conMargen && c.margen_antes != null
@@ -1471,7 +1472,7 @@ function CotizacionesAfectadas({ cambios, onEstado }) {
         })}
       </span>
       <span className="pcot-previa-nota">
-        Las cotizaciones no cambian solas: al confirmar se abre la lista para elegir cuáles actualizar. {notaOtras} {alcance}{notaSku}
+        Las cotizaciones no cambian solas: al confirmar se abre la lista para elegir cuáles actualizar (todas o algunas) y agregar otra a mano. {notaOtras} {alcance}{notaSku}
       </span>
     </span>
   );
@@ -1484,13 +1485,122 @@ function AvisoCotizaciones({ lista, onRevisar, onDescartar }) {
       <Tags size={16} style={{ flexShrink: 0 }} />
       <div className="pcot-aviso-texto">
         Cambiaste el precio o el costo de <b>{lista.length} producto{lista.length === 1 ? "" : "s"}</b>
-        {momentaneas ? ` (${momentaneas === 1 ? "uno" : momentaneas} con alza de costo momentánea)` : ""}. Las cotizaciones abiertas que {lista.length === 1 ? "lo" : "los"} tienen
+        {momentaneas ? ` (${momentaneas === 1 ? "uno" : momentaneas} con alza de costo momentánea)` : ""}. Las cotizaciones que {lista.length === 1 ? "lo" : "los"} tienen (abiertas y adjudicadas en los últimos 30 días)
         no cambian solas: simula para ver cuáles se actualizarían.
       </div>
       <div className="pcot-aviso-botones">
         <button type="button" className="btn btn-primary btn-sm" onClick={onRevisar}>Simular en cotizaciones</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onDescartar} title="Olvidar estos cambios: las cotizaciones quedan como están">Descartar</button>
       </div>
+    </div>
+  );
+}
+
+/* (2026-12-18) Pedido de Ariel para el alza momentánea y la definitiva: además de
+   las abiertas, «mostrar las cotizaciones adjudicadas con un máximo de 30 días
+   retroactivo y dar la opción de seleccionarlas todas o algunas», y «permitir
+   asociar manualmente otra cotización que no se haya encontrado». A esas solo
+   se les cambia el costo de la línea (y con él el margen de la cotización). */
+const fechaDia = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+
+function TarjetaCotizacion({ c, marcada, onAlternar, verCostos, aplicando, onQuitar }) {
+  return (
+    <div className={`pcot-cot${marcada ? "" : " pcot-apagada"}`}>
+      <div className="pcot-cot-cabeza">
+        <input type="checkbox" checked={marcada} onChange={onAlternar} disabled={aplicando} aria-label={`Actualizar la cotización ${c.codigo}`} style={{ marginTop: 3 }} />
+        <div className="pcot-cot-titulo">
+          <Link to={`/detalle/${c.id}`} target="_blank" rel="noreferrer" className="table-link" style={{ fontWeight: 700 }}>#{c.codigo}</Link>
+          {" "}{c.cliente || c.nombre || "Sin cliente"}
+          {c.solo_costo && <span className="pcot-chip" title="El precio ya está comprometido: solo cambia el costo de la línea y, con él, el margen de la cotización">Solo costo</span>}
+          <div style={textoSuave}>
+            {c.estado}{c.grupo !== "abierta" && c.adjudicada ? ` el ${fechaDia(c.adjudicada)}` : ""} · {c.tipo === "particular" ? "Particular" : "Mercado Público"} · {c.lista ? `Lista ${c.lista}` : "sin lista"}
+            {c.vendedor ? ` · ${quien(c.vendedor)}` : ""}{c.creada ? ` · creada ${fechaCorta(c.creada)}` : ""}
+          </div>
+        </div>
+        <div className="pcot-cot-montos">
+          <span>Neto {clp(c.neto_antes)}{c.cambia_total ? <> → <b>{clp(c.neto_despues)}</b></> : " (igual)"}</span>
+          {verCostos && c.margen_antes != null && <span>Margen {pct(c.margen_antes)} → <b>{pct(c.margen_despues)}</b></span>}
+        </div>
+        {onQuitar && <button type="button" className="btn btn-ghost btn-sm" onClick={onQuitar} disabled={aplicando} title="Quitarla de la lista" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><X size={13} /> Quitar</button>}
+      </div>
+      {c.alerta && <div className="pcot-alerta" style={{ marginTop: 6, fontSize: 12.5 }}><AlertTriangle size={13} style={{ verticalAlign: "-2px" }} /> {c.alerta}</div>}
+      <div style={{ overflowX: "auto" }}>
+        <table className="pcot-lineas">
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th style={{ textAlign: "right" }}>Cant.</th>
+              <th style={{ textAlign: "right" }}>Precio neto</th>
+              {verCostos && <th style={{ textAlign: "right" }}>Costo</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {c.lineas.map((l) => (
+              <tr key={l.item_id}>
+                <td>
+                  <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{l.sku}</span> {l.producto}
+                  {l.nota && <div className="pcot-omitida">{l.nota}</div>}
+                </td>
+                <td style={{ textAlign: "right" }}>{num(l.cantidad)}</td>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{l.precio_despues != null ? <>{clp(l.precio_antes)} → <b>{clp(l.precio_despues)}</b></> : <span className="pcot-omitida">{clp(l.precio_antes)} (igual)</span>}</td>
+                {verCostos && <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{l.costo_despues != null ? <>{clp(l.costo_antes)} → <b>{clp(l.costo_despues)}</b></> : <span className="pcot-omitida">igual</span>}</td>}
+              </tr>
+            ))}
+            {c.omitidas.map((o, i) => (
+              <tr key={`o${i}`} className="pcot-omitida">
+                <td colSpan={verCostos ? 4 : 3}><span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{o.sku}</span> {o.producto}: {o.motivo}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/* Buscador para agregar a mano una cotización que la búsqueda no trajo. */
+function AgregarCotizacion({ enLista, onAgregar, deshabilitado }) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState({ q: "", lista: [], error: "" });
+  const texto = q.trim();
+  useEffect(() => {
+    if (texto.length < 2) return undefined;
+    let vivo = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.get(`/precios-sheet/cotizaciones/buscar?q=${encodeURIComponent(texto)}`);
+        if (vivo) setRes({ q: texto, lista: r?.cotizaciones || [], error: "" });
+      } catch (e) {
+        if (vivo) setRes({ q: texto, lista: [], error: e?.message || "No se pudo buscar." });
+      }
+    }, 350);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [texto]);
+  const activo = texto.length >= 2;
+  const buscando = activo && res.q !== texto;
+  const lista = activo && !buscando ? res.lista : [];
+  return (
+    <div className="pcot-agregar">
+      <span style={{ position: "relative", display: "block" }}>
+        <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
+        <input className="input" value={q} onChange={(e) => setQ(e.target.value)} disabled={deshabilitado} placeholder="N° de cotización, código de Mercado Público o cliente…" aria-label="Buscar una cotización para agregarla" style={{ width: "100%", paddingLeft: 30 }} />
+      </span>
+      {buscando && <div style={{ ...textoSuave, marginTop: 6 }}><Loader2 size={13} className="spin" style={{ verticalAlign: "-2px" }} /> Buscando…</div>}
+      {activo && !buscando && res.error && <div className="pcot-alerta" style={{ marginTop: 6, fontSize: 12.5 }}>{res.error}</div>}
+      {activo && !buscando && !res.error && lista.length === 0 && <div style={{ ...textoSuave, marginTop: 6 }}>Ninguna cotización calza con «{texto}».</div>}
+      {lista.length > 0 && (
+        <div className="pcot-resultados" role="listbox" aria-label="Cotizaciones encontradas">
+          {lista.map((c) => {
+            const ya = enLista.has(c.id);
+            return (
+              <button key={c.id} type="button" role="option" aria-selected={false} className="pcot-resultado" disabled={ya || deshabilitado} onClick={() => { onAgregar(c); setQ(""); }}>
+                <span className="pcot-resultado-quien"><b>#{c.codigo}</b> {c.cliente || "Sin cliente"}</span>
+                <span className="pcot-omitida">{c.estado}{c.adjudicada ? ` el ${fechaDia(c.adjudicada)}` : ""}{ya ? " · ya está en la lista" : ""}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -1503,22 +1613,29 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
   const [elegidas, setElegidas] = useState(() => new Set());
   const [confirmar, setConfirmar] = useState(false);
   const [resultado, setResultado] = useState(null);
+  // (2026-12-18) Cotizaciones agregadas a mano: { id, codigo, cliente, estado }.
+  const [manuales, setManuales] = useState([]);
+  const vistas = useRef(new Set()); // las de la simulación anterior: conservan lo que la persona marcó
   const cambios = useMemo(() => lista.map((x) => ({ producto_id: x.producto_id, antes: x.antes, ...(x.linea_id ? { linea_id: x.linea_id } : {}) })), [lista]);
+  const idsManuales = useMemo(() => manuales.map((m) => m.id), [manuales]);
 
   const simular = useCallback(async () => {
     setCargando(true);
     setResultado(null);
     try {
-      const r = await api.post("/precios-sheet/cotizaciones/simular", { cambios, dias: Number(dias) });
+      const r = await api.post("/precios-sheet/cotizaciones/simular", { cambios, dias: Number(dias), manuales: idsManuales });
       setSim(r);
-      setElegidas(new Set((r?.cotizaciones || []).filter((c) => c.sugerida).map((c) => c.id)));
+      // Las que ya estaban conservan su marca; las nuevas llegan con la sugerida (las adjudicadas, sin marcar).
+      const antes = vistas.current;
+      vistas.current = new Set((r?.cotizaciones || []).map((c) => c.id));
+      setElegidas((prev) => new Set((r?.cotizaciones || []).filter((c) => (antes.has(c.id) ? prev.has(c.id) : c.sugerida)).map((c) => c.id)));
     } catch (e) {
       setSim(null);
       setToast({ type: "error", message: e?.message || "No se pudo simular la actualización de cotizaciones." });
     } finally {
       setCargando(false);
     }
-  }, [cambios, dias, setToast]);
+  }, [cambios, dias, idsManuales, setToast]);
   useEffect(() => { simular(); }, [simular]);
 
   async function aplicar() {
@@ -1526,7 +1643,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
     setAplicando(true);
     try {
       const seleccion = (sim?.cotizaciones || []).filter((c) => elegidas.has(c.id)).map((c) => ({ id: c.id, huella: c.huella }));
-      const r = await api.post("/precios-sheet/cotizaciones/aplicar", { cambios, dias: Number(dias), seleccion });
+      const r = await api.post("/precios-sheet/cotizaciones/aplicar", { cambios, dias: Number(dias), seleccion, manuales: idsManuales });
       setResultado(r);
       setToast({ type: r?.errores?.length ? "warning" : "success", message: r?.mensaje || "Cotizaciones actualizadas." });
       if (!r?.errores?.length) onAplicado();
@@ -1539,21 +1656,31 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
   }
 
   const cots = sim?.cotizaciones || [];
-  const excluidas = sim?.excluidas || [];
+  const porId = new Map(cots.map((c) => [c.id, c]));
+  const idsAMano = new Set(idsManuales);
+  const excluidas = (sim?.excluidas || []).filter((x) => !idsAMano.has(x.id));
+  const motivoDe = new Map((sim?.excluidas || []).map((x) => [x.id, x.motivo]));
+  const enLista = new Set([...cots.map((c) => c.id), ...idsManuales]);
+  const diasAdj = sim?.adjudicadas_dias || 30;
   const alternar = (id) => setElegidas((prev) => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
+  const marcarGrupo = (grupo, marcar) => setElegidas((prev) => { const s = new Set(prev); for (const c of grupo) { if (marcar) s.add(c.id); else s.delete(c.id); } return s; });
+  const soloCostoElegidas = cots.filter((c) => elegidas.has(c.id) && c.solo_costo).length;
   const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 5 };
+  const GRUPOS = [
+    { clave: "abierta", titulo: "Abiertas", ayuda: "En espera o pendientes de aprobación. Las que quedarían con margen bajo el 20 % vienen sin marcar: revísalas antes." },
+    { clave: "adjudicada", titulo: `Adjudicadas en los últimos ${diasAdj} días`, ayuda: "Solo cambia el costo de la línea y, con él, el margen de la cotización: el precio vendido no se toca. Vienen sin marcar: elige todas o algunas." },
+  ];
 
   return createPortal(
     <>
     <div onClick={() => !aplicando && onCerrar()} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.5)", zIndex: 11050, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div role="dialog" aria-modal="true" aria-label="Actualizar cotizaciones abiertas" onClick={(e) => e.stopPropagation()} style={{ width: 920, maxWidth: "100%", maxHeight: "92vh", display: "flex", flexDirection: "column", background: "var(--surface)", borderRadius: "var(--radius-lg)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
+      <div role="dialog" aria-modal="true" aria-label="Llevar los cambios a las cotizaciones" onClick={(e) => e.stopPropagation()} style={{ width: 920, maxWidth: "100%", maxHeight: "92vh", display: "flex", flexDirection: "column", background: "var(--surface)", borderRadius: "var(--radius-lg)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
         <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
           <div style={{ minWidth: 0 }}>
-            <strong style={{ fontSize: 15 }}>Llevar los cambios a las cotizaciones abiertas</strong>
+            <strong style={{ fontSize: 15 }}>Llevar los cambios a las cotizaciones</strong>
             <div style={textoSuave}>
-              Simulación: <b>todavía no se ha cambiado ninguna cotización</b>. Se revisan las cotizaciones en «En espera», «Pendiente Aprobación» y «Pendiente Aprobación Peso»
-              que tienen {lista.length === 1 ? "el producto" : `alguno de los ${lista.length} productos`}. Una línea cambia de precio solo si tenía el precio de lista anterior
-              {verCostos ? ", y de costo solo si tenía el costo anterior" : ""}; lo puesto a mano no se toca.
+              Simulación: <b>todavía no se ha cambiado ninguna cotización</b>. Se revisan las abiertas («En espera», «Pendiente Aprobación» y «Pendiente Aprobación Peso»){verCostos ? ` y las adjudicadas en los últimos ${diasAdj} días` : ""} que tienen {lista.length === 1 ? "el producto" : `alguno de los ${lista.length} productos`}. En una abierta, la línea cambia de precio solo si tenía el precio de lista anterior
+              {verCostos ? ", y de costo solo si tenía el costo anterior; en una adjudicada solo cambia el costo" : ""}.
             </div>
           </div>
           <button type="button" className="btn btn-ghost" onClick={onCerrar} disabled={aplicando} style={{ padding: 6, flexShrink: 0 }} title="Cerrar"><X size={16} /></button>
@@ -1561,7 +1688,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
         <div style={{ padding: "12px 18px", overflow: "auto", flex: "1 1 auto", fontSize: 13 }}>
           <div className="pcot-controles">
             <div style={{ flex: "0 1 220px", minWidth: 0 }}>
-              <span style={etiqueta}>Cotizaciones creadas</span>
+              <span style={etiqueta}>Abiertas creadas</span>
               <DropdownSelect value={String(dias)} onChange={(v) => setDias(String(v))} minWidth={200} style={{ width: "100%" }} options={DIAS_COTIZACIONES} disabled={cargando || aplicando} />
             </div>
             <button type="button" className="btn btn-secondary" onClick={simular} disabled={cargando || aplicando} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -1569,7 +1696,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
             </button>
             {sim && (
               <span style={{ ...textoSuave, flex: "1 1 240px" }}>
-                {num(sim.revisadas)} cotizaciones abiertas revisadas · {num(cots.length)} se pueden actualizar · {num(excluidas.length)} quedan fuera
+                {num(sim.revisadas)} abiertas{sim.adjudicadas_revisadas ? ` y ${num(sim.adjudicadas_revisadas)} adjudicadas` : ""} revisadas · {num(cots.length)} se pueden actualizar · {num(excluidas.length)} quedan fuera
                 {sim.sin_sku ? ` · ${sim.sin_sku} producto(s) sin SKU no se buscan` : ""}
               </span>
             )}
@@ -1583,71 +1710,62 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
 
           {cargando && !sim && <div style={{ padding: "30px 0", textAlign: "center", color: "var(--text-muted)" }}><Loader2 size={16} className="spin" /> Simulando…</div>}
           {sim && cots.length === 0 && (
-            <Aviso tipo="ok">Ninguna cotización abierta se actualizaría con estos cambios{excluidas.length ? " (las que tienen estos productos quedan fuera; el motivo está abajo)" : ""}.</Aviso>
+            <Aviso tipo="ok">Ninguna cotización se actualizaría con estos cambios{excluidas.length ? " (las que tienen estos productos quedan fuera; el motivo está abajo)" : ""}. Si falta alguna, agrégala abajo.</Aviso>
           )}
 
-          {cots.length > 0 && (
-            <>
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "2px 0 8px" }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: 600 }}>
-                  <input type="checkbox" checked={elegidas.size === cots.length} onChange={(e) => setElegidas(e.target.checked ? new Set(cots.map((c) => c.id)) : new Set())} disabled={aplicando} />
-                  Marcar todas
-                </label>
-                <span style={textoSuave}>Las que quedarían con margen bajo el 20 % vienen sin marcar: revísalas antes.</span>
+          {sim && GRUPOS.map((g) => {
+            const del = cots.filter((c) => c.grupo === g.clave);
+            if (!del.length) {
+              // Sin adjudicadas que cambiar se dice igual, para que se sepa que se buscaron.
+              return g.clave === "adjudicada" && verCostos && cots.length > 0
+                ? <div key={g.clave} className="pcot-grupo-vacio">{g.titulo}: {sim.adjudicadas_revisadas ? `ninguna de las ${num(sim.adjudicadas_revisadas)} revisadas cambiaría de costo` : "no se revisan porque este cambio no trae un costo nuevo"}.</div>
+                : null;
+            }
+            const todas = del.every((c) => elegidas.has(c.id));
+            return (
+              <section key={g.clave} className="pcot-grupo" data-grupo={g.clave}>
+                <div className="pcot-grupo-cabeza">
+                  <strong>{g.titulo}</strong>
+                  <span className="pcot-grupo-n">{num(del.filter((c) => elegidas.has(c.id)).length)} de {num(del.length)}</span>
+                  <label className="pcot-grupo-todas">
+                    <input type="checkbox" checked={todas} onChange={(e) => marcarGrupo(del, e.target.checked)} disabled={aplicando} />
+                    Marcar todas
+                  </label>
+                  <span className="pcot-grupo-ayuda">{g.ayuda}</span>
+                </div>
+                <div className="pcot-lista">
+                  {del.map((c) => <TarjetaCotizacion key={c.id} c={c} marcada={elegidas.has(c.id)} onAlternar={() => alternar(c.id)} verCostos={verCostos} aplicando={aplicando} />)}
+                </div>
+              </section>
+            );
+          })}
+
+          {sim && (
+            <section className="pcot-grupo" data-grupo="manual">
+              <div className="pcot-grupo-cabeza">
+                <strong>Agregar otra cotización</strong>
+                <span className="pcot-grupo-ayuda">Si falta alguna —adjudicada hace más de {diasAdj} días, con el costo escrito a mano…—, búscala y agrégala: se le cambia el costo de {lista.length === 1 ? "este producto" : "estos productos"}.</span>
               </div>
-              <div className="pcot-lista">
-                {cots.map((c) => (
-                  <div key={c.id} className={`pcot-cot${elegidas.has(c.id) ? "" : " pcot-apagada"}`}>
-                    <div className="pcot-cot-cabeza">
-                      <input type="checkbox" checked={elegidas.has(c.id)} onChange={() => alternar(c.id)} disabled={aplicando} aria-label={`Actualizar la cotización ${c.codigo}`} style={{ marginTop: 3 }} />
-                      <div className="pcot-cot-titulo">
-                        <Link to={`/detalle/${c.id}`} target="_blank" rel="noreferrer" className="table-link" style={{ fontWeight: 700 }}>#{c.codigo}</Link>
-                        {" "}{c.cliente || c.nombre || "Sin cliente"}
-                        <div style={textoSuave}>
-                          {c.estado} · {c.tipo === "particular" ? "Particular" : "Mercado Público"} · {c.lista ? `Lista ${c.lista}` : "sin lista"}
-                          {c.vendedor ? ` · ${quien(c.vendedor)}` : ""}{c.creada ? ` · creada ${fechaCorta(c.creada)}` : ""}
+              <AgregarCotizacion enLista={enLista} deshabilitado={cargando || aplicando} onAgregar={(c) => setManuales((prev) => (prev.some((m) => m.id === c.id) ? prev : [...prev, { id: c.id, codigo: c.codigo, cliente: c.cliente, estado: c.estado }]))} />
+              {manuales.length > 0 && (
+                <div className="pcot-lista" style={{ marginTop: 8 }}>
+                  {manuales.map((m) => {
+                    const quitar = () => setManuales((prev) => prev.filter((x) => x.id !== m.id));
+                    const c = porId.get(m.id);
+                    if (c) return <TarjetaCotizacion key={m.id} c={c} marcada={elegidas.has(c.id)} onAlternar={() => alternar(c.id)} verCostos={verCostos} aplicando={aplicando} onQuitar={quitar} />;
+                    return (
+                      <div key={m.id} className="pcot-cot pcot-apagada pcot-manual-fuera">
+                        <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                          <Link to={`/detalle/${m.id}`} target="_blank" rel="noreferrer" className="table-link" style={{ fontWeight: 700 }}>#{m.codigo}</Link> {m.cliente || "Sin cliente"} <span className="pcot-omitida">({m.estado})</span>
+                          <div className="pcot-alerta" style={{ fontSize: 12.5, marginTop: 2 }}>{cargando ? "Revisando…" : motivoDe.get(m.id) || "No cambia con esta modificación."}</div>
                         </div>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={quitar} disabled={aplicando} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><X size={13} /> Quitar</button>
                       </div>
-                      <div className="pcot-cot-montos">
-                        <span>Neto {clp(c.neto_antes)}{c.cambia_total ? <> → <b>{clp(c.neto_despues)}</b></> : " (igual)"}</span>
-                        {verCostos && c.margen_antes != null && <span>Margen {pct(c.margen_antes)} → <b>{pct(c.margen_despues)}</b></span>}
-                      </div>
-                    </div>
-                    {c.alerta && <div className="pcot-alerta" style={{ marginTop: 6, fontSize: 12.5 }}><AlertTriangle size={13} style={{ verticalAlign: "-2px" }} /> {c.alerta}</div>}
-                    <div style={{ overflowX: "auto" }}>
-                      <table className="pcot-lineas">
-                        <thead>
-                          <tr>
-                            <th>Producto</th>
-                            <th style={{ textAlign: "right" }}>Cant.</th>
-                            <th style={{ textAlign: "right" }}>Precio neto</th>
-                            {verCostos && <th style={{ textAlign: "right" }}>Costo</th>}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {c.lineas.map((l) => (
-                            <tr key={l.item_id}>
-                              <td>
-                                <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{l.sku}</span> {l.producto}
-                                {l.nota && <div className="pcot-omitida">{l.nota}</div>}
-                              </td>
-                              <td style={{ textAlign: "right" }}>{num(l.cantidad)}</td>
-                              <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{l.precio_despues != null ? <>{clp(l.precio_antes)} → <b>{clp(l.precio_despues)}</b></> : <span className="pcot-omitida">{clp(l.precio_antes)} (igual)</span>}</td>
-                              {verCostos && <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{l.costo_despues != null ? <>{clp(l.costo_antes)} → <b>{clp(l.costo_despues)}</b></> : <span className="pcot-omitida">igual</span>}</td>}
-                            </tr>
-                          ))}
-                          {c.omitidas.map((o, i) => (
-                            <tr key={`o${i}`} className="pcot-omitida">
-                              <td colSpan={verCostos ? 4 : 3}><span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{o.sku}</span> {o.producto}: {o.motivo}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
 
           {excluidas.length > 0 && (
@@ -1664,7 +1782,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
             </details>
           )}
           <div style={{ ...textoSuave, marginTop: 10 }}>
-            Adjudicadas, perdidas y demás cerradas nunca se tocan. Si alguien tiene abierta una de estas cotizaciones en el detalle, que la recargue antes de guardar.
+            Perdidas, desiertas y demás cerradas no se buscan; a una adjudicada nunca se le cambia el precio. Si alguien tiene abierta una de estas cotizaciones en el detalle, que la recargue antes de guardar.
           </div>
         </div>
         <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
@@ -1678,7 +1796,7 @@ function ModalCotizaciones({ lista, verCostos, onCerrar, onAplicado, setToast })
       <ConfirmModal
         open={confirmar}
         title="Actualizar cotizaciones"
-        message={`Se cambiarán ${elegidas.size} cotización(es) tal como se ve en la simulación: precio y costo de las líneas marcadas y sus totales. Queda anotado en el historial de acciones de cada una. ¿Seguir?`}
+        message={`Se cambiarán ${elegidas.size} cotización(es) tal como se ve en la simulación: precio y costo de las líneas marcadas y sus totales.${soloCostoElegidas ? ` En ${soloCostoElegidas === 1 ? "una" : soloCostoElegidas} de ellas (adjudicada o ya en curso) solo cambia el costo, y con él su margen.` : ""} Queda anotado en el historial de acciones de cada una. ¿Seguir?`}
         confirmText="Actualizar"
         onCancel={() => setConfirmar(false)}
         onConfirm={aplicar}

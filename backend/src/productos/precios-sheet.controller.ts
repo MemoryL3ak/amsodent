@@ -100,11 +100,17 @@ export class PreciosSheetController {
 
   @Post('cotizaciones/simular')
   async simularCotizaciones(@Body() body: any, @Req() req: any) {
-    return this.cotizaciones.simular(body?.cambios, body?.dias, await this.verCostos(req));
+    return this.cotizaciones.simular(body?.cambios, body?.dias, await this.verCostos(req), body?.manuales);
+  }
+
+  // (2026-12-18) «Agregar otra cotización» a la lista: la busca por número, código o cliente.
+  @Get('cotizaciones/buscar')
+  buscarCotizaciones(@Query('q') q?: string) {
+    return this.cotizaciones.buscar(q);
   }
 
   @Post('cotizaciones/aplicar')
   async aplicarCotizaciones(@Body() body: any, @Req() req: any) {
-    return this.cotizaciones.aplicar(body?.cambios, body?.dias, body?.seleccion, this.usuario(req), await this.verCostos(req), 'Actualización de precios');
+    return this.cotizaciones.aplicar(body?.cambios, body?.dias, body?.seleccion, this.usuario(req), await this.verCostos(req), 'Actualización de precios', body?.manuales);
   }
 }

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
-import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, ESTADOS_ABIERTOS, ItemCotizacion, Valores, cambiosPropuestos, detalleAccion, planificarCotizaciones, resumenAfectada } from './precios-cotizaciones';
+import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, DIAS_ADJUDICADAS, ESTADOS_ABIERTOS, ESTADO_ADJUDICADA, Grupo, ItemCotizacion, Valores, cambiosPropuestos, detalleAccion, planificarCotizaciones, resumenAfectada } from './precios-cotizaciones';
 
 /* ── Cambios de precio → cotizaciones abiertas (2026-12-10) ─────────────────
    Ver precios-cotizaciones.ts (la regla). Siempre en dos pasos, como el resto
@@ -18,7 +18,8 @@ import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, ESTADOS_ABIERTOS, It
 
 const DIAS_PERMITIDOS = [30, 60, 90, 180, 365, 0];
 const MAX_PRODUCTOS = 3000;
-const COLUMNAS_COT = 'id, id_licitacion, nombre, nombre_entidad, estado, tipo_cliente, tipo_compra, lista_precios, flete_estimado, fecha_hora_cierre, created_at, margen_aprobado, vendedor_nombre, vendedor_correo, creado_por';
+const MAX_MANUALES = 40; // cotizaciones agregadas a mano por vez
+const COLUMNAS_COT = 'id, id_licitacion, nombre, nombre_entidad, estado, tipo_cliente, tipo_compra, lista_precios, flete_estimado, fecha_hora_cierre, created_at, margen_aprobado, vendedor_nombre, vendedor_correo, creado_por, fecha_adjudicada';
 const COLUMNAS_ITEM = ['id', 'licitacion_id', 'sku', 'producto', 'cantidad', 'valor_unitario', 'costo', 'total', 'campana_margen_id'];
 const num = (v: any): number | null => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const columnaFaltante = (e: any): string | null => {
@@ -111,6 +112,43 @@ export class PreciosCotizacionesService {
     return todas;
   }
 
+  /* (2026-12-18) Adjudicadas en los últimos 30 días: a estas solo se les cambia el costo. */
+  private async cotizacionesAdjudicadas(): Promise<CotizacionAbierta[]> {
+    const desde = new Date(Date.now() - DIAS_ADJUDICADAS * 86400000).toISOString().slice(0, 10);
+    const todas: CotizacionAbierta[] = [];
+    for (let inicio = 0; inicio < 10000; inicio += 1000) {
+      const { data, error } = await this.db.from('licitaciones').select(COLUMNAS_COT).eq('estado', ESTADO_ADJUDICADA).gte('fecha_adjudicada', desde)
+        .order('id', { ascending: true }).range(inicio, inicio + 999);
+      if (error) throw new BadRequestException(error.message);
+      todas.push(...((data || []) as any[]));
+      if ((data || []).length < 1000) break;
+    }
+    return todas;
+  }
+
+  private idsManuales(entrada: any): number[] {
+    const ids = [...new Set((Array.isArray(entrada) ? entrada : []).map((x: any) => Number(x?.id ?? x)).filter((n) => Number.isInteger(n) && n > 0))];
+    if (ids.length > MAX_MANUALES) throw new BadRequestException(`Son más de ${MAX_MANUALES} cotizaciones agregadas a mano: aplícalas por partes.`);
+    return ids;
+  }
+
+  /* Para «Agregar otra cotización»: por número, código de Mercado Público o cliente. Cualquier estado. */
+  async buscar(texto: any) {
+    const q = String(texto ?? '').replace(/[,()%*\\"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (q.length < 2) return { cotizaciones: [] };
+    const filtros = [`id_licitacion.ilike.%${q}%`, `nombre_entidad.ilike.%${q}%`];
+    if (/^\d{1,9}$/.test(q)) filtros.unshift(`id.eq.${q}`);
+    const { data, error } = await this.db.from('licitaciones').select('id, id_licitacion, nombre_entidad, estado, fecha_adjudicada, created_at')
+      .or(filtros.join(',')).order('id', { ascending: false }).limit(12);
+    if (error) throw new BadRequestException(error.message);
+    return {
+      cotizaciones: ((data || []) as any[]).map((c) => ({
+        id: Number(c.id), codigo: String(c.id_licitacion || c.id), cliente: String(c.nombre_entidad || ''), estado: String(c.estado || ''),
+        adjudicada: c.fecha_adjudicada || null, creada: c.created_at || null,
+      })),
+    };
+  }
+
   private async itemsDe(ids: number[]): Promise<ItemCotizacion[]> {
     let columnas = [...COLUMNAS_ITEM];
     const out: ItemCotizacion[] = [];
@@ -145,28 +183,48 @@ export class PreciosCotizacionesService {
     return createHash('sha256').update(JSON.stringify({ id: c.id, e: c.escrituras })).digest('hex').slice(0, 24);
   }
 
-  private async planificar(entrada: any, diasIn: any, verCostos: boolean) {
+  private async planificar(entrada: any, diasIn: any, verCostos: boolean, manuales: number[] = []) {
     const entradas = this.normalizar(entrada);
     const { cambios, sinSku } = await this.cambiosDeCatalogo(entradas, verCostos);
-    return this.planDe(cambios, sinSku, diasIn, verCostos);
+    return this.planDe(cambios, sinSku, diasIn, verCostos, manuales);
   }
 
-  /* El plan para un conjunto de cambios ya armado (guardados o todavía propuestos). */
-  private async planDe(cambios: CambioCatalogo[], sinSku: number, diasIn: any, verCostos: boolean) {
+  /* El plan para un conjunto de cambios ya armado (guardados o todavía propuestos).
+     (2026-12-18) Además de las abiertas entran las adjudicadas de los últimos 30
+     días —solo si el cambio trae un costo nuevo y la persona ve costos— y las
+     que se agregaron a mano (`manuales`). */
+  private async planDe(cambios: CambioCatalogo[], sinSku: number, diasIn: any, verCostos: boolean, manuales: number[] = []) {
     const dias = DIAS_PERMITIDOS.includes(Number(diasIn)) ? Number(diasIn) : 90;
-    if (!cambios.length) return { dias, cambios, sinSku, cotizaciones: [] as CotizacionPlan[], excluidas: [] as any[], revisadas: 0 };
+    if (!cambios.length) return { dias, cambios, sinSku, cotizaciones: [] as CotizacionPlan[], excluidas: [] as any[], revisadas: 0, adjudicadas: 0 };
+    const hayCosto = verCostos && cambios.some((c) => num(c.antes.costo) != null && num(c.ahora.costo) != null && Math.abs(Number(c.antes.costo) - Number(c.ahora.costo)) > 0.005);
     const abiertas = await this.cotizacionesAbiertas(dias);
-    const items = await this.itemsDe(abiertas.map((c) => Number(c.id)));
+    const adjudicadas = hayCosto ? await this.cotizacionesAdjudicadas() : [];
+    let aMano: CotizacionAbierta[] = [];
+    if (manuales.length) {
+      const { data, error } = await this.db.from('licitaciones').select(COLUMNAS_COT).in('id', manuales);
+      if (error) throw new BadRequestException(error.message);
+      aMano = (data || []) as any[];
+    }
+    // Una cotización cuenta una vez; la agregada a mano manda sobre los otros dos grupos.
+    const grupos = new Map<number, Grupo>();
+    const porId = new Map<number, CotizacionAbierta>();
+    for (const c of abiertas) porId.set(Number(c.id), c);
+    for (const c of adjudicadas) { porId.set(Number(c.id), c); grupos.set(Number(c.id), 'adjudicada'); }
+    for (const c of aMano) { porId.set(Number(c.id), c); grupos.set(Number(c.id), 'manual'); }
+    const todas = [...porId.values()];
+
+    const items = await this.itemsDe(todas.map((c) => Number(c.id)));
     const skus = new Set(cambios.map((c) => c.sku.toUpperCase()));
     const conProducto = new Set(items.filter((it) => skus.has(String(it.sku || '').trim().toUpperCase())).map((it) => Number(it.licitacion_id)));
+    for (const c of aMano) conProducto.add(Number(c.id)); // la agregada a mano siempre se evalúa (y si no aplica, se explica)
     const documentos = await this.documentosDe([...conProducto]);
     const plan = planificarCotizaciones(
-      abiertas.filter((c) => conProducto.has(Number(c.id))),
+      todas.filter((c) => conProducto.has(Number(c.id))),
       items.filter((it) => conProducto.has(Number(it.licitacion_id))),
       cambios,
-      { ahora: new Date(), documentos, verCostos },
+      { ahora: new Date(), documentos, verCostos, grupos },
     );
-    return { dias, cambios, sinSku, ...plan, revisadas: abiertas.length };
+    return { dias, cambios, sinSku, ...plan, revisadas: abiertas.length, adjudicadas: adjudicadas.length };
   }
 
   /* (2026-12-17) Aviso ANTES de guardar: qué cotizaciones abiertas verían
@@ -202,34 +260,38 @@ export class PreciosCotizacionesService {
       productos: p.cambios.length,
       sin_sku: p.sinSku,
       revisadas: p.revisadas,
+      adjudicadas_revisadas: p.adjudicadas,
+      adjudicadas_dias: DIAS_ADJUDICADAS,
       ver_costos: verCostos,
       cotizaciones: p.cotizaciones.map(resumenAfectada),
       excluidas: p.excluidas.length,
     };
   }
 
-  async simular(entrada: any, dias: any, verCostos: boolean) {
-    const p = await this.planificar(entrada, dias, verCostos);
+  async simular(entrada: any, dias: any, verCostos: boolean, manualesIn?: any) {
+    const p = await this.planificar(entrada, dias, verCostos, this.idsManuales(manualesIn));
     return {
       simulacion: true,
       dias: p.dias,
       productos: p.cambios.length,
       sin_sku: p.sinSku,
       revisadas: p.revisadas,
+      adjudicadas_revisadas: p.adjudicadas,
+      adjudicadas_dias: DIAS_ADJUDICADAS,
       ver_costos: verCostos,
       cotizaciones: p.cotizaciones.map((c) => ({ ...c, escrituras: undefined, huella: this.huella(c), cambia_total: !!c.escrituras.totales })),
       excluidas: p.excluidas,
     };
   }
 
-  async aplicar(entrada: any, dias: any, seleccion: any, usuario: string | null, verCostos: boolean, origen: string) {
+  async aplicar(entrada: any, dias: any, seleccion: any, usuario: string | null, verCostos: boolean, origen: string, manualesIn?: any) {
     const elegidas = new Map<number, string>();
     for (const s of Array.isArray(seleccion) ? seleccion : []) {
       const id = Number(s?.id);
       if (Number.isInteger(id) && id > 0) elegidas.set(id, String(s?.huella || ''));
     }
     if (!elegidas.size) throw new BadRequestException('Elige al menos una cotización para actualizar.');
-    const p = await this.planificar(entrada, dias, verCostos);
+    const p = await this.planificar(entrada, dias, verCostos, this.idsManuales(manualesIn));
     const porId = new Map(p.cotizaciones.map((c) => [c.id, c]));
     const errores: { id: number; codigo: string; mensaje: string }[] = [];
     const hechas: { id: number; codigo: string; lineas: number }[] = [];
@@ -266,7 +328,7 @@ export class PreciosCotizacionesService {
           licitacion_id: id,
           accion: 'items',
           detalle: detalleAccion(c, origen).slice(0, 1000),
-          cambios: { origen: 'actualizacion_precios', lineas: c.lineas.map((l) => ({ item_id: l.item_id, sku: l.sku, precio: [l.precio_antes, l.precio_despues], costo: [l.costo_antes, l.costo_despues] })), neto: [c.neto_antes, c.neto_despues] },
+          cambios: { origen: 'actualizacion_precios', grupo: c.grupo, lineas: c.lineas.map((l) => ({ item_id: l.item_id, sku: l.sku, precio: [l.precio_antes, l.precio_despues], costo: [l.costo_antes, l.costo_despues] })), neto: [c.neto_antes, c.neto_despues] },
           usuario_email: usuario || null,
         });
         if (error) this.logger.warn(`Historial de acciones de la cotización ${id} sin registrar: ${error.message}`);
