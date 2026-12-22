@@ -118,6 +118,10 @@ export const MODULOS: string[] = [
   // tienen los administradores y quien lo traiga en su perfil. Lo que Claude
   // puede consultar lo siguen decidiendo los otros permisos (mcp/mcp.acceso.ts).
   'conector_claude',
+  // (2026-12-22) Audiovisual/RRSS: calendario de grabaciones y eventos con el
+  // detalle de cada día. Lo tienen los administradores y quien lo traiga en su
+  // perfil; quien entra puede agregar, corregir y eliminar.
+  'audiovisual',
 ];
 
 // Módulos visibles para todos los roles autenticados (base comercial + comunicación).

@@ -1477,6 +1477,27 @@ Evento: KPIs, filtros, QR del portal del evento (generar, copiar link,
 descargar PNG), invitaciones por correo con estado de envío y reenvío,
 confirmación de asistencia.
 
+### Audiovisual/RRSS (/audiovisual) — dic 2026 — permiso "audiovisual"
+Calendario de grabaciones, eventos y publicaciones. Lo ven los administradores
+y quienes tengan «Audiovisual/RRSS» en su perfil de permisos (Usuarios →
+Perfiles); quien entra puede agregar, corregir y eliminar.
+ACTIVIDADES: «Nueva actividad» pide título, tipo (grabación, evento, sesión de
+fotos, publicación en redes, otro) y fechas «Desde» y «Hasta» (un día o un
+rango, hasta 92 días). Opcionales: hora, lugar, responsable, participantes y
+descripción. Estado: planificada, realizada o cancelada. En el calendario, una
+de varios días es una barra que cruza todos los suyos; un clic en la barra la
+abre para editarla. Los botones de tipo filtran.
+ABRIR EL DÍA: clic en el día. Muestra sus actividades, la pauta de grabación
+(puntos con hora opcional, qué se graba y detalle, que se marcan como listos),
+las observaciones (se guardan con su botón) y las imágenes, archivos y enlaces.
+Archivos de hasta 20 MB cada uno: imágenes, PDF, Word, Excel, PowerPoint, audio
+o video corto; un video más largo va como enlace.
+Lo anotado es del DÍA, no de la actividad: dos actividades del mismo día lo
+comparten y eliminar una actividad no lo borra. Al cambiar la fecha de una
+actividad, una casilla permite mover también lo anotado; lo de un día que
+comparte con otra actividad se queda y se avisa.
+Requiere la migración 20261222_audiovisual.
+
 ### Comunidad Amsodent (/comunidad-registros) — permiso "comunidad"
 Desde el 17-11-2026 reúne a TODAS las personas y clínicas: la lista une, en
 vivo, a quienes llenaron el formulario del QR (/comunidad), a los

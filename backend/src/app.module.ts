@@ -44,6 +44,7 @@ import { PostventaModule } from './postventa/postventa.module';
 import { NotasModule } from './notas/notas.module';
 import { PagosProveedoresModule } from './pagos-proveedores/pagos-proveedores.module';
 import { McpModule } from './mcp/mcp.module';
+import { AudiovisualModule } from './audiovisual/audiovisual.module';
 
 @Module({
   imports: [
@@ -95,6 +96,7 @@ import { McpModule } from './mcp/mcp.module';
     NotasModule,
     PagosProveedoresModule,
     McpModule,
+    AudiovisualModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
