@@ -10,7 +10,7 @@ import {
   Shield, Inbox, ClipboardList, FilePlus, FileText, Users, CalendarDays,
   Package, Boxes, Megaphone, CreditCard, Wallet, Landmark, MapPin, Banknote,
   KeyRound, Globe, LayoutDashboard, Scale, Target, SlidersHorizontal, Percent,
-  Mail, MessagesSquare, Bell, CalendarCheck, Clock, UserCircle2, UserCog,
+  Mail, MessagesSquare, Bell, CalendarCheck, Clapperboard, Clock, UserCircle2, UserCog,
   Activity, Search, Send, Sparkles, BookOpen, Rocket, GraduationCap,
   ChevronRight, LifeBuoy, Download, Tags,
 } from "lucide-react";
@@ -29,7 +29,7 @@ const ICONOS = {
   Shield, Inbox, ClipboardList, FilePlus, FileText, Users, CalendarDays,
   Package, Boxes, Megaphone, CreditCard, Wallet, Landmark, MapPin, Banknote,
   KeyRound, Globe, LayoutDashboard, Scale, Target, SlidersHorizontal, Percent,
-  Mail, MessagesSquare, Bell, CalendarCheck, Clock, UserCircle2, UserCog,
+  Mail, MessagesSquare, Bell, CalendarCheck, Clapperboard, Clock, UserCircle2, UserCog,
   Activity, Tags,
 };
 

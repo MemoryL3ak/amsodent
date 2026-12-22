@@ -77,6 +77,7 @@ import SorteoRegistro from "./pages/SorteoRegistro";
 // EVENTO (inscripciones)
 import EventoRegistro from "./pages/EventoRegistro";
 import EventoInscripciones from "./pages/EventoInscripciones";
+import Audiovisual from "./pages/Audiovisual";
 import ComunidadRegistro from "./pages/ComunidadRegistro";
 import ComunidadBaja from "./pages/ComunidadBaja";
 import ComunidadRegistros from "./pages/ComunidadRegistros";
@@ -458,6 +459,16 @@ export default function App() {
             element={
               <RequireModulo modulo="eventos">
                 <EventoInscripciones />
+              </RequireModulo>
+            }
+          />
+
+          {/* (2026-12-22) AUDIOVISUAL/RRSS: calendario de grabaciones y eventos */}
+          <Route
+            path="audiovisual"
+            element={
+              <RequireModulo modulo="audiovisual">
+                <Audiovisual />
               </RequireModulo>
             }
           />

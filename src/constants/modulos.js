@@ -62,6 +62,8 @@ export const MODULOS = [
   { key: "sorteo", label: "Sorteo", grupo: "Herramientas" },
   { key: "eventos", label: "Evento (inscripciones)", grupo: "Herramientas" },
   { key: "comunidad", label: "Comunidad Amsodent", grupo: "Herramientas" },
+  // (2026-12-22) Calendario de grabaciones, eventos y publicaciones, con el detalle de cada día.
+  { key: "audiovisual", label: "Audiovisual/RRSS (calendario de grabaciones y eventos)", grupo: "Herramientas" },
   // (2026-12-17) Conectar Claude (solo lectura). Ve lo mismo que la persona.
   { key: "conector_claude", label: "Conectar con Claude (consultar la plataforma desde Claude)", grupo: "Herramientas" },
   { key: "marcaje", label: "Marcar Asistencia", grupo: "Herramientas" },
