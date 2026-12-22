@@ -80,7 +80,7 @@ import EstadoBsaleBadge from "../components/EstadoBsale";
 import FacturasTrazabilidad from "../components/FacturasTrazabilidad";
 import NotasTrazabilidad from "../components/NotasTrazabilidad";
 import { useEstadosBsale } from "../lib/estadosBsale";
-import { documentosConPago } from "../lib/cuentasFacturas";
+import { cobroDeCotizacion, documentosConPago } from "../lib/cuentasFacturas";
 import { pedirPendientesFacturar } from "../lib/pendientesFacturar";
 import { avisoEliminarFacturaConNotas, esNotaSinSuFactura, notasDeFactura, textoNotas } from "../lib/notasSinFactura";
 import { BotonComentarioDocumento, ObservacionesDocumentos } from "../components/ComentarioDocumento";
@@ -1458,7 +1458,11 @@ export default function Trazabilidad() {
     const facturadoBruto = Math.round(facturadoNeto * 1.19);
     const ncBruto = suma(notasCredito);
     const multaBruto = suma(multas);
-    const pagadoBruto = Math.round(suma(pagos) * 1.19);
+    // (2026-12-22) Con facturas, lo pagado y lo que falta salen de la cuenta de
+    // Seguimiento de Pagos: sin la comisión de la tarjeta, la 606 y la 813
+    // figuraban «Pagada» y a la vez con $341 y $4.786 por cobrar en el Excel.
+    const cobro = cobroDeCotizacion(lic, docs);
+    const pagadoBruto = cobro ? cobro.pagado : Math.round(suma(pagos) * 1.19);
 
     // Base a cobrar, en bruto: el cliente particular paga contra su
     // factura/boleta; el sector público paga contra la orden de compra.
@@ -1499,7 +1503,7 @@ export default function Trazabilidad() {
       // El cierre forzado congela el saldo: lo que quedaba pendiente al momento
       // de cerrar quedó guardado en monto_forzado.
       saldoPorConsumir: lic.ciclo_cerrado ? 0 : Math.round(ocNeto - guiasNeto),
-      porCobrar: Math.round(baseCobro - ncBruto - multaBruto - pagadoBruto),
+      porCobrar: cobro ? cobro.porCobrar : Math.round(baseCobro - ncBruto - multaBruto - pagadoBruto),
       ocsSinGuia,
       guiasSinFactura,
       netoSinFacturar: suma(guiasSinFactura),
@@ -1994,11 +1998,11 @@ export default function Trazabilidad() {
         "Descuentan del monto a cobrar (se digitan brutas)",
       ],
       ["Multas", total("Multas"), "Descuentan del monto a cobrar (se digitan brutas)"],
-      ["Pagado (bruto)", total("Pagado (bruto)"), "Comprobantes, Webpay y efectivo × 1,19"],
+      ["Pagado (bruto)", total("Pagado (bruto)"), "Comprobantes, Webpay y efectivo × 1,19, más la comisión de la tarjeta y menos lo devuelto"],
       [
         "POR COBRAR",
         total("Por Cobrar"),
-        "Base a cobrar − notas de crédito − multas − pagado",
+        "El saldo de cada factura sin pagar, igual que en Seguimiento de Pagos, más lo que falta facturar de la OC",
       ],
       [],
       ["SALDO POR CONSUMIR · DETALLE"],
