@@ -7,6 +7,8 @@
    navegador ya avisa antes de importar (src/lib/cargaProductos.js); esto es el
    resguardo del servidor, por si la fila llega igual. */
 
+import { costoDeLista } from './costos';
+
 export const ESTADOS_PRODUCTO = ['Activo', 'Inactivo', 'Transitorio', 'Temporal', 'Pendiente Aprobación'];
 
 const plano = (s: any) =>
@@ -55,13 +57,15 @@ export function motivoFilaNoCargable(fila: Record<string, any>, existe: boolean)
    duplicados, errores, etc. Después se puede cargar definitivamente».
    La simulación usa las MISMAS revisiones que la carga real (limpiarFilaCarga y
    motivoFilaNoCargable) sin escribir nada, y dice fila por fila si el producto
-   se crearía, se actualizaría (con qué cambia), quedaría igual o no se cargaría. */
+   se crearía, se actualizaría (con qué cambia), quedaría igual o no se cargaría.
 
-export const COLUMNAS_NUMERICAS = ['costo', 'lista1', 'lista2', 'peso', 'alto', 'largo', 'ancho'];
-const COLUMNAS_PRECIO_CARGA = ['costo', 'lista1', 'lista2'];
+   (2026-12-22) «Costo 2»: el de las listas 2 y 3 (ver costos.ts). */
+
+export const COLUMNAS_NUMERICAS = ['costo', 'costo2', 'lista1', 'lista2', 'peso', 'alto', 'largo', 'ancho'];
+const COLUMNAS_PRECIO_CARGA = ['costo', 'costo2', 'lista1', 'lista2'];
 export const NOMBRE_COLUMNA: Record<string, string> = {
   sku: 'SKU', sku_marca: 'SKU de marca', nombre: 'Nombre', categoria: 'Categoría', marca: 'Marca', formato: 'Formato',
-  costo: 'Costo', lista1: 'Lista 1', lista2: 'Lista 2', estado: 'Estado', peso: 'Peso', alto: 'Alto', largo: 'Largo', ancho: 'Ancho',
+  costo: 'Costo 1', costo2: 'Costo 2', lista1: 'Lista 1', lista2: 'Lista 2', estado: 'Estado', peso: 'Peso', alto: 'Alto', largo: 'Largo', ancho: 'Ancho',
 };
 
 /* La fila sin celdas vacías: lo vacío no pisa lo que el producto ya tiene. */
@@ -145,10 +149,15 @@ export function simularCargaProductos(
     for (const campo of COLUMNAS_PRECIO_CARGA) {
       if (campo in limpio && Number(limpio[campo]) === 0) avisos.push(`${NOMBRE_COLUMNA[campo]} en 0${previo && Number(previo[campo]) > 0 ? ` (hoy tiene ${Number(previo[campo]).toLocaleString('es-CL')})` : ''}`);
     }
-    const costo = Number(limpio.costo ?? previo?.costo) || 0;
+    // Cada lista contra su costo: la 1 con el costo 1, la 2 con el costo 2.
+    const costos = { costo: limpio.costo ?? previo?.costo, costo2: limpio.costo2 ?? previo?.costo2 };
     for (const campo of ['lista1', 'lista2']) {
       const precio = Number(limpio[campo]);
+      const costo = costoDeLista(costos, campo);
       if (campo in limpio && precio > 0 && costo > 0 && precio <= costo) avisos.push(`${NOMBRE_COLUMNA[campo]} menor o igual al costo`);
+    }
+    if (previo && 'costo' in limpio && !('costo2' in limpio) && Number(previo.costo2) > 0 && !igualValor('costo', previo.costo, limpio.costo)) {
+      avisos.push(`Cambia solo el Costo 1: las listas 2 y 3 siguen con el Costo 2 de hoy (${Number(previo.costo2).toLocaleString('es-CL')})`);
     }
 
     if (!previo) {

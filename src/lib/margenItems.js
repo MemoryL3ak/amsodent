@@ -9,7 +9,10 @@
    catálogo por SKU → catálogo por nombre) y las líneas que siguen sin costo
    quedan FUERA del margen, informadas aparte (ventaSinCosto).
    Margen = (venta − costo) / venta, sobre el precio de venta (igual que en la
-   cotización y en las campañas de margen). */
+   cotización y en las campañas de margen).
+   (2026-12-22) El costo de respaldo del catálogo es el de la lista de la
+   cotización: costo 1 para la lista 1, costo 2 para la 2 y la 3. */
+import { costoDeLista, numeroDeLista } from "./listas";
 
 const norm = (s) =>
   String(s ?? "")
@@ -19,13 +22,13 @@ const norm = (s) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Índice de costos del catálogo: por SKU y por nombre (solo costos > 0). */
+/** Índice de costos del catálogo: por SKU y por nombre. Cada entrada lleva el costo de la lista 1 y el de las listas 2 y 3. */
 export function indiceCostos(productos) {
   const porSku = {};
   const porNombre = {};
   for (const p of productos || []) {
-    const c = Number(p?.costo || 0);
-    if (!(c > 0)) continue;
+    const c = { uno: costoDeLista(p, 1), dos: costoDeLista(p, 2) };
+    if (!(c.uno > 0 || c.dos > 0)) continue;
     const sku = String(p?.sku || "").trim().toUpperCase();
     if (sku) porSku[sku] = c;
     const n = norm(p?.nombre);
@@ -34,17 +37,21 @@ export function indiceCostos(productos) {
   return { porSku, porNombre };
 }
 
-/** Costo unitario de un ítem: el guardado con la cotización; si no, el del catálogo por SKU y luego por nombre. 0 = sin costo. */
-export function costoUnitarioItem(it, indice) {
+/** Lista de precios de cada cotización: { id: lista_precios }. */
+export const listasDeCotizaciones = (lics) => Object.fromEntries((lics || []).map((l) => [Number(l.id), l.lista_precios]));
+
+/** Costo unitario de un ítem: el guardado con la cotización; si no, el del catálogo (según la lista de la cotización) por SKU y luego por nombre. 0 = sin costo. */
+export function costoUnitarioItem(it, indice, lista) {
   if (Number(it?.costo) > 0) return Number(it.costo);
+  const cual = numeroDeLista(lista) >= 2 ? "dos" : "uno";
   const sku = String(it?.sku || "").trim().toUpperCase();
-  if (sku && indice?.porSku?.[sku] > 0) return indice.porSku[sku];
+  if (sku && indice?.porSku?.[sku]?.[cual] > 0) return indice.porSku[sku][cual];
   const n = norm(it?.producto);
-  return (n && indice?.porNombre?.[n]) || 0;
+  return (n && indice?.porNombre?.[n]?.[cual]) || 0;
 }
 
-/** Margen de un conjunto de ítems (`licitacion_id, producto, sku, cantidad, total, costo`). */
-export function margenDeItems(items, indice) {
+/** Margen de un conjunto de ítems (`licitacion_id, producto, sku, cantidad, total, costo`). `listas`: ver listasDeCotizaciones. */
+export function margenDeItems(items, indice, listas) {
   let venta = 0;
   let costo = 0;
   let ventaSinCosto = 0;
@@ -56,7 +63,7 @@ export function margenDeItems(items, indice) {
     ventaTotal += v;
     const lid = Number(it?.licitacion_id);
     const e = lid ? (porLic[lid] = porLic[lid] || { venta: 0, costo: 0, ventaSinCosto: 0 }) : null;
-    const cu = costoUnitarioItem(it, indice);
+    const cu = costoUnitarioItem(it, indice, listas?.[lid]);
     if (!(cu > 0)) {
       ventaSinCosto += v;
       lineasSinCosto += 1;

@@ -1,4 +1,4 @@
-import { CambioCatalogo, CotizacionAbierta, Grupo, ItemCotizacion, cambiosPropuestos, detalleAccion, motivoExclusion, planificarCotizaciones, precioDeLista, redondear, resumenAfectada } from './precios-cotizaciones';
+import { CambioCatalogo, CotizacionAbierta, Grupo, ItemCotizacion, cambioDeCosto, cambiosPropuestos, detalleAccion, motivoExclusion, planificarCotizaciones, precioDeLista, redondear, resumenAfectada, traeCosto } from './precios-cotizaciones';
 
 /* (2026-12-10) Punto 16: un cambio de precio o de costo llega a las cotizaciones abiertas. */
 describe('precios → cotizaciones abiertas', () => {
@@ -267,6 +267,41 @@ describe('precios → cotizaciones abiertas', () => {
       // Solo la línea de la grilla; la del alza de costo no se toca en una abierta.
       expect(r.cotizaciones[0].lineas.map((l) => l.sku)).toEqual(['ADX0002']);
       expect(r.cotizaciones[0].lineas[0]).toMatchObject({ precio_despues: 990, costo_despues: null });
+    });
+  });
+
+  /* (2026-12-22) A cada cotización le toca el costo de su lista. */
+  describe('Costo 1 y Costo 2', () => {
+    const base = { costo: 1000, costo2: 800, lista1: 2000, lista2: 2500, lista3: 0 };
+    const con = (ahoraX: any, antesX: any = base) => [cambio({ antes: antesX, ahora: { ...base, ...ahoraX } })];
+    const linea = (extra = {}) => item({ valor_unitario: 2500, total: 5000, costo: 800, ...extra });
+
+    it('el costo 2 llega a las listas 2 y 3 y no a la 1', () => {
+      const cambios = con({ costo2: 900 });
+      expect(plan([cot()], [item()], cambios).cotizaciones).toEqual([]);
+      expect(plan([cot({ lista_precios: 2 })], [linea()], cambios).cotizaciones[0].lineas[0]).toMatchObject({ precio_despues: null, costo_antes: 800, costo_despues: 900 });
+      expect(plan([cot({ lista_precios: 3 })], [linea({ valor_unitario: 2700 })], cambios).cotizaciones[0].lineas[0].costo_despues).toBe(900);
+    });
+    it('el costo 1 llega a la lista 1 y no a la 2', () => {
+      const cambios = con({ costo: 1100 });
+      expect(plan([cot()], [item()], cambios).cotizaciones[0].lineas[0].costo_despues).toBe(1100);
+      expect(plan([cot({ lista_precios: 2 })], [linea()], cambios).cotizaciones).toEqual([]);
+    });
+    it('un producto sin costo 2 lleva el costo 1 también a la lista 2', () => {
+      const cambios = [cambio({ antes: { ...base, costo2: 0 }, ahora: { ...base, costo2: 0, costo: 1100 } })];
+      expect(plan([cot({ lista_precios: 2 })], [linea({ costo: 1000 })], cambios).cotizaciones[0].lineas[0].costo_despues).toBe(1100);
+    });
+    it('si el «antes» no trae el costo 2, se entiende que no cambió', () => {
+      const { costo2: _c, ...sinDos } = base;
+      expect(cambioDeCosto({ antes: sinDos, ahora: { ...base, costo: 1100 } }, 2)).toBeNull();
+      expect(cambioDeCosto({ antes: sinDos, ahora: { ...base, costo: 1100 } }, 1)).toEqual({ antes: 1000, ahora: 1100 });
+      expect(traeCosto({ antes: base, ahora: { ...base, costo2: 900 } })).toBe(true);
+      expect(traeCosto({ antes: base, ahora: { ...base, lista1: 1 } })).toBe(false);
+    });
+    it('el aviso previo mira el costo 2 solo si el catálogo lo trae y la persona ve costos', () => {
+      const p = [{ id: 1, sku: 'ADX0001', nombre: 'Guantes', ...base }];
+      expect(cambiosPropuestos(p, [{ producto_id: 1, ahora: { costo2: 950 } }], true).cambios[0]).toMatchObject({ antes: { costo2: 800 }, ahora: { costo2: 950, costo: 1000 } });
+      expect(cambiosPropuestos(p, [{ producto_id: 1, ahora: { costo2: 950 } }], false).cambios).toEqual([]);
     });
   });
 });

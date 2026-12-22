@@ -113,3 +113,24 @@ describe('carga masiva de productos · simulación', () => {
     expect(motivoFilaNoCargable({ sku: 'A1', peso: 0.5, lista1: 0 }, true)).toBeNull();
   });
 });
+
+describe('carga masiva con Costo 2 (2026-12-22)', () => {
+  const previo = { id: 1, sku: 'A-1', nombre: 'Uno', costo: 1000, costo2: 800, lista1: 2000, lista2: 1500, estado: 'Activo' };
+  const simular = (fila: any, p: any = previo) => simularCargaProductos([{ sku: 'A-1', ...fila }], new Map([['A-1', p]])).filas[0];
+
+  it('el costo 2 entra como cambio y se valida como número', () => {
+    expect(simular({ costo2: 900 }).cambios).toEqual([{ campo: 'costo2', antes: 800, despues: 900 }]);
+    expect(simular({ costo2: 'abc' }).motivo).toContain('«Costo 2» trae «abc»');
+  });
+  it('la lista 2 se compara con el costo 2 y la lista 1 con el costo 1', () => {
+    expect(simular({ lista2: 900 }).avisos).toEqual([]); // sobre el costo 2 (800), aunque bajo el costo 1
+    expect(simular({ lista2: 790 }).avisos).toEqual(['Lista 2 menor o igual al costo']);
+    expect(simular({ lista1: 900 }).avisos).toEqual(['Lista 1 menor o igual al costo']);
+    expect(simular({ lista2: 900 }, { ...previo, costo2: null }).avisos).toEqual(['Lista 2 menor o igual al costo']);
+  });
+  it('avisa cuando la planilla cambia solo el costo 1', () => {
+    expect(simular({ costo: 1100 }).avisos.join()).toContain('siguen con el Costo 2 de hoy (800)');
+    expect(simular({ costo: 1100, costo2: 850 }).avisos).toEqual([]);
+    expect(simular({ costo: 1000 }).avisos).toEqual([]);
+  });
+});

@@ -16,6 +16,7 @@ import MonthCalendarPicker from "../components/MonthCalendarPicker";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import { DollarSign, Percent, Users } from "lucide-react";
 import { CANALES, CANAL_LABELS, normalizeCanal } from "../lib/canales";
+import { costoDeLista } from "../lib/listas";
 
 /* ── Helpers ──────────────────────────────────────────────────────────── */
 const fmtCLP = (v) => `$${Math.round(Number(v || 0)).toLocaleString("es-CL")}`;
@@ -86,7 +87,7 @@ export default function ComisionesCalculo({ perfiles }) {
       setLoading(true);
       try {
         const [data, prods, perfilesUsr] = await Promise.all([
-          api.get("/licitaciones/with-fields?fields=id,creado_por,estado,fecha,fecha_adjudicada,tipo_cliente,total_sin_iva,total_con_iva"),
+          api.get("/licitaciones/with-fields?fields=id,creado_por,estado,fecha,fecha_adjudicada,tipo_cliente,total_sin_iva,total_con_iva,lista_precios"),
           api.get("/productos"),
           api.get("/usuarios/profiles"),
         ]);
@@ -95,7 +96,7 @@ export default function ComisionesCalculo({ perfiles }) {
         const m = {};
         (prods || []).forEach((p) => {
           const sku = String(p.sku || "").trim().toUpperCase();
-          if (sku) m[sku] = Number(p.costo || 0);
+          if (sku) m[sku] = { costo: p.costo, costo2: p.costo2 };
         });
         setCostoBySku(m);
         // Roster: el equipo de ventas completo, aunque no tenga actividad aún.
@@ -240,7 +241,11 @@ export default function ComisionesCalculo({ perfiles }) {
 
     // Margen: ítems de las adjudicadas del mes, atribuidos a su vendedor.
     const licVendedor = new Map();
-    adjudicadasDelMes.forEach((l) => licVendedor.set(String(l.id), (l.creado_por || "").trim().toLowerCase()));
+    const licLista = new Map();
+    adjudicadasDelMes.forEach((l) => {
+      licVendedor.set(String(l.id), (l.creado_por || "").trim().toLowerCase());
+      licLista.set(String(l.id), l.lista_precios);
+    });
     itemsMargen.forEach((it) => {
       const email = licVendedor.get(String(it.licitacion_id));
       if (email == null) return;
@@ -251,7 +256,7 @@ export default function ComisionesCalculo({ perfiles }) {
       // la cotización (incluye el editado a mano), y si no existe, el del
       // catálogo por SKU. Antes solo miraba el catálogo y el margen de
       // comisiones no reflejaba los costos editados en la cotización.
-      const costoUnit = Number(it.costo) > 0 ? Number(it.costo) : (costoBySku[sku] || 0);
+      const costoUnit = Number(it.costo) > 0 ? Number(it.costo) : costoDeLista(costoBySku[sku], licLista.get(String(it.licitacion_id)));
       const costo = costoUnit * (Number(it.cantidad) || 0);
       row.margenVenta += total;
       row.margenCosto += costo;

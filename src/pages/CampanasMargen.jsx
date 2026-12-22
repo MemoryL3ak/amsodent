@@ -8,6 +8,7 @@ import DateFilter from "../components/DateFilter";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import MargenProductos from "../components/MargenProductos";
 import { useStickyState } from "../lib/useStickyState";
+import { costoDeLista } from "../lib/listas";
 import {
   campanaAlcanza,
   normSku,
@@ -91,9 +92,11 @@ function simular(productos, regla) {
     if (!(lista > 0)) continue; // sin precio de lista no entra (el descuento sale de él)
     const campana = conDescuento ? precioConDescuento(lista, d) : null;
     if (conDescuento && !(campana > 0)) continue;
-    const margenQueda = campana && Number(p.costo) > 0 ? margenDePrecio(p.costo, campana) : null;
+    // (2026-12-22) El costo es el de esa misma lista: Costo 1 para la lista 1, Costo 2 para la 2 y la 3.
+    const costo = costoDeLista(p, regla.canal === "portal" ? (Number(p.lista2) > 0 ? 2 : 1) : regla.lista_precios);
+    const margenQueda = campana && costo > 0 ? margenDePrecio(costo, campana) : null;
     const stock = p && "stock" in p ? Number(p.stock) || 0 : null;
-    filas.push({ p, lista, campana, dif: campana ? ((campana - lista) / lista) * 100 : null, margenQueda, stock, aplica: campanaAplicaConStock(p, regla) });
+    filas.push({ p, costo, lista, campana, dif: campana ? ((campana - lista) / lista) * 100 : null, margenQueda, stock, aplica: campanaAplicaConStock(p, regla) });
   }
   const bajoCosto = filas.filter((f) => f.margenQueda !== null && f.margenQueda < 0).length;
   const bajo20 = filas.filter((f) => f.margenQueda !== null && f.margenQueda >= 0 && f.margenQueda < 20).length;
@@ -842,7 +845,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                           </th>
                           <th>SKU · Producto</th>
                           <th style={{ textAlign: "right" }}>Stock</th>
-                          <th>Costo</th>
+                          <th title={soloPortal || String(f.lista_precios) !== "1" ? "Costo 2: el de las listas 2 y 3 (sin Costo 2, el Costo 1)" : "Costo 1: el de la lista 1"}>Costo</th>
                           <th>{soloPortal ? "Precio portal hoy" : `Lista ${f.lista_precios} hoy`}</th>
                           <th style={{ textAlign: "left" }}>Con la campaña · margen</th>
                         </tr>
@@ -851,8 +854,8 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                         {filasPagina.length === 0 && (
                           <tr><td colSpan={6} style={{ textAlign: "center", padding: "18px 0", color: "var(--text-muted)" }}>Ningún producto calza con la búsqueda.</td></tr>
                         )}
-                        {filasPagina.map(({ p, lista, campana, dif, margenQueda, stock, aplica }) => {
-                          const mHoy = margenDePrecio(p.costo, lista);
+                        {filasPagina.map(({ p, costo, lista, campana, dif, margenQueda, stock, aplica }) => {
+                          const mHoy = costo > 0 ? margenDePrecio(costo, lista) : null;
                           const marcado = estaMarcado(p);
                           return (
                             <tr key={p.id} className={marcado ? "producto-marcado" : "producto-desmarcado"} style={{ opacity: marcado ? 1 : 0.5 }}>
@@ -872,7 +875,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                                 )}
                                 {!aplica && <div style={{ fontSize: 10.5, color: "#b45309", fontWeight: 600 }} title="Con «Hasta agotar stock» este producto no tiene el descuento hasta que llegue stock">sin descuento hoy</div>}
                               </td>
-                              <td style={{ whiteSpace: "nowrap" }}>{pesos(p.costo)}</td>
+                              <td style={{ whiteSpace: "nowrap" }}>{pesos(costo)}</td>
                               <td style={{ whiteSpace: "nowrap" }}>
                                 {pesos(lista)}
                                 {mHoy !== null && <span style={{ color: "var(--text-muted)" }}> · {mHoy.toFixed(1)}%</span>}

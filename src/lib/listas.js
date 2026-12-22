@@ -10,3 +10,30 @@ export function calcularLista3(lista2) {
   if (base <= 0) return 0;
   return Math.round(base * FACTOR_LISTA_3);
 }
+
+/* ── Costo 1 y Costo 2 (2026-12-22) ──────────────────────────────────────────
+   Pedido de Ariel: «Crear nuevo campo Costo 2. Este campo costo 2 se asocia a
+   la lista de precios 2, la lista de precios 3 sigue asociada a la lista de
+   precios 2. En resumen El costo 1, solo tiene asociado lista de precios 1».
+
+     · `costo`  = Costo 1 → lista 1.
+     · `costo2` = Costo 2 → listas 2 y 3.
+
+   Un producto sin costo 2 usa el costo 1 en todas. Misma regla en el servidor:
+   backend/src/productos/costos.ts. */
+const positivo = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+
+/** Número de lista (1, 2 o 3) escrito como 2, "2", "lista2" o "Lista 2". 0 = sin lista. */
+export function numeroDeLista(lista) {
+  const m = String(lista ?? "").match(/[123]/);
+  return m ? Number(m[0]) : 0;
+}
+
+/** Costo del producto para una lista de precios. Sin lista, el costo 1. */
+export function costoDeLista(producto, lista) {
+  const uno = positivo(producto?.costo);
+  return numeroDeLista(lista) >= 2 ? positivo(producto?.costo2) || uno : uno;
+}
+
+/** ¿El producto tiene un costo 2 distinto del costo 1? */
+export const tieneCosto2Propio = (producto) => positivo(producto?.costo2) > 0 && positivo(producto?.costo2) !== positivo(producto?.costo);

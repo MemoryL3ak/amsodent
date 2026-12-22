@@ -103,7 +103,8 @@ tiene "gestion_compras".
     ingresadas.
 11. LECTURA — MARGEN % de los paneles = (venta − costo) / venta sobre los
     ítems de lo adjudicado; costo = el guardado en el ítem, si no el del
-    catálogo por SKU y luego por nombre (igual que la cotización); las líneas
+    catálogo por SKU y luego por nombre (igual que la cotización: Costo 1 para
+    la lista 1, Costo 2 para las listas 2 y 3); las líneas
     sin costo NO entran (el KPI dice qué % de la venta quedó fuera).
     Panel de Indicadores (global y por tipo de cliente), Panel de
     Ejecutivos (por vendedor), Definición de metas (con resumen por canal), y
@@ -698,7 +699,20 @@ Desde el 17-11-2026 es una SECCIÓN DE PRODUCTOS (pestaña «Actualización de
 precios» arriba del catálogo y submenú de Productos; /actualizacion-precios
 redirige) y es el único lugar donde se cambian el costo y los precios de un
 producto del catálogo. Trae TODO el catálogo, también los productos sin SKU
-(transitorios), que se cambian aquí pero no van al Sheet. Novedades del 17-11:
+(transitorios), que se cambian aquí pero no van al Sheet.
+COSTO 1 Y COSTO 2 (desde el 22-12-2026): cada producto tiene dos costos netos.
+El Costo 1 es el de la lista de precios 1; el Costo 2, el de la lista 2 y
+también el de la lista 3 (que sale de la lista 2). Los productos parten con el
+Costo 2 igual al Costo 1; un Costo 2 vacío o en 0 significa «usa el Costo 1».
+El margen se calcula con el costo de la lista que se usa: en la cotización según
+su tipo de compra (al cambiarlo, el costo de las líneas pasa al de la lista
+nueva, salvo los escritos a mano), en las campañas de margen y en «Productos y
+margen» según la lista, y en los paneles cuando la línea no tiene costo
+guardado. El Costo 2 se edita en la grilla, en el ajuste masivo, en la carga
+masiva (columna «Costo 2») y al crear un producto. El Google Sheet tiene una
+sola columna de costo y recibe solo el Costo 1. Inventario, compras y venta
+directa usan el Costo 1. Requiere la migración 20261222_productos_costo2.
+Novedades del 17-11:
 · FILTRO POR MARCA (con cuántos productos tiene cada una) y «Sin SKU» en
   «Mostrar»; la lista 3 también se escribe en la grilla.
 · «AJUSTE MASIVO»: aplica un cambio a todos los productos del filtro actual
@@ -715,7 +729,9 @@ producto del catálogo. Trae TODO el catálogo, también los productos sin SKU
   «Momentánea» mantiene el costo y cierra la alerta; ambas piden confirmar y
   muestran cómo queda el margen de cada lista. Si después llega otra recepción
   más cara, vuelve a aparecer. Guardar «momentánea» requiere la migración
-  20261117_recepcion_costo_decision.
+  20261117_recepcion_costo_decision. Desde el 22-12-2026 la alerta sale si la
+  recepción supera el Costo 1 o el Costo 2, y en la «Definitiva» se elige cuál
+  cambia (vienen marcados los superados).
 Admin y quien tenga «Actualización de precios» (actualizar_precios) en su
 perfil; la columna de costo solo con admin o «Ver el costo de los productos»
 (ver_costos). Desde nov 2026 los precios se mantienen EN LA PLATAFORMA y la

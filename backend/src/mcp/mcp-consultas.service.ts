@@ -4,6 +4,7 @@ import { LicitacionesService } from '../licitaciones/licitaciones.service';
 import { ReporteriaService } from '../reporteria/reporteria.service';
 import type { ConfigConstructor } from '../reporteria/reporteria.service';
 import { VISTAS, VISTAS_POR_ID, columnasVisibles } from '../reporteria/vistas';
+import { columnasCosto, costoDeLista } from '../productos/costos';
 import { variantesRutFicha } from '../bsale/bsale-giros';
 import { Acceso, soloClientesDe, soloCotizacionesDe, soloFacturasDe, verCostos } from './mcp.acceso';
 import { TIPOS_CUENTA, TIPOS_FACTURA, cuentasDeCotizacion, estadoDeFactura } from './cuentas-facturas';
@@ -303,9 +304,10 @@ export class McpConsultasService {
   async buscarProductos(a: Acceso, f: Pagina & { texto?: string; marca?: string; categoria?: string }) {
     const r = this.rango(f);
     const costos = verCostos(a);
+    const columnas = costos ? `, ${await columnasCosto(this.db)}` : '';
     const base = this.db
       .from('productos')
-      .select(`id, sku, nombre, marca, categoria, formato, estado, lista1, lista2, lista3, stock, precio_actualizado_at${costos ? ', costo' : ''}`);
+      .select(`id, sku, nombre, marca, categoria, formato, estado, lista1, lista2, lista3, stock, precio_actualizado_at${columnas}`);
     const { data, error } = await this.filtrarProductos(base, f).order('nombre', { ascending: true }).order('id', { ascending: true }).range(r.desde, r.hasta);
     this.revisar(error);
     return this.paginar(
@@ -317,7 +319,8 @@ export class McpConsultasService {
         formato: p.formato,
         estado: p.estado,
         precios_netos: { lista_1: plata(p.lista1), lista_2: plata(p.lista2), lista_3: plata(p.lista3) },
-        ...(costos ? { costo_neto: plata(p.costo) } : {}),
+        // Costo 1 = el de la lista 1; costo 2 = el de las listas 2 y 3 (sin uno propio, vale el 1).
+        ...(costos ? { costo_neto: plata(p.costo), ...('costo2' in p ? { costo_2_neto: plata(costoDeLista(p, 2)) } : {}) } : {}),
         precio_actualizado: dia(p.precio_actualizado_at),
         stock_total: Number(p.stock) || 0,
       })),

@@ -1,4 +1,4 @@
-import { alertasDeCosto, costoMayor, mensajeCostoMayor, preciosPedidosEnAlerta, ultimaPorProducto } from './costos-recepcion';
+import { alertasDeCosto, costoMayor, costosElegidos, mensajeCostoMayor, preciosPedidosEnAlerta, ultimaPorProducto } from './costos-recepcion';
 
 const linea = (extra: any = {}) => ({ id: 1, recepcion_id: 10, producto_id: 100, sku: 'A-1', nombre: 'Resina', cantidad: 5, costo_unitario: 1200, costo_decision: null, documento: 'Factura N° 55', proveedor: 'Dental SA', fecha: '2026-11-17T12:00:00Z', usuario: 'f@x.cl', ...extra });
 const productos = (extra: any = {}) => new Map([[100, { id: 100, sku: 'A-1', nombre: 'Resina', marca: '3M', categoria: 'Operatoria', costo: 1000, lista1: 2000, lista2: 1500, lista3: 0, ...extra }]]);
@@ -87,5 +87,39 @@ describe('listas 1 y 2 junto al alza definitiva del costo (2026-11-26)', () => {
     const [a] = alertasDeCosto(lineas as any, productos as any);
     expect(a.lista1).toBe(1000);
     expect(a.lista2).toBe(1200);
+  });
+});
+
+describe('Costo 1 y Costo 2 en la recepción (2026-12-22)', () => {
+  it('con los dos superados dice cuáles y calcula cada margen con su costo', () => {
+    const [a] = alertasDeCosto([linea()], productos({ costo2: 900 }) as any);
+    expect(a).toMatchObject({ costo_actual: 1000, costo2_actual: 900, supera: ['costo', 'costo2'], diferencia: 200, alza_pct: 20 });
+    expect(a.margenes).toEqual([
+      { lista: 'lista1', precio: 2000, actual: 50, nuevo: 40 },
+      { lista: 'lista2', precio: 1500, actual: 40, nuevo: 20 },
+      { lista: 'lista3', precio: 1620, actual: 44.4, nuevo: 25.9 },
+    ]);
+  });
+  it('si solo supera al costo 2, la lista 1 no cambia de margen', () => {
+    const [a] = alertasDeCosto([linea({ costo_unitario: 950 })], productos({ costo2: 800 }) as any);
+    expect(a).toMatchObject({ supera: ['costo2'], costo_actual: 1000, costo2_actual: 800, diferencia: 150, alza_pct: 18.8 });
+    expect(a.margenes[0]).toEqual({ lista: 'lista1', precio: 2000, actual: 50, nuevo: 50 });
+  });
+  it('si solo supera al costo 1, las listas 2 y 3 siguen con el costo 2', () => {
+    const [a] = alertasDeCosto([linea({ costo_unitario: 1200 })], productos({ costo2: 1300 }) as any);
+    expect(a.supera).toEqual(['costo']);
+    expect(a.margenes[1]).toEqual({ lista: 'lista2', precio: 1500, actual: 13.3, nuevo: 13.3 });
+  });
+  it('sin costo 2 propio o sin la columna, todo sigue al costo 1', () => {
+    const [vacio] = alertasDeCosto([linea()], productos({ costo2: null }) as any);
+    expect(vacio).toMatchObject({ supera: ['costo'], costo2_actual: 0 });
+    expect(vacio.margenes[1].nuevo).toBe(20);
+    expect(alertasDeCosto([linea()], productos())[0]).toMatchObject({ supera: ['costo'], costo2_actual: null });
+  });
+  it('se elige a qué costo se aplica; por defecto, a todos los superados', () => {
+    expect(costosElegidos(undefined, ['costo', 'costo2'])).toEqual(['costo', 'costo2']);
+    expect(costosElegidos(['costo2'], ['costo', 'costo2'])).toEqual(['costo2']);
+    expect(() => costosElegidos(['costo2'], ['costo'])).toThrow('Costo 1');
+    expect(() => costosElegidos([], ['costo', 'costo2'])).toThrow('Costo 1 o Costo 2');
   });
 });

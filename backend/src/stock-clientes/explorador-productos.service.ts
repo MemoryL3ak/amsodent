@@ -228,6 +228,9 @@ export class ExploradorProductosService {
     if (!formato) problemas.push({ codigo: 'formato', mensaje: 'Indica el formato (unidad, caja, frasco…).' });
     const marca = texto(body?.marca, 80) || null;
     const costo = monto(body?.costo);
+    // (2026-12-22) Costo 2 (listas 2 y 3): opcional; sin él se usa el costo 1.
+    const costo2 = monto(body?.costo2);
+    if (Number.isNaN(costo2)) problemas.push({ codigo: 'costo2', mensaje: 'El costo 2 debe ser un monto en pesos.' });
     const lista1 = monto(body?.lista1);
     const lista2 = monto(body?.lista2);
     // (2026-10-09) Pedido de Ariel: todos los campos obligatorios salvo la marca.
@@ -281,6 +284,7 @@ export class ExploradorProductosService {
       ...(Object.values(medidas).every((v) => v != null && !Number.isNaN(v)) ? medidas : {}),
       ...(precioSugerido != null && !Number.isNaN(precioSugerido) && precioSugerido > 0 ? { precio_sugerido: precioSugerido } : {}),
       ...(costo != null && !Number.isNaN(costo) ? { costo } : {}),
+      ...(costo2 != null && !Number.isNaN(costo2) && costo2 > 0 ? { costo2 } : {}),
       ...(lista1 != null && !Number.isNaN(lista1) ? { lista1 } : {}),
       ...(lista2 != null && !Number.isNaN(lista2) ? { lista2 } : {}),
       creado_por: usuario?.email || null,

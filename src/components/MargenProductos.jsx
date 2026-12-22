@@ -14,6 +14,7 @@ import {
   precioConDescuento,
   precioListaDe,
 } from "../lib/campanasMargen";
+import { costoDeLista } from "../lib/listas";
 
 /* ── Campañas de margen → Productos y margen (2026-10-07) ──────────────────
    Pedido de Ariel: "que nos permita traer el listado completo de los
@@ -38,7 +39,10 @@ import {
      precios»: casilla por fila (y la de la cabecera para la página); con algo
      marcado aparece «Editar precios», que abre la ventana para cambiar la
      lista 1 y la lista 2 (ModalEditarPreciosMargen). Solo para quien tiene
-     «Actualización de precios». Lo marcado se conserva al filtrar o paginar. */
+     «Actualización de precios». Lo marcado se conserva al filtrar o paginar.
+
+   (2026-12-22) El costo es el de la lista elegida: Costo 1 para la lista 1,
+   Costo 2 para las listas 2 y 3 (src/lib/listas.js). */
 
 const MAX_MARCADOS = 200;
 const ORDENES = [
@@ -98,6 +102,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
   const [simuladoDe, setSimuladoDe] = useState(null);
 
   const hoy = hoyEnChile();
+  const conCosto2 = useMemo(() => productos.some((p) => "costo2" in p), [productos]);
   const opciones = useMemo(() => opcionesCatalogo(productos), [productos]);
   // Vigentes de la más nueva a la más antigua: manda la más nueva (igual que al cotizar).
   const vigentes = useMemo(
@@ -106,7 +111,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
   );
 
   const filas = useMemo(() => productos.map((p) => {
-    const costo = Number(p.costo) || 0;
+    const costo = costoDeLista(p, lista);
     const precioLista = precioListaDe(p, lista);
     const camp = precioCampanaMargen(p, lista, vigentes);
     const precioFinal = camp?.precio ?? precioLista;
@@ -150,7 +155,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
     const conMargen = filtradas.filter((f) => f.margenLista != null);
     const conFinal = filtradas.filter((f) => f.margenFinal != null);
     // (2026-10-09) Margen promedio al precio de Lista 2, sea cual sea la lista elegida.
-    const margenesL2 = filtradas.map((f) => { const p2 = precioListaDe(f.p, "2"); return f.costo > 0 && p2 > 0 ? margenDePrecio(f.costo, p2) : null; }).filter((m) => m != null);
+    const margenesL2 = filtradas.map((f) => { const p2 = precioListaDe(f.p, "2"); const c2 = costoDeLista(f.p, "2"); return c2 > 0 && p2 > 0 ? margenDePrecio(c2, p2) : null; }).filter((m) => m != null);
     return {
       total: filtradas.length,
       conCosto: conMargen.length,
@@ -405,7 +410,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
                 )}
                 <th>SKU</th>
                 <ThOrden orden={orden} desc="nombre" asc="nombre_desc" onOrden={setOrden} alinear="left" titulo={orden === "nombre" ? "Ordenado de la A a la Z: clic para invertir" : "Ordenar por nombre"}>Producto</ThOrden>
-                <th style={{ textAlign: "right" }}>Costo</th>
+                <th style={{ textAlign: "right", whiteSpace: "nowrap" }} title={lista === "1" ? "Costo de la lista 1" : "Costo de las listas 2 y 3 (si el producto no tiene Costo 2, el Costo 1)"}>{conCosto2 ? (lista === "1" ? "Costo 1" : "Costo 2") : "Costo"}</th>
                 <th style={{ textAlign: "right" }}>Lista {lista}</th>
                 <ThOrden orden={orden} desc="lista_desc" asc="lista_asc" onOrden={setOrden}>Margen</ThOrden>
                 <th>Campaña vigente</th>

@@ -11,7 +11,9 @@
    Ahora: se reconocen esos títulos, se informa qué columnas NO se cargan, y
    un estado que no existe (la señal de columnas corridas) impide importar. */
 
-export const COLUMNAS_PLANTILLA = ["sku", "sku_marca", "nombre", "categoria", "marca", "formato", "costo", "lista1", "lista2", "estado", "peso", "alto", "largo", "ancho"];
+import { costoDeLista } from "./listas";
+
+export const COLUMNAS_PLANTILLA = ["sku", "sku_marca", "nombre", "categoria", "marca", "formato", "costo", "costo2", "lista1", "lista2", "estado", "peso", "alto", "largo", "ancho"];
 
 // Estados que puede tener un producto (los mismos del filtro del catálogo).
 export const ESTADOS_PRODUCTO = ["Activo", "Inactivo", "Transitorio", "Temporal", "Pendiente Aprobación"];
@@ -22,7 +24,9 @@ const ALIAS_COLUMNAS = {
   "sku marca": "sku_marca", "sku de marca": "sku_marca", "sku de la marca": "sku_marca", "codigo marca": "sku_marca",
   producto: "nombre", "nombre producto": "nombre", "nombre del producto": "nombre", descripcion: "nombre",
   "lista 1": "lista1", "lista 2": "lista2", "precio lista 1": "lista1", "precio lista 2": "lista2", "lista_1": "lista1", "lista_2": "lista2",
-  costos: "costo", "costo neto": "costo", "costo unitario": "costo",
+  costos: "costo", "costo neto": "costo", "costo unitario": "costo", "costo 1": "costo", costo1: "costo", "costo_1": "costo",
+  // (2026-12-22) Costo 2: el de las listas de precios 2 y 3.
+  "costo 2": "costo2", "costo_2": "costo2", "costo neto 2": "costo2", "costo 2 neto": "costo2",
   pesos: "peso", "peso kg": "peso",
   categorias: "categoria", marcas: "marca", formatos: "formato", estados: "estado",
 };
@@ -36,7 +40,7 @@ export function claveColumna(titulo) {
 
 // Numéricos con decimales (peso en kg, dimensiones en cm): "0,5" y "0.5" valen 0.5.
 const COLUMNAS_DECIMALES = ["peso", "alto", "largo", "ancho"];
-const COLUMNAS_PRECIO = ["costo", "lista1", "lista2"];
+const COLUMNAS_PRECIO = ["costo", "costo2", "lista1", "lista2"];
 
 export function parseDecimal(valor) {
   let s = String(valor).replace(/[^\d.,-]/g, "");
@@ -123,9 +127,11 @@ export function leerPlanillaProductos(raw) {
   const duplicados = [...conteo.values()].filter((x) => x.nombres.length > 1);
 
   // Lista de precios menor o igual al costo: casi siempre es una columna corrida.
+  // Cada lista contra su costo: la 1 con el Costo 1, la 2 con el Costo 2 (o el 1 si la planilla no trae el 2).
+  const bajo = (r, lista) => r[lista] != null && costoDeLista(r, lista) > 0 && r[lista] <= costoDeLista(r, lista);
   const bajoCosto = filas
-    .filter((r) => Number(r.costo) > 0 && ((r.lista1 != null && r.lista1 <= r.costo) || (r.lista2 != null && r.lista2 <= r.costo)))
-    .map((r) => ({ sku: r.sku, costo: r.costo, lista1: r.lista1 ?? null, lista2: r.lista2 ?? null }));
+    .filter((r) => bajo(r, "lista1") || bajo(r, "lista2"))
+    .map((r) => ({ sku: r.sku, costo: r.costo ?? null, costo2: r.costo2 ?? null, lista1: r.lista1 ?? null, lista2: r.lista2 ?? null }));
 
   const claves = new Set(reconocidas.map((c) => c.clave));
   return {

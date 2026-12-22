@@ -8,7 +8,7 @@ import EmbudoComercial from "../components/panel/EmbudoComercial";
 import ModalAvanceMeta from "../components/ModalAvanceMeta";
 import { esVendedorSiempreVisible } from "../constants/vendedores";
 import ModalMargenDesglose from "../components/panel/ModalMargenDesglose";
-import { indiceCostos, margenDeItems, filaMargenLic, notaSinCosto } from "../lib/margenItems";
+import { indiceCostos, listasDeCotizaciones, margenDeItems, filaMargenLic, notaSinCosto } from "../lib/margenItems";
 import {
   TrendingUp, TrendingDown, Minus, ShoppingCart, Target, FileText,
   UserPlus, RefreshCw, Award, Banknote, X, Download,
@@ -208,7 +208,7 @@ export default function PanelIndicadores() {
       setLoading(true);
       try {
         const data = await api.get(
-          "/licitaciones/with-fields?fields=id,id_licitacion,nombre_entidad,rut_entidad,fecha,fecha_adjudicada,estado,creado_por,total_con_iva,total_sin_iva,monto,tipo_compra,tipo_cliente,region"
+          "/licitaciones/with-fields?fields=id,id_licitacion,nombre_entidad,rut_entidad,fecha,fecha_adjudicada,estado,creado_por,total_con_iva,total_sin_iva,monto,tipo_compra,tipo_cliente,region,lista_precios"
         );
         const rows = data || [];
         const ids = rows.map((l) => Number(l.id)).filter(Boolean);
@@ -309,7 +309,7 @@ export default function PanelIndicadores() {
         });
         // Margen (2026-10-03): costo guardado → catálogo por SKU → por nombre;
         // las líneas que siguen sin costo quedan fuera (antes contaban 100%).
-        const mg = margenDeItems(items, costoBySku);
+        const mg = margenDeItems(items, costoBySku, listasDeCotizaciones(lics));
         if (activo) setMargenMes(mg);
         if (activo) setMargenPorLic(Object.entries(mg.porLic).map(([licId, v]) => ({ licId: Number(licId), ...v })));
         const arrCat = Object.entries(mapCat).map(([categoria, monto]) => ({

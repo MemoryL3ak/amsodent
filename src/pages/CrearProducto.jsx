@@ -195,6 +195,9 @@ export default function CrearProducto() {
   const [categoria, setCategoria] = useState(""); // ✅ ahora viene del Select
   const [formato, setFormato] = useState("");
   const [costo, setCosto] = useState("");
+  // (2026-12-22) Costo 2: el de las listas 2 y 3. Vacío = el mismo Costo 1.
+  const [costo2, setCosto2] = useState("");
+  const costoListas23 = numFromCL(costo2) || numFromCL(costo);
   const [presentacion, setPresentacion] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [composicion, setComposicion] = useState("");
@@ -311,11 +314,10 @@ export default function CrearProducto() {
 
   const margenVentaLista2 = useMemo(() => {
     const precioVenta = numFromCL(precios.lista2);
-    const costoNum = numFromCL(costo);
     if (precioVenta <= 0) return "0.00%";
-    const margen = ((precioVenta - costoNum) / precioVenta) * 100;
+    const margen = ((precioVenta - costoListas23) / precioVenta) * 100;
     return `${margen.toFixed(2)}%`;
-  }, [precios.lista2, costo]);
+  }, [precios.lista2, costoListas23]);
 
   // Lista 3 es siempre calculada (Lista 2 × factor), no editable.
   // Venta showroom (2026-10-02): mismo criterio que la ficha del producto y el
@@ -341,11 +343,10 @@ export default function CrearProducto() {
 
   const margenVentaLista3 = useMemo(() => {
     const precioVenta = lista3Calculada;
-    const costoNum = numFromCL(costo);
     if (precioVenta <= 0) return "0.00%";
-    const margen = ((precioVenta - costoNum) / precioVenta) * 100;
+    const margen = ((precioVenta - costoListas23) / precioVenta) * 100;
     return `${margen.toFixed(2)}%`;
-  }, [lista3Calculada, costo]);
+  }, [lista3Calculada, costoListas23]);
 
   const estadoMostrado = useMemo(() => {
     if (sku.trim()) return "Activo";
@@ -439,7 +440,7 @@ export default function CrearProducto() {
     if (!(Number(largo) > 0)) missing.push("Largo");
     if (!(Number(ancho) > 0)) missing.push("Ancho");
     if (!imagenFile) missing.push("Foto del producto");
-    if (puedeVerCosto && !(numFromCL(costo) > 0)) missing.push("Costo");
+    if (puedeVerCosto && !(numFromCL(costo) > 0)) missing.push("Costo 1");
     if (!(numFromCL(precios.lista1) > 0)) missing.push("Precio de Venta (Lista 1)");
     if (!(numFromCL(precios.lista2) > 0)) missing.push("Precio de Venta (Lista 2)");
 
@@ -519,6 +520,7 @@ export default function CrearProducto() {
 
     if (puedeVerCosto) {
       payload.costo = numFromCL(costo);
+      if (numFromCL(costo2) > 0) payload.costo2 = numFromCL(costo2);
     }
     // Segundo intento consciente tras el aviso de duplicado.
     if (permitirDuplicado === true) {
@@ -566,6 +568,7 @@ export default function CrearProducto() {
     setCategoria("");
     setFormato("");
     setCosto("");
+    setCosto2("");
     setPresentacion("");
     setDescripcion("");
     setComposicion("");
@@ -1048,14 +1051,25 @@ export default function CrearProducto() {
                 <>
                   <div>
                     <label className="block text-sm text-gray-600 mb-1">
-                      Costo *
+                      Costo 1 *
                     </label>
                     <MoneyInput
                       value={costo}
                       onChange={(v) => setCosto(formatearCLDesdeString(v))}
                     />
+                    <p className="text-[11px] text-gray-500 mt-1">Para el listado de precios 1.</p>
                   </div>
-                  <div />
+                  <div>
+                    <label className="block text-sm text-gray-600 mb-1">
+                      Costo 2
+                    </label>
+                    <MoneyInput
+                      value={costo2}
+                      placeholder={numFromCL(costo) > 0 ? `${costo} (igual al Costo 1)` : ""}
+                      onChange={(v) => setCosto2(formatearCLDesdeString(v))}
+                    />
+                    <p className="text-[11px] text-gray-500 mt-1">Para los listados de precios 2 y 3. Vacío: usa el Costo 1.</p>
+                  </div>
                   {mostrarMargen && <div />}
                 </>
               )}
