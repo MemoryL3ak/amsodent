@@ -3,16 +3,16 @@ import { createPortal } from "react-dom";
 import { Banknote, PencilLine, Search, X } from "lucide-react";
 import { api } from "../../lib/api";
 import DropdownSelect from "../ui/DropdownSelect";
-import AdjuntarArchivo from "./AdjuntarArchivo";
-import { clp, conMiles, fechaCorta, persona, sinTildes, soloDigitos } from "./pagosComun";
+import AdjuntarVarios from "./AdjuntarVarios";
+import { RESPALDOS_MAX, clp, conMiles, fechaCorta, persona, sinTildes, soloDigitos } from "./pagosComun";
 import CampoFecha from "../ui/CampoFecha";
 
 /* ── Ventana «Nueva solicitud de pago» (2026-12-03) ──────────────────────────
    Se elige el proveedor del catálogo (con buscador) o se escribe uno que no
    está («Otro»), el concepto, el monto total en pesos, el documento que lo
    respalda, la fecha límite de pago y la prioridad. Si el proveedor es del
-   catálogo y tiene órdenes de compra emitidas, se puede enlazar una. El
-   respaldo (PDF, imagen o Excel) es opcional.
+   catálogo y tiene órdenes de compra emitidas, se puede enlazar una. Los
+   respaldos (PDF, imagen o Excel) son opcionales: hasta 10 (2026-12-22).
 
    La solicitud nace «Pendiente» y les llega el aviso a quienes gestionan los
    pagos. El servidor vuelve a validar todo (pagos-proveedores.service.ts). */
@@ -33,7 +33,7 @@ export default function NuevaSolicitudPago({ contexto, onCerrar, onCreada }) {
   const [prioridad, setPrioridad] = useState("normal");
   const [ocs, setOcs] = useState({ proveedorId: null, lista: [] });
   const [ocId, setOcId] = useState("");
-  const [archivo, setArchivo] = useState(null);
+  const [archivos, setArchivos] = useState([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -97,7 +97,7 @@ export default function NuevaSolicitudPago({ contexto, onCerrar, onCreada }) {
       fd.append("fecha_vencimiento", vencimiento);
       fd.append("prioridad", prioridad);
       if (ocId && !esOtro) fd.append("orden_compra_id", String(ocId));
-      if (archivo) fd.append("respaldo", archivo);
+      archivos.forEach((f) => fd.append("respaldo", f));
       const r = await api.postForm("/pagos-proveedores", fd);
       onCreada?.(r || null);
     } catch (e) {
@@ -211,8 +211,8 @@ export default function NuevaSolicitudPago({ contexto, onCerrar, onCreada }) {
 
           {/* Respaldo */}
           <div>
-            <span style={etiqueta}>Archivo de respaldo <span style={{ textTransform: "none", fontWeight: 500 }}>(opcional · PDF, imagen o Excel, hasta 10 MB)</span></span>
-            <AdjuntarArchivo archivo={archivo} onCambiar={setArchivo} onError={setError} disabled={enviando} />
+            <span style={etiqueta}>Archivos de respaldo <span style={{ textTransform: "none", fontWeight: 500 }}>(opcional · hasta {RESPALDOS_MAX}: PDF, imagen o Excel, de 10 MB cada uno)</span></span>
+            <AdjuntarVarios archivos={archivos} onCambiar={setArchivos} onError={setError} disabled={enviando} />
           </div>
 
           {error && <div role="alert" style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 600 }}>{error}</div>}

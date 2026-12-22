@@ -69,6 +69,8 @@ export const PROVEEDOR_MAX = 160;
 /* Tope de un pago: 9.999.999.999 pesos (un cero de más no pasa inadvertido). */
 export const MONTO_MAX = 9_999_999_999;
 export const ARCHIVO_MAX_BYTES = 10 * 1024 * 1024;
+/* (2026-12-22) Archivos de respaldo que admite una solicitud nueva. */
+export const RESPALDOS_MAX = 10;
 /* PDF, imagen o Excel. */
 export const EXTENSIONES_ARCHIVO = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'xls', 'xlsx'];
 
@@ -312,6 +314,18 @@ export function validarArchivo(a: { nombre: any; bytes: any }): { error: string 
   if (bytes <= 0) return { error: 'El archivo está vacío.' };
   if (bytes > ARCHIVO_MAX_BYTES) return { error: 'El archivo supera los 10 MB.' };
   return { extension };
+}
+
+/* (2026-12-22) Todos los archivos de una actividad, en orden: el principal
+   (archivo_path) y los de `archivos_extra`. Su posición en esta lista es la que
+   pide la pantalla al descargar. */
+export type ArchivoActividad = { archivo_path: string; archivo_nombre: string };
+
+export function archivosDeActividad(a: any): ArchivoActividad[] {
+  const extra = Array.isArray(a?.archivos_extra) ? a.archivos_extra : [];
+  return [{ path: a?.archivo_path, nombre: a?.archivo_nombre }, ...extra]
+    .filter((x: any) => typeof x?.path === 'string' && x.path)
+    .map((x: any) => ({ archivo_path: x.path, archivo_nombre: String(x.nombre || '').trim() || 'archivo' }));
 }
 
 /* Lo que queda escrito en el timeline al registrar el pago: los datos del pago

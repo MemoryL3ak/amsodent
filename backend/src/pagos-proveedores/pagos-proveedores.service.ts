@@ -3,6 +3,7 @@ import { MonitorService } from '../monitor/monitor.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { esRolAdmin, permisosDeUsuario } from '../auth/permisos';
 import {
+  ArchivoActividad,
   ESTADOS,
   Estado,
   EventoEstado,
@@ -15,6 +16,7 @@ import {
   TIPO_AVISO_SOLICITUD,
   TipoActividad,
   UsuarioPp,
+  archivosDeActividad,
   correoValido,
   destinatariosComentario,
   destinatariosEstado,
@@ -70,7 +72,9 @@ import {
    hacen fallar la operación.
 
    Tablas: pagos_proveedores y pagos_proveedores_actividades (migración
-   20261203_pagos_proveedores.sql). Reglas puras en pagos-proveedores.reglas.ts.
+   20261203_pagos_proveedores.sql; 20261222_pagos_proveedores_archivos.sql suma
+   los archivos extra de una actividad). Reglas puras en
+   pagos-proveedores.reglas.ts.
 ============================================================================ */
 
 const T_PAGOS = 'pagos_proveedores';
@@ -80,7 +84,7 @@ const SOLO_GESTORES = 'Solo quienes gestionan los pagos (Ruth, Damaris o adminis
 
 export type UsuarioCtx = UsuarioPp & { nombre: string; permisos: string[] };
 type Archivo = Express.Multer.File | undefined;
-type Adjunto = { archivo_path: string; archivo_nombre: string };
+type Adjunto = ArchivoActividad;
 type ResumenActividades = { n: number; adjuntos: number; ultima: any | null };
 
 const soloLetras = (v: any) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -200,8 +204,7 @@ export class PagosProveedoresService {
       tipo: String(a.tipo),
       tipo_nombre: nombreActividad(a.tipo),
       detalle: a.detalle || null,
-      tiene_archivo: !!a.archivo_path,
-      archivo_nombre: a.archivo_path ? a.archivo_nombre || 'archivo' : null,
+      archivos: archivosDeActividad(a).map((x) => x.archivo_nombre),
       usuario_email: a.usuario_email || null,
       usuario_nombre: a.usuario_nombre || null,
       created_at: a.created_at || null,
@@ -345,7 +348,7 @@ export class PagosProveedoresService {
       for (let desde = 0; desde < 20 * PAGINA; desde += PAGINA) {
         const { data, error } = await this.db
           .from(T_ACT)
-          .select('id, pago_id, tipo, detalle, archivo_path, usuario_nombre, usuario_email, created_at')
+          .select('*')
           .in('pago_id', tanda)
           .order('id', { ascending: true })
           .range(desde, desde + PAGINA - 1);
@@ -355,7 +358,7 @@ export class PagosProveedoresService {
           const k = Number(a.pago_id);
           const r = mapa.get(k) || { n: 0, adjuntos: 0, ultima: null };
           r.n += 1;
-          if (a.archivo_path) r.adjuntos += 1;
+          r.adjuntos += archivosDeActividad(a).length;
           r.ultima = a;
           mapa.set(k, r);
         }
@@ -392,7 +395,7 @@ export class PagosProveedoresService {
     ]);
     const resumen: ResumenActividades = {
       n: actividades.length,
-      adjuntos: actividades.filter((a) => a.archivo_path).length,
+      adjuntos: actividades.reduce((s, a) => s + archivosDeActividad(a).length, 0),
       ultima: actividades.length ? actividades[actividades.length - 1] : null,
     };
     return { pago: this.fila(pago, { actividades: resumen, nombres, ocs }), actividades: actividades.map((a) => this.actividad(a)) };
@@ -413,22 +416,37 @@ export class PagosProveedoresService {
     return { archivo_path: ruta, archivo_nombre: nombre };
   }
 
-  private async descartar(adjunto: Adjunto | null) {
-    if (!adjunto) return;
-    await this.db.storage.from(BUCKET).remove([adjunto.archivo_path]).then(() => undefined, () => undefined);
+  private async descartar(adjuntos: Adjunto[]) {
+    if (!adjuntos.length) return;
+    await this.db.storage.from(BUCKET).remove(adjuntos.map((a) => a.archivo_path)).then(() => undefined, () => undefined);
   }
 
-  /* URL firmada (10 min) del archivo de una actividad, para quien puede ver ese pago. */
-  async urlArchivo(actividadId: number, u: UsuarioCtx) {
-    const { data: act, error } = await this.db.from(T_ACT).select('id, pago_id, archivo_path, archivo_nombre').eq('id', Number(actividadId)).maybeSingle();
+  /* (2026-12-22) Los respaldos de una solicitud: todos o ninguno. */
+  private async subirVarios(files: Express.Multer.File[]): Promise<Adjunto[]> {
+    const subidos: Adjunto[] = [];
+    try {
+      for (const f of files) {
+        const a = await this.subir(f);
+        if (a) subidos.push(a);
+      }
+    } catch (e) {
+      await this.descartar(subidos);
+      throw e;
+    }
+    return subidos;
+  }
+
+  /* URL firmada (10 min) de un archivo de una actividad, para quien puede ver ese pago. */
+  async urlArchivo(actividadId: number, u: UsuarioCtx, n = 0) {
+    const { data: act, error } = await this.db.from(T_ACT).select('*').eq('id', Number(actividadId)).maybeSingle();
     if (error) throw this.fallo(error);
     if (!act) throw new NotFoundException('Esa actividad no existe.');
     await this.cargar(Number((act as any).pago_id), u);
-    if (!(act as any).archivo_path) throw new NotFoundException('Esa actividad no tiene archivo adjunto.');
-    const nombre = String((act as any).archivo_nombre || '') || true;
-    const firmada = await this.db.storage.from(BUCKET).createSignedUrl(String((act as any).archivo_path), 600, { download: nombre });
+    const archivo = archivosDeActividad(act)[n];
+    if (!archivo) throw new NotFoundException('Esa actividad no tiene ese archivo adjunto.');
+    const firmada = await this.db.storage.from(BUCKET).createSignedUrl(archivo.archivo_path, 600, { download: archivo.archivo_nombre });
     if (firmada.error || !firmada.data?.signedUrl) throw new BadRequestException('No se pudo generar el enlace del archivo.');
-    return { url: firmada.data.signedUrl, file_name: (act as any).archivo_nombre || null };
+    return { url: firmada.data.signedUrl, file_name: archivo.archivo_nombre };
   }
 
   /* (2026-12-10) Elimina una actividad del timeline (y su archivo). No cambia
@@ -443,7 +461,7 @@ export class PagosProveedoresService {
     }
     const { error: eD } = await this.db.from(T_ACT).delete().eq('id', Number((act as any).id));
     if (eD) throw this.fallo(eD);
-    if ((act as any).archivo_path) await this.descartar({ archivo_path: String((act as any).archivo_path), archivo_nombre: String((act as any).archivo_nombre || '') });
+    await this.descartar(archivosDeActividad(act));
     const resumen = `${nombreActividad((act as any).tipo)}${(act as any).detalle ? `: «${String((act as any).detalle).slice(0, 120)}»` : ''}`;
     this.logger.log(`Pago ${pago.id}: ${u.email} eliminó la actividad ${(act as any).id} (${resumen})`);
     try {
@@ -467,12 +485,12 @@ export class PagosProveedoresService {
     if (!puedeEliminarPago(pago as any, u)) {
       throw new ForbiddenException('Solo quienes gestionan los pagos eliminan una solicitud; quien la pidió puede eliminarla mientras siga «Pendiente».');
     }
-    const { data: acts, error: eA } = await this.db.from(T_ACT).select('archivo_path').eq('pago_id', Number(pago.id)).limit(1000);
+    const { data: acts, error: eA } = await this.db.from(T_ACT).select('*').eq('pago_id', Number(pago.id)).limit(1000);
     if (eA) throw this.fallo(eA);
-    const archivos = ((acts || []) as any[]).map((a) => String(a.archivo_path || '')).filter(Boolean);
+    const archivos = ((acts || []) as any[]).flatMap((a) => archivosDeActividad(a));
     const { error: eD } = await this.db.from(T_PAGOS).delete().eq('id', Number(pago.id));
     if (eD) throw this.fallo(eD);
-    if (archivos.length) await this.db.storage.from(BUCKET).remove(archivos).then(() => undefined, () => undefined);
+    await this.descartar(archivos);
     const resumen = `N° ${pago.id} a ${pago.proveedor_nombre || 'proveedor'} por ${formatearMonto(pago.monto)} (${nombreEstado(pago.estado)})`;
     this.logger.log(`Pago ${pago.id}: ${u.email} eliminó la solicitud completa (${resumen}; ${archivos.length} archivo(s))`);
     try {
@@ -490,15 +508,18 @@ export class PagosProveedoresService {
   }
 
   /* ── Timeline y avisos ────────────────────────────────────────────────── */
-  private async anotar(pago: any, u: UsuarioCtx, a: { tipo: TipoActividad; detalle?: string | null; adjunto?: Adjunto | null }) {
+  private async anotar(pago: any, u: UsuarioCtx, a: { tipo: TipoActividad; detalle?: string | null; adjuntos?: Adjunto[] }) {
+    const [principal, ...extra] = a.adjuntos || [];
     const { data, error } = await this.db
       .from(T_ACT)
       .insert({
         pago_id: Number(pago.id),
         tipo: a.tipo,
         detalle: a.detalle ? String(a.detalle).slice(0, 2000) : null,
-        archivo_path: a.adjunto?.archivo_path ?? null,
-        archivo_nombre: a.adjunto?.archivo_nombre ?? null,
+        archivo_path: principal?.archivo_path ?? null,
+        archivo_nombre: principal?.archivo_nombre ?? null,
+        // Solo si hay más de uno: así todo lo demás funciona sin la migración 20261222.
+        ...(extra.length ? { archivos_extra: extra.map((x) => ({ path: x.archivo_path, nombre: x.archivo_nombre })) } : {}),
         usuario_email: u.email || null,
         usuario_nombre: u.nombre || null,
       })
@@ -506,6 +527,29 @@ export class PagosProveedoresService {
       .single();
     if (error) throw this.fallo(error);
     return data;
+  }
+
+  /* La creación, con todos sus respaldos en la misma actividad. Mientras falte
+     la migración 20261222 (columna archivos_extra), los respaldos del segundo en
+     adelante quedan cada uno como un comentario: ninguno se pierde. */
+  private async anotarCreacion(pago: any, u: UsuarioCtx, adjuntos: Adjunto[]) {
+    try {
+      await this.anotar(pago, u, { tipo: 'creada', adjuntos });
+      return;
+    } catch (e) {
+      if (adjuntos.length < 2) throw e;
+      this.logger.warn(`Pago a proveedor ${pago.id}: sin archivos_extra (falta 20261222_pagos_proveedores_archivos.sql), los respaldos van en comentarios`);
+    }
+    const [principal, ...extra] = adjuntos;
+    await this.anotar(pago, u, { tipo: 'creada', adjuntos: [principal] });
+    for (const [i, a] of extra.entries()) {
+      try {
+        await this.anotar(pago, u, { tipo: 'comentario', detalle: `Respaldo ${i + 2} de ${adjuntos.length}`, adjuntos: [a] });
+      } catch (e: any) {
+        this.logger.warn(`Pago a proveedor ${pago.id}: no se pudo guardar el respaldo «${a.archivo_nombre}»: ${e?.message || e}`);
+        await this.descartar([a]);
+      }
+    }
   }
 
   /* Campana (y ventana flotante) de cada destinatario. Nunca lanza. */
@@ -581,7 +625,7 @@ export class PagosProveedoresService {
   }
 
   /* ── Crear ────────────────────────────────────────────────────────────── */
-  async crear(u: UsuarioCtx, body: any, file: Archivo) {
+  async crear(u: UsuarioCtx, body: any, files: Express.Multer.File[]) {
     const v = validarNueva(body);
     if ('error' in v) throw new BadRequestException(v.error);
     const d = v.datos;
@@ -602,7 +646,7 @@ export class PagosProveedoresService {
       if (!oc) throw new BadRequestException('Esa orden de compra ya no existe: actualiza la página.');
     }
 
-    const adjunto = await this.subir(file);
+    const adjuntos = await this.subirVarios(files);
     const { data, error } = await this.db
       .from(T_PAGOS)
       .insert({
@@ -622,7 +666,7 @@ export class PagosProveedoresService {
       .select('*')
       .single();
     if (error) {
-      await this.descartar(adjunto);
+      await this.descartar(adjuntos);
       throw this.fallo(error);
     }
     this.logger.log(`Pagos a proveedores: solicitud ${data.id} a ${nombre} por ${d.monto} registrada por ${u.email}`);
@@ -630,11 +674,11 @@ export class PagosProveedoresService {
     // La solicitud ya existe: si el timeline no se pudo escribir, se avisa pero no se pierde.
     let aviso: string | null = null;
     try {
-      await this.anotar(data, u, { tipo: 'creada', adjunto });
+      await this.anotarCreacion(data, u, adjuntos);
     } catch (e: any) {
-      await this.descartar(adjunto);
+      await this.descartar(adjuntos);
       this.logger.warn(`Pago a proveedor ${data.id}: no se pudo anotar la creación: ${e?.message || e}`);
-      aviso = adjunto ? 'La solicitud quedó registrada, pero el respaldo no se pudo guardar: adjúntalo en un comentario.' : null;
+      aviso = adjuntos.length ? 'La solicitud quedó registrada, pero el respaldo no se pudo guardar: adjúntalo en un comentario.' : null;
     }
     await this.campana(
       destinatariosNueva(u.email),
@@ -662,11 +706,11 @@ export class PagosProveedoresService {
     const conArchivo = !!(file && (file.buffer?.length || file.size));
     const v = validarComentario(body, conArchivo);
     if ('error' in v) throw new BadRequestException(v.error);
-    const adjunto = await this.subir(file);
+    const adjuntos = await this.subirVarios(file ? [file] : []);
     try {
-      await this.anotar(pago, u, { tipo: 'comentario', detalle: v.detalle, adjunto });
+      await this.anotar(pago, u, { tipo: 'comentario', detalle: v.detalle, adjuntos });
     } catch (e) {
-      await this.descartar(adjunto);
+      await this.descartar(adjuntos);
       throw e;
     }
     await this.db.from(T_PAGOS).update({ updated_at: new Date().toISOString() }).eq('id', Number(pago.id));
@@ -677,7 +721,7 @@ export class PagosProveedoresService {
       destinos,
       tipo,
       pago,
-      mensajeAvisoComentario({ id: Number(pago.id), proveedor_nombre: pago.proveedor_nombre, monto: pago.monto }, { actorNombre: u.nombre, detalle: v.detalle, paraSolicitante, conArchivo: !!adjunto }),
+      mensajeAvisoComentario({ id: Number(pago.id), proveedor_nombre: pago.proveedor_nombre, monto: pago.monto }, { actorNombre: u.nombre, detalle: v.detalle, paraSolicitante, conArchivo: adjuntos.length > 0 }),
       paraSolicitante ? this.metadataEstado(pago, 'comentario') : this.metadataSolicitud(pago, 'comentario'),
     );
     return this.detalleDe(pago);
@@ -691,7 +735,7 @@ export class PagosProveedoresService {
     const v = validarPago(body);
     if ('error' in v) throw new BadRequestException(v.error);
     const d = v.datos;
-    const adjunto = await this.subir(file);
+    const adjuntos = await this.subirVarios(file ? [file] : []);
     let nueva: any;
     try {
       nueva = await this.mover(pago, 'resuelta', {
@@ -704,9 +748,9 @@ export class PagosProveedoresService {
         resuelta_at: new Date().toISOString(),
         resuelta_por: u.email || null,
       });
-      await this.anotar(nueva, u, { tipo: 'pago', detalle: detallePago(d), adjunto });
+      await this.anotar(nueva, u, { tipo: 'pago', detalle: detallePago(d), adjuntos });
     } catch (e) {
-      await this.descartar(adjunto);
+      await this.descartar(adjuntos);
       throw e;
     }
     this.logger.log(`Pagos a proveedores: solicitud ${nueva.id} pagada (${d.medio_pago}, ${d.fecha_pago}) por ${u.email}`);

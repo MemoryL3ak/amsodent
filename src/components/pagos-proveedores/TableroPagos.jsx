@@ -25,8 +25,10 @@ import {
    Resueltas → En gestión abre la ventana para reabrirla. Los botones de cada
    tarjeta hacen lo mismo sin arrastrar.
 
-   Resueltas muestra las 30 más recientes y «Ver más». Las columnas se apilan
-   bajo 900 px de ancho. */
+   (2026-12-22) Resueltas tiene su propio scroll: no alarga el tablero, y queda
+   fija a la vista mientras se recorren las otras dos columnas (así también se
+   le puede soltar una tarjeta desde abajo). Va mostrando de a 30 al bajar. Las
+   columnas se apilan bajo 900 px de ancho. */
 
 const RESUELTAS_POR_TANDA = 30;
 
@@ -35,6 +37,10 @@ const ESTILOS = `
   @media (max-width: 900px) { .pp-tablero { grid-template-columns: minmax(0, 1fr); } }
   .pp-columna { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 200px; background: rgba(100, 116, 139, .09); border: 1px solid var(--border); border-radius: var(--radius-lg); transition: background .15s, opacity .15s; }
   @media (max-width: 900px) { .pp-columna { min-height: 0; } }
+  .pp-columna.pp-columna-resuelta { position: sticky; top: 12px; align-self: start; max-height: max(420px, calc(100vh - 24px)); }
+  .pp-columna-resuelta .pp-columna-cuerpo { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
+  .pp-columna-resuelta .pp-tarjeta { flex-shrink: 0; }
+  @media (max-width: 900px) { .pp-columna.pp-columna-resuelta { position: relative; top: 0; align-self: stretch; max-height: 75vh; } }
   .pp-columna.pp-acepta { outline: 2px dashed var(--primary); outline-offset: -2px; }
   .pp-columna.pp-sobre { background: var(--primary-light); }
   .pp-columna.pp-no-acepta { opacity: .5; }
@@ -148,6 +154,14 @@ export default function TableroPagos({ pagos, esGestor, hoy, ahora, ocupadoId, c
   const [sobre, setSobre] = useState(null); // columna bajo el cursor
   const [limiteResueltas, setLimiteResueltas] = useState(RESUELTAS_POR_TANDA);
 
+  /* Cerca del final de Resueltas se muestra la tanda siguiente. */
+  function alBajar(e) {
+    const c = e.currentTarget;
+    if (c.scrollHeight - c.scrollTop - c.clientHeight > 300) return;
+    const total = pagos.filter((p) => p.estado === "resuelta").length;
+    setLimiteResueltas((n) => (n < total ? n + RESUELTAS_POR_TANDA : n));
+  }
+
   function alArrastrar(e, p) {
     // Solo quien gestiona los pagos mueve tarjetas (arrastrar un texto seleccionado también dispara dragstart).
     if (!esGestor || ocupadoId === p.id) return;
@@ -205,7 +219,7 @@ export default function TableroPagos({ pagos, esGestor, hoy, ahora, ocupadoId, c
               </span>
               <span className="pp-columna-monto" title={`Monto total de la columna${col.clave === "resuelta" ? " (pagadas y rechazadas)" : ""}`}>{clp(monto)}</span>
             </header>
-            <div className="pp-columna-cuerpo">
+            <div className="pp-columna-cuerpo" onScroll={col.clave === "resuelta" ? alBajar : undefined}>
               {visibles.length === 0 && <div className="pp-columna-vacia">{cargando ? "Cargando…" : col.vacia}</div>}
               {visibles.map((p) => (
                 <Tarjeta
