@@ -21,7 +21,7 @@ import { esc, filaImagenAdjunta, leerUrl, marcoMailing, mensajeHtml, OpcionesMar
    parten vacíos: el `ejemplo` solo se ve como texto gris de guía y en la
    miniatura de la galería. Así nadie envía por descuido un dato inventado. */
 
-export type TipoCampo = 'texto' | 'parrafo' | 'lineas' | 'url' | 'productos';
+export type TipoCampo = 'texto' | 'parrafo' | 'lineas' | 'url' | 'productos' | 'opcion' | 'videos';
 
 export interface CampoPlantilla {
   clave: string;
@@ -36,6 +36,8 @@ export interface CampoPlantilla {
   ayuda?: string;
   /** Cabe en media fila del formulario. */
   corto?: boolean;
+  /** Solo en los campos «opcion»: lo que se puede elegir. */
+  opciones?: { valor: string; nombre: string; color?: string }[];
 }
 
 interface Tema {
@@ -54,6 +56,17 @@ export interface ProductoPlantilla {
   precio_oferta: string;
   imagen: string | null;
   enlace: string | null;
+}
+
+/** (2026-12-22) Un video del correo: portada, título y un botón propio que lo abre. */
+export interface VideoPlantilla {
+  titulo: string;
+  descripcion: string;
+  enlace: string | null;
+  portada: string | null;
+  boton_texto: string;
+  boton_color: string; // clave de COLORES_BOTON
+  boton_estilo: string; // 'relleno' | 'borde'
 }
 
 interface Plantilla {
@@ -79,6 +92,56 @@ export const CAMPOS_PRODUCTO: CampoPlantilla[] = [
   { clave: 'imagen', etiqueta: 'Imagen (dirección web)', tipo: 'url', ejemplo: 'https://…/foto-del-producto.jpg', corto: true },
   { clave: 'enlace', etiqueta: 'Link del producto', tipo: 'url', ejemplo: 'https://…/producto', corto: true },
 ];
+
+/* ── Videos (2026-12-22) ─────────────────────────────────────────────────────
+   Pedido de Ariel: «En los templates de presentación de plataforma, permíteme
+   agregar videos mediante un link y botón para visualizar. Esto debe ser
+   customizado a nivel de botones y cantidad de videos». Un correo no puede
+   reproducir un video: se muestra su portada y un botón que lo abre. */
+export const MAX_VIDEOS = 6;
+
+export const COLORES_BOTON = [
+  { valor: 'turquesa', nombre: 'Turquesa', color: '#1e9295' },
+  { valor: 'azul', nombre: 'Azul', color: '#1d4ed8' },
+  { valor: 'verde', nombre: 'Verde', color: '#15803d' },
+  { valor: 'naranjo', nombre: 'Naranjo', color: '#c2410c' },
+  { valor: 'rojo', nombre: 'Rojo', color: '#dc2626' },
+  { valor: 'negro', nombre: 'Negro', color: '#101828' },
+];
+const ESTILOS_BOTON = [
+  { valor: 'relleno', nombre: 'Relleno' },
+  { valor: 'borde', nombre: 'Solo borde' },
+];
+export const TEXTO_BOTON_VIDEO = 'Ver video';
+
+/** Lo que se pide de cada video (la pantalla dibuja el formulario con esto). */
+export const CAMPOS_VIDEO: CampoPlantilla[] = [
+  { clave: 'enlace', etiqueta: 'Link del video', tipo: 'url', obligatorio: true, ejemplo: 'https://www.youtube.com/watch?v=…', corto: true },
+  { clave: 'titulo', etiqueta: 'Título', tipo: 'texto', max: 120, ejemplo: 'Cómo hacer tu primer pedido', corto: true },
+  { clave: 'descripcion', etiqueta: 'Descripción', tipo: 'texto', max: 300, ejemplo: 'En dos minutos te mostramos el paso a paso.' },
+  { clave: 'boton_texto', etiqueta: 'Texto del botón', tipo: 'texto', max: 40, inicial: TEXTO_BOTON_VIDEO, ejemplo: TEXTO_BOTON_VIDEO, corto: true },
+  { clave: 'boton_color', etiqueta: 'Color del botón', tipo: 'opcion', inicial: 'turquesa', opciones: COLORES_BOTON, corto: true },
+  { clave: 'boton_estilo', etiqueta: 'Estilo del botón', tipo: 'opcion', inicial: 'relleno', opciones: ESTILOS_BOTON, corto: true },
+  { clave: 'portada', etiqueta: 'Portada (dirección web de una imagen)', tipo: 'url', ejemplo: 'https://…/portada.jpg', ayuda: 'Si el video es de YouTube, su portada se pone sola.' },
+];
+
+/** El id de un video de YouTube (watch, youtu.be, shorts, embed, live), o null si no es de YouTube. */
+export function idYoutube(enlace: any): string | null {
+  const { url } = leerUrl(enlace);
+  if (!url) return null;
+  const u = new URL(url);
+  const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+  let id: string | null = null;
+  if (host === 'youtu.be') id = u.pathname.split('/')[1];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') id = u.searchParams.get('v') || /^\/(?:shorts|embed|live)\/([^/]+)/.exec(u.pathname)?.[1] || null;
+  return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+}
+
+/** La portada elegida a mano o, si el video es de YouTube, la suya. */
+const portadaDe = (v: VideoPlantilla): string | null => {
+  const id = v.portada ? null : idYoutube(v.enlace);
+  return v.portada || (id ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : null);
+};
 
 /* ── Piezas del correo (cada una es una fila <tr> de la tabla de 600 px) ── */
 
@@ -170,6 +233,40 @@ function filaProductos(productos: ProductoPlantilla[], color: string): string {
   return `<tr><td style="padding:4px 26px 8px;">${tarjetas}</td></tr>`;
 }
 
+/** Un video solo va grande y centrado; si son varios, portada a la izquierda y texto con su botón a la derecha. */
+function filaVideos(videos: VideoPlantilla[], titulo: string, t: Tema): string {
+  if (!videos?.length) return '';
+  const unico = videos.length === 1;
+  const ancho = unico ? 360 : 190;
+  const boton = (v: VideoPlantilla) => {
+    const color = COLORES_BOTON.find((c) => c.valor === v.boton_color)?.color || t.acento;
+    const borde = v.boton_estilo === 'borde';
+    return `<table role="presentation" cellpadding="0" cellspacing="0"${unico ? ' align="center"' : ''} style="margin:12px ${unico ? 'auto' : '0'} 0;border-collapse:separate;"><tr><td align="center" bgcolor="${borde ? '#ffffff' : color}" style="border-radius:10px;background:${borde ? '#ffffff' : color};border:2px solid ${color};">
+            <a href="${esc(v.enlace)}" target="_blank" style="display:inline-block;padding:8px 18px;color:${borde ? color : '#ffffff'};font-size:14px;line-height:1.3;font-weight:bold;text-decoration:none;border-radius:10px;">&#9654;&nbsp; ${esc(v.boton_texto || TEXTO_BOTON_VIDEO)}</a>
+          </td></tr></table>`;
+  };
+  const portada = (v: VideoPlantilla) => {
+    const img = portadaDe(v);
+    const alto = Math.round((ancho * 9) / 16);
+    return img
+      ? `<a href="${esc(v.enlace)}" target="_blank" style="text-decoration:none;"><img src="${esc(img)}" alt="${esc(v.titulo || 'Video')}" width="${ancho}" style="display:block;width:${ancho}px;max-width:100%;height:auto;border:0;border-radius:8px;" /></a>`
+      : `<table role="presentation" width="${ancho}" cellpadding="0" cellspacing="0" bgcolor="${t.fondo}" style="background:${t.fondo};border-radius:8px;"><tr><td align="center" valign="middle" height="${alto}" style="height:${alto}px;"><a href="${esc(v.enlace)}" target="_blank" style="font-size:${unico ? 48 : 32}px;line-height:1;color:${t.acento};text-decoration:none;">&#9654;</a></td></tr></table>`;
+  };
+  const texto = (v: VideoPlantilla) =>
+    `${v.titulo ? `<div style="font-size:15.5px;line-height:1.3;font-weight:bold;color:#101828;">${esc(v.titulo)}</div>` : ''}${v.descripcion ? `<div style="font-size:13.5px;line-height:1.5;color:#475467;margin-top:4px;">${esc(v.descripcion)}</div>` : ''}${boton(v)}`;
+  const tarjetas = videos
+    .map((v) =>
+      unico
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;"><tr><td align="center" style="padding:16px 16px 0;">${portada(v)}</td></tr><tr><td align="center" style="padding:12px 16px 16px;">${texto(v)}</td></tr></table>`
+        : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;"><tr><td width="${ancho}" valign="top" style="padding:12px 0 12px 12px;">${portada(v)}</td><td valign="top" style="padding:12px 14px;">${texto(v)}</td></tr></table>`,
+    )
+    .join('');
+  return `<tr><td style="padding:4px 26px 8px;">
+        ${titulo ? `<div style="font-size:11.5px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#667085;margin:0 0 8px;">${esc(titulo)}</div>` : ''}
+        ${tarjetas}
+      </td></tr>`;
+}
+
 function filaOferta(t: Tema, kicker: string, oferta: string, sobre: string, vigencia: string): string {
   return `<tr><td style="padding:0 26px 18px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${t.fondo}" style="background:${t.fondo};border-radius:12px;">
@@ -233,9 +330,15 @@ function plantillas(appUrl: string): Plantilla[] {
           clave: 'beneficios', etiqueta: 'Qué puedes hacer (una idea por línea)', tipo: 'lineas',
           inicial: 'Haz y repite tus pedidos en minutos\nRevisa tus cotizaciones, facturas y pagos\nControla el stock de tu clínica y recibe avisos de reposición\nHabla directo con tu ejecutivo',
         },
+        { clave: 'videos_titulo', etiqueta: 'Título de los videos', tipo: 'texto', max: 80, inicial: 'Míralo en video', ayuda: 'Solo sale en el correo si agregas al menos un video.' },
+        {
+          clave: 'videos', etiqueta: 'Videos', tipo: 'videos',
+          ayuda: `Opcional, hasta ${MAX_VIDEOS}. Sirve cualquier link: YouTube, Vimeo, Drive, Instagram… (que se pueda ver sin iniciar sesión).`,
+        },
         ...camposBoton('Conocer la plataforma', `${app}/portal-cliente`),
       ],
-      filas: (d, x) => filaEncabezado(x.t, 'Plataforma Amsodent', d.titulo) + x.imagen + filaTexto(d.texto) + filaLista('', d.beneficios, x.t.acento) + x.boton,
+      filas: (d, x) =>
+        filaEncabezado(x.t, 'Plataforma Amsodent', d.titulo) + x.imagen + filaTexto(d.texto) + filaLista('', d.beneficios, x.t.acento) + filaVideos(d.videos, d.videos_titulo, x.t) + x.boton,
     },
     {
       clave: 'productos_nuevos',
@@ -387,6 +490,26 @@ export function validarPlantilla(clave: any, crudo: any): { clave: string | null
     } else if (c.tipo === 'url') {
       datos[c.clave] = enlace(v, `«${c.etiqueta.replace(/\s*\(.*\)$/, '')}»`);
       if (!datos[c.clave] && c.obligatorio && leerUrl(v).vacia) falta(c);
+    } else if (c.tipo === 'videos') {
+      const lista: VideoPlantilla[] = [];
+      const opcion = (opciones: { valor: string }[], valor: any) => (opciones.some((o) => o.valor === valor) ? String(valor) : opciones[0].valor);
+      (Array.isArray(v) ? v : []).slice(0, MAX_VIDEOS).forEach((crudoVideo: any, i: number) => {
+        const video: VideoPlantilla = {
+          titulo: limpio(crudoVideo?.titulo, 120),
+          descripcion: limpio(crudoVideo?.descripcion, 300),
+          enlace: enlace(crudoVideo?.enlace, `El link del video ${i + 1}`),
+          portada: enlace(crudoVideo?.portada, `La portada del video ${i + 1}`),
+          boton_texto: limpio(crudoVideo?.boton_texto, 40) || TEXTO_BOTON_VIDEO,
+          boton_color: opcion(COLORES_BOTON, crudoVideo?.boton_color),
+          boton_estilo: opcion(ESTILOS_BOTON, crudoVideo?.boton_estilo),
+        };
+        const sinLink = leerUrl(crudoVideo?.enlace).vacia;
+        if (sinLink && !video.titulo && !video.descripcion && !String(crudoVideo?.portada || '').trim()) return; // quedó en blanco: no cuenta
+        if (sinLink) problemas.push(`Al video ${i + 1} le falta su link.`);
+        lista.push(video);
+      });
+      datos[c.clave] = lista;
+      if (!lista.length && c.obligatorio) problemas.push('Agrega al menos un video.');
     } else {
       const lista: ProductoPlantilla[] = [];
       (Array.isArray(v) ? v : []).slice(0, MAX_PRODUCTOS).forEach((crudoProducto: any, i: number) => {
@@ -428,6 +551,10 @@ function personalizarDatos(p: Plantilla, datos: Record<string, any>, nombre: str
         ...x, nombre: personalizar(x.nombre, nombre).trim(), descripcion: personalizar(x.descripcion, nombre).trim(),
         precio_normal: personalizar(x.precio_normal || '', nombre).trim(), precio_oferta: personalizar(x.precio_oferta || '', nombre).trim(),
       }));
+    } else if (c.tipo === 'videos') {
+      out[c.clave] = (Array.isArray(v) ? v : []).map((x: VideoPlantilla) => ({
+        ...x, titulo: personalizar(x.titulo, nombre).trim(), descripcion: personalizar(x.descripcion, nombre).trim(), boton_texto: personalizar(x.boton_texto, nombre).trim(),
+      }));
     } else out[c.clave] = v || null;
   }
   return out;
@@ -448,6 +575,8 @@ export function htmlPlantilla(clave: any, datos: Record<string, any>, d: { nombr
   const p = buscar(clave);
   if (!p) return '';
   const x = personalizarDatos(p, datos || {}, d?.nombre || '');
+  // Un video sin link no sale en el correo; en la vista previa se dibuja igual, mientras se escribe.
+  if (Array.isArray(x.videos)) x.videos = x.videos.map((v: VideoPlantilla) => ({ ...v, enlace: v.enlace || (opciones.borrador ? '#' : null) })).filter((v: VideoPlantilla) => v.enlace);
   const boton = filaBoton(x.boton_texto, x.boton_url || (opciones.borrador ? '#' : null), p.tema.acento);
   const imagen = filaImagenAdjunta(opciones.conImagen, opciones.imagenUrl);
   return marcoMailing(p.filas(x, { t: p.tema, imagen, boton }), { logoUrl: opciones.logoUrl, urlBaja: opciones.urlBaja, anio: opciones.anio, barra: `background:${p.tema.acento};` });
@@ -456,6 +585,7 @@ export function htmlPlantilla(clave: any, datos: Record<string, any>, d: { nombr
 const valorDe = (c: CampoPlantilla, cual: 'inicial' | 'ejemplo') => {
   const v = cual === 'ejemplo' ? (c.ejemplo ?? c.inicial) : c.inicial;
   if (c.tipo === 'productos') return Array.isArray(v) ? v.map((x: any) => ({ nombre: '', descripcion: '', precio_normal: '', precio_oferta: '', imagen: '', enlace: '', ...x })) : [];
+  if (c.tipo === 'videos') return Array.isArray(v) ? v : [];
   return String(v ?? '');
 };
 
@@ -478,7 +608,11 @@ export function catalogoPlantillas(opciones: { appUrl: string; logoUrl: string; 
       color: p.tema.acento,
       campos: p.campos.map((c) => ({
         clave: c.clave, etiqueta: c.etiqueta, tipo: c.tipo, obligatorio: !!c.obligatorio, max: c.max || null, corto: !!c.corto, ayuda: c.ayuda || null,
-        ejemplo: c.tipo === 'productos' ? null : String(c.ejemplo ?? c.inicial ?? ''),
+        ejemplo: c.tipo === 'productos' || c.tipo === 'videos' ? null : String(c.ejemplo ?? c.inicial ?? ''),
+        // Los videos traen además qué se pide de cada uno, con qué parte y cuántos caben.
+        ...(c.tipo === 'videos'
+          ? { max_items: MAX_VIDEOS, campos_item: CAMPOS_VIDEO.map((i) => ({ ...i, obligatorio: !!i.obligatorio, max: i.max || null, corto: !!i.corto, ayuda: i.ayuda || null, inicial: String(i.inicial ?? '') })) }
+          : {}),
       })),
       inicial: Object.fromEntries(p.campos.map((c) => [c.clave, valorDe(c, 'inicial')])),
       html_ejemplo: htmlPlantilla(p.clave, v.datos, { nombre: 'Ana' }, { logoUrl: opciones.logoUrl, urlBaja: null, anio: opciones.anio }),

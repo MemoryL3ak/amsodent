@@ -284,6 +284,32 @@ export function pagadaSegunCuenta(f, c) {
   return (Boolean(f?.pagada) && !descalceDeCuenta(f, c)) || cuentaCubierta(c);
 }
 
+/* ── «Pagada» para las pantallas que no arman la cuenta (2026-12-22) ─────────
+   Pedido de Ariel: «En seguimiento de pago figura PAGADA y en trazabilidad
+   figura pendiente. Ejemplos: Factura 606, 813». Trazabilidad leía el flag
+   `pagada` guardado y Seguimiento de Pagos lo calcula. Aquí los documentos de
+   UNA cotización vuelven con `pagada` calculada igual que en Seguimiento, así
+   las dos dicen siempre lo mismo. No escribe nada: el flag guardado lo pone el
+   servidor (marcarPagadaSiCubierta). */
+export function documentosConPago(lic, docs) {
+  const de = (...tipos) => (docs || []).filter((d) => tipos.includes(d.tipo));
+  const facturas = dedupFacturas(de("factura", "factura_boleta"));
+  if (!facturas.length) return docs || [];
+  const lid = lic?.id ?? facturas[0].licitacion_id;
+  const { porFactura } = calcularCuentas({
+    facturas: facturas.map((f) => ({ ...f, licitacion_id: lid })),
+    licMap: { [lid]: lic || {} },
+    montoOcMap: { [lid]: de("orden_compra").reduce((s, d) => s + Number(d.monto || 0), 0) },
+    // La devolución es un pago con signo contrario, igual que en Seguimiento.
+    pagosMap: { [lid]: [...de("comprobante_pago", "webpay", "efectivo"), ...de("devolucion").map((d) => ({ ...d, monto: -Number(d.monto || 0) }))] },
+    notasCreditoMap: { [lid]: de("nota_credito") },
+    notasDebitoMap: { [lid]: de("nota_debito") },
+    multasMap: { [lid]: de("multa") },
+    guiasMap: { [lid]: de("guia_despacho") },
+  });
+  return docs.map((d) => (porFactura[d.id] ? { ...d, pagada: pagadaSegunCuenta(d, porFactura[d.id]) } : d));
+}
+
 // Saldo que se muestra: marcada pagada sin montos = 0; si no, lo que falta.
 export function saldoMostradoDe(f, c) {
   return f?.pagada && c.abonos <= 0 ? 0 : c.saldo;

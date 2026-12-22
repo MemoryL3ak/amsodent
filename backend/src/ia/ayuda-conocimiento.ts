@@ -845,6 +845,9 @@ stock 0) no se veía.
 ## MÓDULOS — GRUPO POST-VENTA
 
 ### Trazabilidad (/trazabilidad)
+«Pagada» / «Pago pendiente» de cada factura (desde el 22-12-2026) sale de la
+misma cuenta que Seguimiento de Pagos (facturado − NC − multas − pagos,
+contando la comisión de la tarjeta): las dos pantallas muestran lo mismo.
 Vigila el ciclo documental de cada adjudicada: OC → guías → factura. SLA de 3
 días hábiles para despachar desde la OC (con feriados chilenos). Muestra
 "Pendiente por Despachar" (OC − guías), tracking del envío, subida de
@@ -1986,7 +1989,11 @@ girasol 🌻). Hoy ayuda en:
   Lanzamiento de marca, Invitación a workshop, Invitación a hands-on, Campaña
   de descuentos). Cada una propone el asunto y trae sus campos (fecha, hora,
   lugar, cupos y link de inscripción; productos con precio e imagen por URL;
-  oferta, vigencia y código). La vista previa se actualiza al escribir; luego
+  oferta, vigencia y código). «Presentación de la plataforma» admite además
+  hasta 6 VIDEOS (desde el 22-12-2026, opcionales): de cada uno, link (YouTube,
+  Vimeo, Drive…), título, descripción, portada (la de YouTube sale sola) y su
+  botón con texto, color y estilo propios; el correo muestra la portada y el
+  botón que abre el video. La vista previa se actualiza al escribir; luego
   Simular → Enviarme una prueba → Enviar. APERTURAS: en «Envíos» cada correo
   muestra cuántas personas lo abrieron y el %; al desplegarlo, quién, cuándo y
   cuántas veces. Quien envió recibe UN aviso en la campana por envío, que se

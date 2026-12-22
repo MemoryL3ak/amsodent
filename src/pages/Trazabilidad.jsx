@@ -80,6 +80,7 @@ import EstadoBsaleBadge from "../components/EstadoBsale";
 import FacturasTrazabilidad from "../components/FacturasTrazabilidad";
 import NotasTrazabilidad from "../components/NotasTrazabilidad";
 import { useEstadosBsale } from "../lib/estadosBsale";
+import { documentosConPago } from "../lib/cuentasFacturas";
 import { pedirPendientesFacturar } from "../lib/pendientesFacturar";
 import { avisoEliminarFacturaConNotas, esNotaSinSuFactura, notasDeFactura, textoNotas } from "../lib/notasSinFactura";
 import { BotonComentarioDocumento, ObservacionesDocumentos } from "../components/ComentarioDocumento";
@@ -552,7 +553,13 @@ export default function Trazabilidad() {
   // (2026-10-23) Booleano estable para el efecto de carga (puede() cambia de identidad en cada render).
   const verTodas = puede("cotizaciones_todas");
   const [data, setData] = useState([]);
-  const [documentosMap, setDocumentosMap] = useState({});
+  const [documentosCrudos, setDocumentosMap] = useState({});
+  // (2026-12-22) «Pagada» sale de la misma cuenta que Seguimiento de Pagos, no
+  // solo del flag guardado: las dos pantallas dicen siempre lo mismo.
+  const documentosMap = useMemo(() => {
+    const licPorId = new Map(data.map((l) => [String(l.id), l]));
+    return Object.fromEntries(Object.entries(documentosCrudos).map(([lid, docs]) => [lid, documentosConPago(licPorId.get(lid), docs)]));
+  }, [data, documentosCrudos]);
   const [usuariosMap, setUsuariosMap] = useState({});
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -3341,7 +3348,7 @@ export default function Trazabilidad() {
                                   : "Sin monto"}
                               </div>
                               <EstadoBsaleBadge estado={estadosBsale?.[factura.id]} style={{ marginTop: 2 }} />
-                              {/* Estado de cobro (flag de Seguimiento de Pagos); el orden
+                              {/* Estado de cobro (la misma cuenta de Seguimiento de Pagos); el orden
                                   de la tabla prioriza el ciclo incompleto (falta guía /
                                   factura primero, luego impagas, al final lo completo). */}
                               {(factura.tipo === "factura" || factura.tipo === "factura_boleta") && (
