@@ -530,6 +530,15 @@ function getNotifVisuales(notif) {
       etiqueta: "Portal sin ingreso",
     };
   }
+  // (2026-12-22) Alguien llenó el formulario «Solicitar acceso» del portal del cliente.
+  if (tipo === "portal_solicitud_acceso") {
+    return {
+      icono: UserPlus,
+      color: "#0f766e",
+      bg: "#ccfbf1",
+      etiqueta: "Solicitud de acceso",
+    };
+  }
   // (2026-11-05) Pedidos que llegan del portal del cliente (también saltan en
   // la ventana flotante, para el administrador y el dueño de la cartera).
   if (tipo === "stock_solicitud_cotizacion" || tipo.startsWith("pedido_portal")) {

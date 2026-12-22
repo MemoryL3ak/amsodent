@@ -103,6 +103,7 @@ import MonitoreoMarcajes from "./pages/MonitoreoMarcajes";
 
 // PORTAL DE STOCK
 import PortalStockCliente from "./pages/PortalStockCliente";
+import SolicitarAccesoPortal from "./pages/SolicitarAccesoPortal";
 import MonitoreoStockClientes from "./pages/MonitoreoStockClientes";
 import PedidosPortal from "./pages/PedidosPortal";
 import ExploradorPrecios from "./pages/ExploradorPrecios";
@@ -143,6 +144,8 @@ export default function App() {
         <Route path="/portal" element={<PortalCliente />} />
         <Route path="/despachos" element={<PortalDespachos />} />
         <Route path="/portal-cliente" element={<PortalStockCliente />} />
+        {/* (2026-12-22) Formulario público enlazado desde el ingreso del portal. */}
+        <Route path="/portal-cliente/solicitar-acceso" element={<SolicitarAccesoPortal />} />
         <Route path="/portal-chofer" element={<PortalChofer />} />
         {/* (2026-12-18) Destino del enlace «ver PDF» del PDF de la ruta: productos de un pedido, sin sesión. */}
         <Route path="/detalle-parada/:token" element={<DetalleParada />} />

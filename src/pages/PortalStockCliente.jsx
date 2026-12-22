@@ -61,6 +61,7 @@ import { celdaFecha, celdaMonto, descargarExcel, descargarReportePDF } from "../
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
 import { CUENTA_VACIA, calcularCuentas, dedupFacturas, estadoDeFactura, plazoDias } from "../lib/cuentasFacturas";
 import CampoFecha from "../components/ui/CampoFecha";
+import { RUTA_SOLICITAR_ACCESO } from "../lib/solicitudAccesoPortal";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 const TOKEN_KEY = "portal_stock_token";
@@ -991,6 +992,12 @@ function PantallaLogin({ onLogin, setToast }) {
               ¿Olvidó su contraseña?
             </button>
           </form>
+
+          {/* (2026-12-22) Pedido de Ariel: enlace para solicitar acceso, con su formulario. */}
+          <div style={styles.solicitarAcceso}>
+            ¿Su empresa aún no tiene acceso?{" "}
+            <a href={RUTA_SOLICITAR_ACCESO} style={styles.solicitarAccesoLink}>Solicitar acceso</a>
+          </div>
 
           {mostrarRecuperar && (
             <ModalRecuperar
@@ -10855,6 +10862,15 @@ const styles = {
     padding: 4,
     alignSelf: "center",
   },
+  solicitarAcceso: {
+    marginTop: 16,
+    paddingTop: 14,
+    borderTop: "1px solid #f1f5f9",
+    fontSize: 13.5,
+    color: "#475569",
+    position: "relative",
+  },
+  solicitarAccesoLink: { color: TEAL, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 3 },
   modalOverlay: {
     position: "fixed",
     inset: 0,

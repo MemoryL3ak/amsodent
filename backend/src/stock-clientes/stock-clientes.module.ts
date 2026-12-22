@@ -11,6 +11,7 @@ import { InventarioPortalService } from './inventario-portal.service';
 import { RecepcionPortalService } from './recepcion-portal.service';
 import { FacturasPortalService } from './facturas-portal.service';
 import { PortalInactividadCron } from './portal-inactividad.cron';
+import { SolicitudesAccesoService } from './solicitudes-acceso.service';
 import { MailingsModule } from '../mailings/mailings.module';
 import { CorreosModule } from '../correos/correos.module';
 import { LicitacionesModule } from '../licitaciones/licitaciones.module';
@@ -24,7 +25,7 @@ import { AdminGuard } from '../auth/admin.guard';
   // CampanasModule: las ofertas del portal son campañas de margen de canal «portal» (2026-11-05).
   imports: [MailingsModule, CorreosModule, LicitacionesModule, ProductosModule, CampanasModule],
   controllers: [StockClientesController],
-  providers: [StockClientesService, ExploradorService, PedidosFlujoService, WebpayService, OfertasPortalService, PortalModulosService, ExploradorProductosService, InventarioPortalService, RecepcionPortalService, FacturasPortalService, PortalInactividadCron, AuthGuard, AdminGuard],
+  providers: [StockClientesService, ExploradorService, PedidosFlujoService, WebpayService, OfertasPortalService, PortalModulosService, ExploradorProductosService, InventarioPortalService, RecepcionPortalService, FacturasPortalService, PortalInactividadCron, SolicitudesAccesoService, AuthGuard, AdminGuard],
   // (2026-11-26) PortalModulosService: el módulo de Postventa exige su sección del portal.
   exports: [StockClientesService, PedidosFlujoService, PortalModulosService],
 })

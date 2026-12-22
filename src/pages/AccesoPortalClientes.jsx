@@ -30,7 +30,9 @@ import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import ConfirmModal from "../components/ConfirmModal";
 import DropdownSelect from "../components/ui/DropdownSelect";
+import SolicitudesAccesoPortal from "../components/SolicitudesAccesoPortal";
 import { REGIONES_CHILE } from "../constants/regiones";
+import { rutVisual as formatoRut } from "../lib/solicitudAccesoPortal";
 
 const TEAL = "#28aeb1"; // primary de la plataforma (var --primary)
 const TEAL_DARK = "#1e9295"; // var --primary-dark (acentos/textos sobre fondo claro)
@@ -140,8 +142,13 @@ const modulosCompletos = (m) => {
 const modulosApagados = (m) => MODULOS_PORTAL.filter((x) => modulosCompletos(m)[x.clave] === false).map((x) => x.nombre);
 
 export default function AccesoPortalClientes() {
-  // 'accesos' | 'inactivos' | 'recuperaciones' | 'tiendas'. El aviso de la campana abre ?tab=inactivos.
-  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).get("tab") === "inactivos" ? "inactivos" : "accesos"));
+  // 'accesos' | 'solicitudes' | 'inactivos' | 'recuperaciones' | 'tiendas'. Los avisos de la campana abren ?tab=inactivos y ?tab=solicitudes.
+  const [tab, setTab] = useState(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return ["inactivos", "solicitudes"].includes(t) ? t : "accesos";
+  });
+  // (2026-12-22) Solicitudes de acceso que llegan del formulario público del portal.
+  const [solicitudes, setSolicitudes] = useState(null); // { listo, mensaje, solicitudes }
   const [accesos, setAccesos] = useState([]);
   // (2026-11-17) Usuarios del portal que llevan 5 días o más sin iniciar sesión.
   const [inactivos, setInactivos] = useState({ dias: 5, personas: [], error: "" });
@@ -159,13 +166,15 @@ export default function AccesoPortalClientes() {
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
-      const [acc, rec, ina] = await Promise.all([
+      const [acc, rec, ina, sol] = await Promise.all([
         api.get("/stock-clientes/accesos"),
         api.get("/stock-clientes/recuperaciones"),
         // Si esta lectura falla, el resto de la pantalla carga igual.
         api.get("/stock-clientes/accesos/inactivos").catch((e) => ({ error: e?.message || "No se pudo leer quiénes están sin iniciar sesión." })),
+        api.get("/stock-clientes/accesos/solicitudes").catch((e) => ({ listo: false, mensaje: e?.message || "No se pudieron leer las solicitudes de acceso.", solicitudes: [] })),
       ]);
       setAccesos(Array.isArray(acc) ? acc : []);
+      setSolicitudes(sol && Array.isArray(sol.solicitudes) ? sol : { listo: true, solicitudes: [] });
       setRecuperaciones(Array.isArray(rec) ? rec : []);
       setInactivos({ dias: Number(ina?.dias) || 5, personas: Array.isArray(ina?.personas) ? ina.personas : [], error: ina?.error || "" });
     } catch (e) {
@@ -183,6 +192,8 @@ export default function AccesoPortalClientes() {
     () => recuperaciones.filter((r) => r.estado === "pendiente").length,
     [recuperaciones],
   );
+
+  const solicitudesPendientes = (solicitudes?.solicitudes || []).filter((x) => x.estado === "pendiente").length;
 
   // (2026-11-05) Filtro por inicio de sesión (solo cuentas habilitadas).
   const [filtroIngreso, setFiltroIngreso] = useState("");
@@ -268,7 +279,7 @@ export default function AccesoPortalClientes() {
           <h1 style={s.title}>Acceso al Portal del Cliente</h1>
           <p style={s.sub}>
             Habilite el acceso al portal de stock, defina la vigencia y atienda
-            las solicitudes de recuperación de clave.
+            las solicitudes de acceso y de recuperación de clave.
           </p>
         </div>
         <button style={s.btnPrimario} onClick={() => setModalHabilitar({})}>
@@ -281,7 +292,15 @@ export default function AccesoPortalClientes() {
           style={{ ...s.tab, ...(tab === "accesos" ? s.tabActiva : {}) }}
           onClick={() => setTab("accesos")}
         >
-          <ShieldCheck size={15} /> Accesos de clientes
+          <ShieldCheck size={15} /> Accesos
+        </button>
+        <button
+          style={{ ...s.tab, ...(tab === "solicitudes" ? s.tabActiva : {}) }}
+          onClick={() => setTab("solicitudes")}
+          title="Empresas que pidieron acceso desde el ingreso del portal"
+        >
+          <UserPlus size={15} /> Solicitudes de acceso
+          {solicitudesPendientes > 0 && <span style={s.badge}>{solicitudesPendientes}</span>}
         </button>
         <button
           style={{ ...s.tab, ...(tab === "inactivos" ? s.tabActiva : {}) }}
@@ -449,6 +468,16 @@ export default function AccesoPortalClientes() {
         />
       )}
 
+      {tab === "solicitudes" && (
+        <SolicitudesAccesoPortal
+          datos={solicitudes}
+          cargando={cargando}
+          onRecargar={cargar}
+          onHabilitar={(sol) => setModalHabilitar({ cliente: { ...sol.cliente, rut_formateado: formatoRut(sol.cliente.rut) }, solicitud: sol })}
+          setToast={setToast}
+        />
+      )}
+
       {tab === "recuperaciones" && (
         <section style={s.card}>
           <div style={s.cardHead}>
@@ -495,6 +524,7 @@ export default function AccesoPortalClientes() {
       {modalHabilitar && (
         <ModalHabilitar
           clienteInicial={modalHabilitar.cliente || null}
+          solicitud={modalHabilitar.solicitud || null}
           onCerrar={() => setModalHabilitar(null)}
           onHecho={(msg) => {
             setModalHabilitar(null);
@@ -845,7 +875,7 @@ function FilaRecuperacion({ r, onRegenerar, onResolver }) {
 }
 
 /* ── Modal: Habilitar / re-habilitar acceso ─────────────────────────── */
-function ModalHabilitar({ clienteInicial, onCerrar, onHecho, onError }) {
+function ModalHabilitar({ clienteInicial, solicitud, onCerrar, onHecho, onError }) {
   const [cliente, setCliente] = useState(clienteInicial);
   const [query, setQuery] = useState("");
   const [resultados, setResultados] = useState([]);
@@ -896,6 +926,7 @@ function ModalHabilitar({ clienteInicial, onCerrar, onHecho, onError }) {
         rut: cliente.rut,
         password: clave.trim(),
         vigencia,
+        ...(solicitud ? { solicitud_id: solicitud.id } : {}),
       });
       const sufijo = res?.correo_enviado
         ? ` Correo de bienvenida enviado a ${res.correo_destino}.`
@@ -975,6 +1006,13 @@ function ModalHabilitar({ clienteInicial, onCerrar, onHecho, onError }) {
             <div style={s.warnBox}>
               <AlertTriangle size={14} /> Este cliente no tiene correo en el maestro:
               no recibirá el correo de bienvenida. Entréguele la clave por otro medio.
+            </div>
+          )}
+          {/* (2026-12-22) El correo de bienvenida va al registrado del cliente, no a quien llenó el formulario. */}
+          {solicitud && cliente.email && cliente.email.trim().toLowerCase() !== solicitud.contacto_email && (
+            <div style={s.warnBox}>
+              <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>La clave se envía a <b>{cliente.email}</b>, el correo registrado del cliente. Quien pidió el acceso usa <b>{solicitud.contacto_email}</b>: después puede agregarlo en «Usuarios».</span>
             </div>
           )}
 
@@ -2052,7 +2090,7 @@ const s = {
     display: "inline-flex",
     alignItems: "center",
     gap: 7,
-    padding: "10px 16px",
+    padding: "10px 12px",
     background: "transparent",
     border: "none",
     borderBottom: "2px solid transparent",
@@ -2061,7 +2099,7 @@ const s = {
     fontWeight: 600,
     cursor: "pointer",
   },
-  tabActiva: { color: TEAL, borderBottomColor: TEAL },
+  tabActiva: { color: TEAL, borderBottom: `2px solid ${TEAL}` },
   badge: {
     background: "#ef4444",
     color: "#fff",
