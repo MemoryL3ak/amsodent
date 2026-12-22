@@ -243,10 +243,12 @@ y contabilidad.
 · «Nueva solicitud»: proveedor (del catálogo u otro a mano), concepto, monto
   total, documento de respaldo (factura, boleta, orden de compra u otro, con
   número), fecha de vencimiento, orden de compra asociada, prioridad (normal o
-  urgente) y archivo opcional (PDF, imagen o Excel, máx. 10 MB).
+  urgente) y archivos de respaldo opcionales: hasta 10 por solicitud (desde el
+  22-12-2026; antes, uno), PDF, imagen o Excel de máx. 10 MB cada uno.
 · Tablero de tres columnas: «Solicitudes / Pendientes», «En gestión» y
   «Resueltas» (pagada o rechazada). Al abrir una solicitud se ve su línea de
   tiempo: creación, comentarios con adjuntos, toma, pago, rechazo, reapertura.
+  «Resueltas» tiene su propio scroll (desde el 22-12-2026) y muestra más al bajar.
 · Eliminar una actividad (desde el 10-12-2026): botón de basurero en cada
   actividad del timeline, con confirmación. Ruth, Damaris y administración
   eliminan cualquiera; los demás, solo sus comentarios. Se borra su adjunto;
@@ -266,7 +268,8 @@ y contabilidad.
 · Avisos: la solicitud nueva llega a Ruth y Damaris en la campana y con ventana
   emergente; quien la pidió recibe aviso cuando se toma, paga, rechaza,
   reabre o comenta. No se envía correo.
-Requiere la migración 20261203_pagos_proveedores.sql.
+Requiere la migración 20261203_pagos_proveedores.sql. Los varios archivos por
+solicitud, la 20261222_pagos_proveedores_archivos.sql.
 
 ### Proveedores (/proveedores) — admin o permiso "proveedores"
 Catálogo de proveedores: razón social, RUT, contacto, correo, teléfono, rubro,

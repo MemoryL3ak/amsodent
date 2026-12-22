@@ -79,19 +79,20 @@ function Timeline({ actividades, onDescargar, bajando, puedeEliminar, onEliminar
                 )}
               </div>
               {a.detalle && <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--text-soft)", marginTop: 2 }}>{a.detalle}</div>}
-              {a.tiene_archivo && (
+              {(a.archivos || []).map((nombre, n) => (
                 <button
+                  key={n}
                   type="button"
                   className="pp-descargar"
-                  onClick={() => onDescargar(a)}
-                  disabled={bajando === a.id}
+                  onClick={() => onDescargar(a, n)}
+                  disabled={bajando === `${a.id}-${n}`}
                   title="Descargar el archivo adjunto"
-                  style={{ ...conIcono, gap: 5, marginTop: 3, border: "none", background: "transparent", color: "var(--primary-dark)", fontWeight: 700, fontSize: 12, cursor: "pointer", padding: "2px 0", fontFamily: "inherit", maxWidth: "100%", textAlign: "left" }}
+                  style={{ ...conIcono, display: "flex", gap: 5, marginTop: 3, border: "none", background: "transparent", color: "var(--primary-dark)", fontWeight: 700, fontSize: 12, cursor: "pointer", padding: "2px 0", fontFamily: "inherit", maxWidth: "100%", textAlign: "left" }}
                 >
                   <Download size={12} style={{ flexShrink: 0 }} />
-                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{bajando === a.id ? "Abriendo…" : `Descargar ${a.archivo_nombre || "archivo"}`}</span>
+                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{bajando === `${a.id}-${n}` ? "Abriendo…" : `Descargar ${nombre}`}</span>
                 </button>
-              )}
+              ))}
             </div>
           </li>
         );
@@ -151,11 +152,11 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
     }
   }
 
-  async function descargar(a) {
+  async function descargar(a, n) {
     if (bajando) return;
-    setBajando(a.id);
+    setBajando(`${a.id}-${n}`);
     try {
-      const r = await api.get(`/pagos-proveedores/actividades/${a.id}/archivo`);
+      const r = await api.get(`/pagos-proveedores/actividades/${a.id}/archivo?n=${n}`);
       if (r?.url) window.open(r.url, "_blank", "noopener");
     } catch (e) {
       error(e?.message || "No se pudo abrir el archivo.");
@@ -236,7 +237,8 @@ export default function DetallePago({ id, contexto, accionInicial = null, hoy, o
     if (!a) return "";
     const que = a.tipo === "comentario" ? "este comentario" : `la actividad «${a.tipo_nombre}»`;
     const texto = a.detalle ? ` («${String(a.detalle).slice(0, 120)}${String(a.detalle).length > 120 ? "…" : ""}»)` : "";
-    const archivo = a.tiene_archivo ? ` También se borra su archivo adjunto (${a.archivo_nombre || "archivo"}).` : "";
+    const nombres = a.archivos || [];
+    const archivo = nombres.length > 1 ? ` También se borran sus ${nombres.length} archivos adjuntos (${nombres.join(", ")}).` : nombres.length ? ` También se borra su archivo adjunto (${nombres[0]}).` : "";
     const estado = a.tipo === "comentario" ? "" : " Solo sale del timeline: el estado de la solicitud no cambia.";
     return `¿Eliminar ${que}${texto} de ${persona(a.usuario_nombre, a.usuario_email)}?${archivo}${estado} No se puede deshacer.`;
   };

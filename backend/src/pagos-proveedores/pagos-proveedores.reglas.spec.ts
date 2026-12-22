@@ -1,4 +1,5 @@
 import {
+  archivosDeActividad,
   puedeEliminarActividad,
   puedeEliminarPago,
   ARCHIVO_MAX_BYTES,
@@ -496,6 +497,24 @@ describe('Pagos a proveedores: utilidades', () => {
       expect(puedeEliminarPago({ estado: 'pendiente', solicitada_por: 'Ana@AmsodentMedical.cl' }, ana, gestores)).toBe(true);
       expect(puedeEliminarPago({ estado: 'en_gestion', solicitada_por: 'ana@amsodentmedical.cl' }, ana, gestores)).toBe(false);
       expect(puedeEliminarPago({ estado: 'pendiente', solicitada_por: 'otra@x.cl' }, ana, gestores)).toBe(false);
+    });
+  });
+
+  describe('archivos de una actividad (2026-12-22)', () => {
+    it('el principal primero y después los extra, con su nombre', () => {
+      expect(
+        archivosDeActividad({ archivo_path: '2026-12/a.pdf', archivo_nombre: 'Factura 998.pdf', archivos_extra: [{ path: '2026-12/b.xlsx', nombre: 'Detalle.xlsx' }, { path: '2026-12/c.png', nombre: '' }] }),
+      ).toEqual([
+        { archivo_path: '2026-12/a.pdf', archivo_nombre: 'Factura 998.pdf' },
+        { archivo_path: '2026-12/b.xlsx', archivo_nombre: 'Detalle.xlsx' },
+        { archivo_path: '2026-12/c.png', archivo_nombre: 'archivo' },
+      ]);
+    });
+
+    it('sin la migración (no viene la columna) o sin archivos, no falla', () => {
+      expect(archivosDeActividad({ archivo_path: 'x.pdf', archivo_nombre: 'x.pdf' })).toHaveLength(1);
+      expect(archivosDeActividad({ archivo_path: null, archivos_extra: null })).toEqual([]);
+      expect(archivosDeActividad(null)).toEqual([]);
     });
   });
 });

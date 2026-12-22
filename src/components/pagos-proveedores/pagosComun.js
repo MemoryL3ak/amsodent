@@ -137,6 +137,8 @@ export function textoDocumento(pago) {
 export const EXTENSIONES_ARCHIVO = ["pdf", "png", "jpg", "jpeg", "webp", "xls", "xlsx"];
 export const ACEPTA_ARCHIVO = EXTENSIONES_ARCHIVO.map((e) => `.${e}`).join(",");
 export const ARCHIVO_MAX_BYTES = 10 * 1024 * 1024;
+/* (2026-12-22) Respaldos por solicitud: el mismo tope del servidor. */
+export const RESPALDOS_MAX = 10;
 
 /* Mensaje de error si el archivo no sirve; "" si está bien (lo revalida el servidor). */
 export function revisarArchivo(archivo) {
