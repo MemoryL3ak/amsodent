@@ -3,6 +3,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { BsaleProductosService } from '../bsale/bsale-productos.service';
 import { CambioPrecio, cambiosDePrecio, PreciosCambiosService } from './precios-cambios.service';
 import { limpiarFilaCarga, motivoFilaNoCargable, simularCargaProductos } from './carga-productos';
+import { columnasCosto, costoDeLista, hayCosto2, MIGRACION_COSTO2 } from './costos';
 
 @Injectable()
 export class ProductosService {
@@ -92,7 +93,18 @@ export class ProductosService {
   }
 
   // Campos de precio: cualquier cambio en ellos estampa precio_actualizado_at.
-  private static readonly CAMPOS_PRECIO = ['costo', 'lista1', 'lista2', 'lista3'];
+  private static readonly CAMPOS_PRECIO = ['costo', 'costo2', 'lista1', 'lista2', 'lista3'];
+
+  /* (2026-12-22) Costo 2 (listas 2 y 3, ver costos.ts). Sin la migración
+     20261222 un costo 2 vacío se descarta en silencio y uno con valor se
+     rechaza diciendo qué falta: nunca se pierde un dato sin avisar. */
+  private async conCosto2(body: Record<string, any>): Promise<Record<string, any>> {
+    if (!body || !('costo2' in body)) return body;
+    if (await hayCosto2(this.supabase.getClient())) return body.costo2 === '' ? { ...body, costo2: null } : body;
+    if (Number(body.costo2) > 0) throw new BadRequestException(MIGRACION_COSTO2);
+    const { costo2: _sinColumna, ...resto } = body;
+    return resto;
+  }
 
   /* (2026-11-09) Código de barras: lo que entrega la pistola, sin espacios.
      Vacío → null (la columna no guarda cadenas vacías). */
@@ -162,6 +174,7 @@ export class ProductosService {
   // evita transferir los textos largos de la ficha técnica (descripción,
   // composición, etc.), que es lo que hacía pesada la carga del catálogo.
   async findAllList() {
+    const costos = await columnasCosto(this.supabase.getClient());
     const sel = [
       'id',
       'sku',
@@ -173,7 +186,7 @@ export class ProductosService {
       'categoria',
       'formato',
       'estado',
-      'costo',
+      costos,
       'lista1',
       'lista2',
       'lista3',
@@ -220,6 +233,8 @@ export class ProductosService {
       // (2026-10-01) El costo se pedia en el select pero no se devolvia. Lo
       // necesitan las campanas de margen, que calculan el precio desde el costo.
       costo: p.costo,
+      // (2026-12-22) Costo de las listas 2 y 3; no viaja si falta la migración.
+      ...('costo2' in p ? { costo2: p.costo2 } : {}),
       lista1: p.lista1,
       lista2: p.lista2,
       lista3: p.lista3,
@@ -324,6 +339,7 @@ export class ProductosService {
       const { permitir_duplicado: _omitir, ...resto } = body;
       body = resto;
     }
+    body = await this.conCosto2(body);
     if (body && body.marca != null) {
       body = { ...body, marca: await this.marcaCanonica(body.marca) };
     }
@@ -405,6 +421,7 @@ export class ProductosService {
      forma. Ver simularCargaProductos en carga-productos.ts. */
   async simularCarga(rows: Record<string, any>[]) {
     const lista = Array.isArray(rows) ? rows.slice(0, 20000) : [];
+    await this.exigirCosto2EnCarga(lista);
     const skus = [...new Set(lista.map((r) => (typeof r?.sku === 'string' ? r.sku.trim() : '')).filter(Boolean))];
     const buscar = [...new Set([...skus, ...skus.map((s) => s.toUpperCase()), ...skus.map((s) => s.toLowerCase())])];
     const existentes = new Map<string, Record<string, any>>();
@@ -420,6 +437,12 @@ export class ProductosService {
     return simularCargaProductos(lista, existentes, porMayusculas);
   }
 
+  /* (2026-12-22) La planilla trae «Costo 2» y la base todavía no tiene la columna. */
+  private async exigirCosto2EnCarga(rows: Record<string, any>[]) {
+    const trae = rows.some((r) => r?.costo2 !== undefined && r?.costo2 !== null && String(r.costo2).trim() !== '');
+    if (trae && !(await hayCosto2(this.supabase.getClient()))) throw new BadRequestException(MIGRACION_COSTO2);
+  }
+
   // Carga masiva: upsert por SKU. Solo aplica para filas con sku no vacío. Los campos
   // ausentes (null/undefined) no sobrescriben los valores existentes — el frontend filtra
   // las celdas vacías antes de mandar para no pisar datos por error.
@@ -430,6 +453,7 @@ export class ProductosService {
     if (!Array.isArray(rows) || rows.length === 0) {
       return { creados: 0, actualizados: 0, ignorados: 0, errores: [] as string[] };
     }
+    await this.exigirCosto2EnCarga(rows);
 
     const validRows = rows.filter((r) => r && typeof r.sku === 'string' && r.sku.trim());
     const ignorados = rows.length - validRows.length;
@@ -815,7 +839,11 @@ export class ProductosService {
     const nombreRaw = String(actualizado?.nombre ?? anterior?.nombre ?? '');
     const nombre = nombreRaw.trim();
     const sku = String(actualizado?.sku ?? anterior?.sku ?? '').trim();
-    const costo = Number(actualizado?.costo ?? anterior?.costo);
+    // (2026-12-22) Cada cotización se completa con el costo de SU lista: la 1 con
+    // el costo 1; la 2 y la 3 con el costo 2 (o el 1 si el producto no tiene 2).
+    const costos = { costo: actualizado?.costo ?? anterior?.costo, costo2: actualizado?.costo2 ?? anterior?.costo2 };
+    const costo = costoDeLista(costos, 1);
+    const costoListas23 = costoDeLista(costos, 2);
 
     // El ítem guardó el nombre TAL CUAL venía del catálogo, y varios nombres
     // del maestro traen espacios al final ("…MOD1 "). Comparar solo contra la
@@ -843,7 +871,7 @@ export class ProductosService {
     // 2) El producto tiene costo: los ítems sin costo lo reciben. Se busca
     //    por SKU y también por nombre, porque puede haber ítems viejos que
     //    nunca recibieron el SKU (nombre editado, por ejemplo).
-    if (Number.isFinite(costo) && costo > 0) {
+    if (costo > 0 || costoListas23 > 0) {
       const filtros: Array<(q: any) => any> = [];
       if (sku) filtros.push((q: any) => q.eq('sku', sku));
       if (nombres.length) {
@@ -851,20 +879,63 @@ export class ProductosService {
       }
 
       const vistos = new Set<number>();
-      for (const aplicar of filtros) {
-        const { data, error } = await aplicar(
-          client.from('items_licitacion').update({ costo }).or('costo.is.null,costo.eq.0'),
-        ).select('id');
-        if (error) {
-          this.logger.warn(`Propagación de costo falló: ${error.message}`);
-          continue;
+      if (costo === costoListas23) {
+        for (const aplicar of filtros) {
+          const { data, error } = await aplicar(
+            client.from('items_licitacion').update({ costo }).or('costo.is.null,costo.eq.0'),
+          ).select('id');
+          if (error) {
+            this.logger.warn(`Propagación de costo falló: ${error.message}`);
+            continue;
+          }
+          (data || []).forEach((r: any) => vistos.add(Number(r.id)));
         }
-        (data || []).forEach((r: any) => vistos.add(Number(r.id)));
+      } else {
+        for (const id of await this.completarCostoPorLista(filtros, costos)) vistos.add(id);
       }
       resultado.costo = vistos.size;
     }
 
     return resultado;
+  }
+
+  /* Costo 1 y costo 2 distintos: primero se mira de qué lista es la cotización
+     de cada ítem sin costo y después se escribe a cada uno el que le toca. */
+  private async completarCostoPorLista(filtros: Array<(q: any) => any>, costos: { costo: any; costo2: any }): Promise<number[]> {
+    const client = this.supabase.getClient();
+    const items = new Map<number, number>(); // ítem → cotización
+    for (const aplicar of filtros) {
+      const { data, error } = await aplicar(client.from('items_licitacion').select('id, licitacion_id').or('costo.is.null,costo.eq.0')).limit(1000);
+      if (error) {
+        this.logger.warn(`Propagación de costo falló: ${error.message}`);
+        continue;
+      }
+      for (const r of (data || []) as any[]) items.set(Number(r.id), Number(r.licitacion_id));
+    }
+    const cotizaciones = [...new Set([...items.values()].filter(Boolean))];
+    const listaDe = new Map<number, any>();
+    for (let i = 0; i < cotizaciones.length; i += 200) {
+      const { data, error } = await client.from('licitaciones').select('id, lista_precios').in('id', cotizaciones.slice(i, i + 200));
+      if (error) {
+        this.logger.warn(`Propagación de costo falló: ${error.message}`);
+        return [];
+      }
+      for (const l of (data || []) as any[]) listaDe.set(Number(l.id), l.lista_precios);
+    }
+    const porCosto = new Map<number, number[]>();
+    for (const [id, lic] of items) {
+      const costo = costoDeLista(costos, listaDe.get(lic));
+      if (costo > 0) porCosto.set(costo, [...(porCosto.get(costo) || []), id]);
+    }
+    const listos: number[] = [];
+    for (const [costo, ids] of porCosto) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data, error } = await client.from('items_licitacion').update({ costo }).in('id', ids.slice(i, i + 200)).or('costo.is.null,costo.eq.0').select('id');
+        if (error) this.logger.warn(`Propagación de costo falló: ${error.message}`);
+        else listos.push(...((data || []) as any[]).map((r) => Number(r.id)));
+      }
+    }
+    return listos;
   }
 
   /* (2026-11-17) Pedido de Ariel: «en el módulo de productos no se modifica el
@@ -877,7 +948,7 @@ export class ProductosService {
      Pendiente de aprobación— conserva sus precios editables en la ficha: es
      donde quien lo creó (o quien lo valida al cotizar) le pone costo y precio
      por primera vez. */
-  static readonly CAMPOS_SOLO_ACTUALIZACION = ['costo', 'lista1', 'lista2', 'lista3'] as const;
+  static readonly CAMPOS_SOLO_ACTUALIZACION = ['costo', 'costo2', 'lista1', 'lista2', 'lista3'] as const;
 
   static enDefinicion(p: { estado?: any; sku?: any } | null | undefined): boolean {
     const estado = String(p?.estado ?? '').trim().toLowerCase();
@@ -908,6 +979,8 @@ export class ProductosService {
       const { propagar: _omit, ...resto } = body;
       body = resto;
     }
+    body = await this.conCosto2(body);
+    const costos = await columnasCosto(this.supabase.getClient());
 
     // Estado previo: necesario para saber si el SKU o el costo son NUEVOS
     // (solo entonces se propaga).
@@ -916,7 +989,7 @@ export class ProductosService {
       const { data } = await this.supabase
         .getClient()
         .from('productos')
-        .select('sku, costo, nombre, marca, categoria, formato, lista1, lista2, lista3, bsale_variant_id')
+        .select(`sku, ${costos}, nombre, marca, categoria, formato, lista1, lista2, lista3, bsale_variant_id`)
         .eq('id', id)
         .maybeSingle();
       anterior = (data as any) || null;
@@ -937,7 +1010,7 @@ export class ProductosService {
       const { data: actual } = await this.supabase
         .getClient()
         .from('productos')
-        .select(ProductosService.CAMPOS_PRECIO.join(', '))
+        .select(`${costos}, lista1, lista2, lista3`)
         .eq('id', id)
         .maybeSingle();
       if (ProductosService.cambioDePrecio(body, actual as any)) {

@@ -7,7 +7,7 @@ import { reportarError } from "../lib/monitor";
 import Toast from "../components/Toast";
 import Select, { components } from "react-select";
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
-import { calcularLista3 } from "../lib/listas";
+import { calcularLista3, costoDeLista } from "../lib/listas";
 import { precioCampanaMargen, campanaDeLinea } from "../lib/campanasMargen";
 import ProductoPickerModal from "../components/ProductoPickerModal";
 import { EscanerCodigoBarra, limpiarCodigoBarra } from "../components/CampoCodigoBarra";
@@ -1026,7 +1026,7 @@ export default function CrearLicitacion() {
           // (2026-11-05) La oferta del portal es una campaña de margen: la línea
           // queda ligada a ella y, al adjudicarse, sus unidades suman al cupo.
           ...(conOferta && Number(it.oferta_id) > 0 ? { campanaMargenId: Number(it.oferta_id), campanaMargenPrecio: precio } : {}),
-          costo: Number(prod.costo ?? 0),
+          costo: costoDeLista(prod, listado),
           total: redondear(cantidad * (Number(precio || 0) + Number(fletePorUnidad || 0))),
           observacion,
           mostrarObs: Boolean(observacion),
@@ -1235,7 +1235,8 @@ export default function CrearLicitacion() {
         // productos de esta cotización): así el color del botón «Ficha»
         // también se refresca al volver a la pestaña.
         const campos =
-          "id, sku, nombre, marca, categoria, formato, costo, lista1, lista2, lista3, equivalente_1, equivalente_2, equivalente_3, peso, metro_cubico, estado, created_at, link_referencia, " +
+          `id, sku, nombre, marca, categoria, formato, costo, ${productosRef.current.some((p) => "costo2" in p) ? "costo2, " : ""}` + // costo2: solo si el catálogo ya lo trae (pedir una columna que falta anula la consulta)
+          "lista1, lista2, lista3, equivalente_1, equivalente_2, equivalente_3, peso, metro_cubico, estado, created_at, link_referencia, " +
           CAMPOS_FICHA_TECNICA.join(", ");
         const [porSku, porNombre] = await Promise.all([
           skus.length
@@ -1287,7 +1288,7 @@ export default function CrearLicitacion() {
   // pestaña y la sincronización al restaurar el borrador.
   function itemConProductoFresco(it, fresco) {
     const n = { ...it, producto_id: fresco.id, sku: fresco.sku ? String(fresco.sku).trim() : "", producto: fresco.nombre || it.producto, categoria: fresco.categoria || "", formato: fresco.formato || "" };
-    if (!it.costoManual) n.costo = Number(fresco.costo ?? 0);
+    if (!it.costoManual) n.costo = costoDeLista(fresco, listado);
     if (!it.precioManual) n.precio = getPrecioBaseParaSKU(fresco, listado, campaignPrices, campanasMargen);
     const cantidad = Math.max(1, Number(n.cantidad || 1));
     n.total = redondear(cantidad * (Number(n.precio || 0) + Number(fletePorUnidad || 0)));
@@ -1525,7 +1526,7 @@ export default function CrearLicitacion() {
       item.categoria = prod.categoria || "";
       item.formato = prod.formato || "";
       item.precio = getPrecioBaseParaSKU(prod, listado, campaignPrices, campanasMargen);
-      item.costo = Number(prod.costo ?? 0);
+      item.costo = costoDeLista(prod, listado);
       item.precioManual = false;
       item.precioUnitarioStr = "";
       item.costoManual = false;
@@ -1679,7 +1680,7 @@ export default function CrearLicitacion() {
       (sku
         ? productos.find((p) => String(p.sku || "").trim() === sku)
         : null) || (item?.producto ? productos.find((p) => p.nombre === item.producto) : null);
-    return Number(prod?.costo ?? 0);
+    return costoDeLista(prod, listado);
   }
 
   function getMetroCubicoParaItem(item) {
@@ -1765,6 +1766,27 @@ export default function CrearLicitacion() {
       };
     }));
   }, [fletePorUnidad, hydrated]);
+
+  /* (2026-12-22) Costo 1 y Costo 2: al cambiar la lista de la cotización (por el
+     tipo de compra) cada línea toma el costo de ESA lista: el 1 para la lista 1,
+     el 2 para la 2 y la 3. Un costo escrito a mano no se toca. */
+  useEffect(() => {
+    if (!hydrated) return;
+    setItems((prev) => {
+      let cambia = false;
+      const nuevos = prev.map((it) => {
+        if (it.costoManual) return it;
+        const prod = productoDeItem(it, productos);
+        if (!prod) return it;
+        const costo = costoDeLista(prod, listado);
+        if (Number(it.costo || 0) === costo) return it;
+        cambia = true;
+        return { ...it, costo };
+      });
+      return cambia ? nuevos : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listado, hydrated]);
 
   /* ============================================================
      ✅ campañas: NO pisa manual
@@ -3812,11 +3834,11 @@ export default function CrearLicitacion() {
                               (it.costoStr ?? "").toString() !== ""
                                 ? it.costoStr
                                 : formatearCLDesdeString(
-                                    String(Number(getCostoParaItem(it) || 0))
+                                    String(Math.round(Number(getCostoParaItem(it) || 0)))
                                   )
                             }
                             readOnly={!esAdmin}
-                            title={esAdmin ? undefined : "Costo del producto (solo lectura)"}
+                            title={`${String(listado) === "1" ? "Costo 1 del producto, el de la lista 1" : `Costo 2 del producto, el de la lista ${listado} (si no tiene, el Costo 1)`}${esAdmin ? "" : " · solo lectura"}`}
                             onChange={(e) => { if (esAdmin) actualizarCostoItem(index, e.target.value); }}
                             onBlur={() => { if (esAdmin) finalizarEdicionCosto(index); }}
                           />

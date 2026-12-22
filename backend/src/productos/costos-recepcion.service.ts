@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { ProductosService } from './productos.service';
-import { AlertaCosto, DecisionCosto, LineaRecibida, ProductoCosto, alertasDeCosto, costoMayor, preciosPedidosEnAlerta } from './costos-recepcion';
+import { CampoCosto, NOMBRE_COSTO, columnasCosto } from './costos';
+import { AlertaCosto, DecisionCosto, LineaRecibida, ProductoCosto, alertasDeCosto, costosElegidos, preciosPedidosEnAlerta } from './costos-recepcion';
 
 /* ── Costos por confirmar tras una recepción de stock (2026-11-17) ───────────
    Ver costos-recepcion.ts (la regla). Este servicio lee las recepciones
@@ -78,8 +79,9 @@ export class CostosRecepcionService {
   private async productosDe(ids: number[]): Promise<Map<number, ProductoCosto>> {
     const mapa = new Map<number, ProductoCosto>();
     const unicos = [...new Set(ids)];
+    const costos = await columnasCosto(this.db);
     for (let i = 0; i < unicos.length; i += 200) {
-      const { data, error } = await this.db.from('productos').select('id, sku, nombre, marca, categoria, costo, lista1, lista2, lista3').in('id', unicos.slice(i, i + 200));
+      const { data, error } = await this.db.from('productos').select(`id, sku, nombre, marca, categoria, ${costos}, lista1, lista2, lista3`).in('id', unicos.slice(i, i + 200));
       if (error) throw new BadRequestException(error.message);
       for (const p of data || []) mapa.set(Number((p as any).id), p as any);
     }
@@ -95,7 +97,7 @@ export class CostosRecepcionService {
   }
 
   /** Aplica la decisión sobre una alerta: definitiva (cambia el costo) o momentánea (lo mantiene). */
-  async resolver(body: { linea_id?: number; decision?: string; lista1?: any; lista2?: any }, usuario: string | null) {
+  async resolver(body: { linea_id?: number; decision?: string; costos?: any; lista1?: any; lista2?: any }, usuario: string | null) {
     const lineaId = Number(body?.linea_id);
     const decision = body?.decision === 'definitiva' ? 'definitiva' : body?.decision === 'momentanea' ? 'momentanea' : null;
     if (!Number.isInteger(lineaId) || lineaId <= 0 || !decision) throw new BadRequestException('Indica la alerta y si el cambio de costo es definitivo o momentáneo.');
@@ -117,21 +119,26 @@ export class CostosRecepcionService {
 
     // (2026-11-26) Con el alza definitiva se pueden cambiar además las listas 1 y 2.
     let precios: { lista1?: number; lista2?: number } = {};
+    // (2026-12-22) Y se elige si el alza vale para el costo 1, el costo 2 o los dos.
+    let elegidos: CampoCosto[] = [];
     if (decision === 'definitiva') {
       try {
+        elegidos = costosElegidos(body?.costos, vigente.supera);
         precios = preciosPedidosEnAlerta(body, { lista1: vigente.lista1, lista2: vigente.lista2 });
       } catch (e: any) {
         throw new BadRequestException(String(e?.message || 'Precio de lista inválido.'));
       }
     }
 
-    let costoFinal = vigente.costo_actual;
-    if (decision === 'definitiva' && costoMayor(vigente.costo_recepcion, vigente.costo_actual)) {
+    const costosNuevos: Partial<Record<CampoCosto, number>> = {};
+    if (elegidos.length) {
       // Mismo camino que editar el costo: historial de precios, Bsale y cola del Sheet.
       // El costo y las listas van en UNA sola actualización: un solo aviso de cambio de precio.
-      await this.productos.update(productoId, { costo: vigente.costo_recepcion, ...precios }, usuario);
-      costoFinal = vigente.costo_recepcion;
+      for (const c of elegidos) costosNuevos[c] = vigente.costo_recepcion;
+      await this.productos.update(productoId, { ...costosNuevos, ...precios }, usuario);
     }
+    const costoFinal = costosNuevos.costo ?? vigente.costo_actual;
+    const nombreCostos = elegidos.map((c) => NOMBRE_COSTO[c]).join(' y ');
     const listasCambiadas = (['lista1', 'lista2'] as const).filter((l) => precios[l] != null);
 
     let aviso: string | null = null;
@@ -151,13 +158,13 @@ export class CostosRecepcionService {
     // el costo y las listas nuevas son las del catálogo; en la momentánea el
     // catálogo no cambia y el costo nuevo es el de esta recepción (linea_id).
     const prod: any = productos.get(productoId) || {};
-    const antes = { costo: vigente.costo_actual, lista1: vigente.lista1, lista2: vigente.lista2, lista3: Number(prod.lista3) || 0 };
-    const huboCambio = decision === 'definitiva' ? costoFinal !== vigente.costo_actual || listasCambiadas.length > 0 : conDecision;
+    const antes = { costo: vigente.costo_actual, ...(vigente.costo2_actual != null ? { costo2: vigente.costo2_actual } : {}), lista1: vigente.lista1, lista2: vigente.lista2, lista3: Number(prod.lista3) || 0 };
+    const huboCambio = decision === 'definitiva' ? elegidos.length > 0 || listasCambiadas.length > 0 : conDecision;
     const cotizacionesCambio = huboCambio
       ? { producto_id: productoId, sku: vigente.sku || null, nombre: vigente.nombre || null, antes, ...(decision === 'momentanea' ? { linea_id: lineaId, costo_recepcion: vigente.costo_recepcion } : {}) }
       : null;
 
-    this.logger.log(`Costo de recepción: línea ${lineaId} (${vigente.sku || `producto ${productoId}`}) resuelta como ${decision} por ${usuario || 'sin usuario'}${decision === 'definitiva' ? `: costo ${vigente.costo_actual} → ${costoFinal}` : ''}`);
+    this.logger.log(`Costo de recepción: línea ${lineaId} (${vigente.sku || `producto ${productoId}`}) resuelta como ${decision} por ${usuario || 'sin usuario'}${decision === 'definitiva' ? `: ${nombreCostos} → ${vigente.costo_recepcion}` : ''}`);
     return {
       ok: true,
       decision,
@@ -165,10 +172,12 @@ export class CostosRecepcionService {
       sku: vigente.sku,
       costo_anterior: vigente.costo_actual,
       costo: costoFinal,
+      costos_cambiados: elegidos,
+      ...(vigente.costo2_actual != null ? { costo2_anterior: vigente.costo2_actual, costo2: costosNuevos.costo2 ?? vigente.costo2_actual } : {}),
       precios,
       cotizaciones_cambio: cotizacionesCambio,
       mensaje: decision === 'definitiva'
-        ? `Costo de ${vigente.sku || vigente.nombre} actualizado: queda en el de la recepción.${listasCambiadas.length ? ` También ${listasCambiadas.length === 1 ? 'cambió' : 'cambiaron'} ${listasCambiadas.map((l) => (l === 'lista1' ? 'la lista 1' : 'la lista 2')).join(' y ')}.` : ''}`
+        ? `${vigente.costo2_actual != null ? nombreCostos : 'Costo'} de ${vigente.sku || vigente.nombre} ${elegidos.length > 1 ? 'actualizados: quedan' : 'actualizado: queda'} en el de la recepción.${listasCambiadas.length ? ` También ${listasCambiadas.length === 1 ? 'cambió' : 'cambiaron'} ${listasCambiadas.map((l) => (l === 'lista1' ? 'la lista 1' : 'la lista 2')).join(' y ')}.` : ''}`
         : `El costo de ${vigente.sku || vigente.nombre} se mantiene: el alza quedó como momentánea.`,
       aviso,
     };

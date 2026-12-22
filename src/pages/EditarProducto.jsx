@@ -241,6 +241,7 @@ export default function EditarProducto() {
     ancho: 0,
     metro_cubico: 0,
     costo: 0,
+    costo2: "",
     lista1: 0,
     lista2: 0,
     lista3: 0,
@@ -307,13 +308,15 @@ export default function EditarProducto() {
     return ((precioVenta - costoNum) / precioVenta) * 100;
   }, [producto.lista1, producto.costo]);
 
+  // (2026-12-22) Costo 2: el de las listas 2 y 3. Vacío = el mismo Costo 1.
+  const costoListas23 = numFromCL(producto.costo2) || numFromCL(producto.costo);
   const margenVentaLista2 = useMemo(() => {
     const precioVenta = numFromCL(producto.lista2);
-    const costoNum = numFromCL(producto.costo);
+    const costoNum = costoListas23;
     if (precioVenta <= 0) return "0.00%";
     const margen = ((precioVenta - costoNum) / precioVenta) * 100;
     return `${margen.toFixed(2)}%`;
-  }, [producto.lista2, producto.costo]);
+  }, [producto.lista2, costoListas23]);
 
   // Lista 3 siempre calculada (Lista 2 × factor), no editable.
   // (2026-11-17) En un producto del catálogo se muestra la Lista 3 que de verdad rige:
@@ -349,11 +352,11 @@ export default function EditarProducto() {
 
   const margenVentaLista3 = useMemo(() => {
     const precioVenta = lista3Calculada;
-    const costoNum = numFromCL(producto.costo);
+    const costoNum = costoListas23;
     if (precioVenta <= 0) return "0.00%";
     const margen = ((precioVenta - costoNum) / precioVenta) * 100;
     return `${margen.toFixed(2)}%`;
-  }, [lista3Calculada, producto.costo]);
+  }, [lista3Calculada, costoListas23]);
 
   // 1) ✅ ventas NO debe editar productos
     const esVentasOJefe = useMemo(
@@ -471,7 +474,9 @@ export default function EditarProducto() {
         metro_cubico: data.metro_cubico ?? 0,
         // Guardamos los precios como string formateado para mostrarlos con
         // separador de miles directamente en el input.
-        costo: formatearCLDesdeString(String(data.costo ?? "")),
+        // El costo puede traer centavos (los de una recepción): se muestra en pesos enteros.
+        costo: data.costo == null ? "" : formatearCLDesdeString(String(Math.round(Number(data.costo) || 0))),
+        costo2: Number(data.costo2) > 0 ? formatearCLDesdeString(String(Math.round(Number(data.costo2)))) : "",
         lista1: formatearCLDesdeString(String(data.lista1 ?? "")),
         lista2: formatearCLDesdeString(String(data.lista2 ?? "")),
         lista3: 0,
@@ -770,6 +775,7 @@ export default function EditarProducto() {
 
     if (!preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion)))) {
       payload.costo = numFromCL(producto.costo);
+      payload.costo2 = numFromCL(producto.costo2) || null;
     }
 
     // Solo se manda cuando el campo está a la vista: así un producto que no
@@ -1404,7 +1410,7 @@ try {
               {(editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion)) || verCostos) && (
                 <>
                   <div>
-                    <label className="label">Costo</label>
+                    <label className="label">Costo 1</label>
                     {!preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion))) ? (
                       <MoneyInput
                         value={producto.costo}
@@ -1414,8 +1420,23 @@ try {
                       // Solo lectura: ve el costo pero no lo cambia (el guardado tampoco lo envía).
                       <input className="input costo-solo-lectura" readOnly value={`$${formatearCLDesdeString(String(producto.costo ?? "")) || "0"}`} title="Costo del producto (solo lectura)" style={{ background: "var(--bg)" }} />
                     )}
+                    <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Para el listado de precios 1.</p>
                   </div>
-                  <div />
+                  <div>
+                    <label className="label">Costo 2</label>
+                    {!preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion))) ? (
+                      <MoneyInput
+                        value={producto.costo2}
+                        placeholder={numFromCL(producto.costo) > 0 ? `${producto.costo} (igual al Costo 1)` : ""}
+                        onChange={(v) => setProducto((prev) => ({ ...prev, costo2: formatearCLDesdeString(v) }))}
+                      />
+                    ) : (
+                      <input className="input costo2-solo-lectura" readOnly value={`$${producto.costo2 || formatearCLDesdeString(String(producto.costo ?? "")) || "0"}`} title={producto.costo2 ? "Costo 2 del producto (solo lectura)" : "Sin Costo 2 propio: usa el Costo 1"} style={{ background: "var(--bg)" }} />
+                    )}
+                    <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
+                      Para los listados de precios 2 y 3.{producto.costo2 ? "" : " Vacío: usa el Costo 1."}
+                    </p>
+                  </div>
                   {mostrarMargen && <div />}
                 </>
               )}
@@ -1539,7 +1560,7 @@ try {
                         <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap", minWidth: 78 }}>
                           {new Date(c.created_at).toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric" })}
                         </span>
-                        <span style={{ fontWeight: 700, minWidth: 52 }}>{{ costo: "Costo", lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" }[c.campo] || c.campo}</span>
+                        <span style={{ fontWeight: 700, minWidth: 52 }}>{{ costo: "Costo 1", costo2: "Costo 2", lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" }[c.campo] || c.campo}</span>
                         <span style={{ whiteSpace: "nowrap" }}>
                           {c.anterior == null ? "—" : `$${Math.round(Number(c.anterior)).toLocaleString("es-CL")}`}{" → "}
                           <b style={{ color: sube ? "#b45309" : "#15803d" }}>{c.nuevo == null ? "—" : `$${Math.round(Number(c.nuevo)).toLocaleString("es-CL")}`}</b>

@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, CloudUpload, Copy, Download, Ex
 import ConfirmModal from "../components/ConfirmModal";
 import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
+import { costoDeLista } from "../lib/listas";
 import { useUnsavedChanges } from "../context/UnsavedChangesContext";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import MultiSelect from "../components/ui/MultiSelect";
@@ -26,7 +27,11 @@ import Toast from "../components/Toast";
      la plataforma), también en dos pasos y con Excel de diferencias.
    · Historial: los últimos cambios de precio y si llegaron al Sheet.
    Entra el admin o quien tenga «actualizar_precios» en su perfil; el costo se
-   ve y se cambia solo con «ver_costos» (el servidor lo vuelve a exigir). */
+   ve y se cambia solo con «ver_costos» (el servidor lo vuelve a exigir).
+   (2026-12-22) Pedido de Ariel: «crear nuevo campo Costo 2 […] se asocia a la
+   lista de precios 2; la lista 3 sigue asociada a la lista 2; el costo 1 solo
+   tiene asociada la lista 1». Los dos costos se editan aquí; el Sheet tiene una
+   sola columna de costo, así que recibe solo el Costo 1. */
 
 const POR_PAGINA = 20;
 const MAX_POR_GUARDADO = 80; // productos por llamada al servidor (cada guardado también actualiza Bsale)
@@ -34,8 +39,10 @@ const MAX_CAMBIOS = 1500; // productos con cambios que se simulan y guardan de u
 const SIN_MARCA = "__sin_marca";
 const IVA = 1.19;
 const FACTOR_LISTA_3 = 1.08;
-const CAMPOS = ["costo", "lista1", "lista2", "lista3"];
-const NOMBRE_CAMPO = { costo: "Costo", lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" };
+const CAMPOS = ["costo", "costo2", "lista1", "lista2", "lista3"];
+const CAMPOS_SHEET = CAMPOS.filter((c) => c !== "costo2"); // el libro tiene una sola columna de costo
+const esCosto = (campo) => campo === "costo" || campo === "costo2";
+const NOMBRE_CAMPO = { costo: "Costo 1", costo2: "Costo 2", lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" };
 const NOMBRE_ORIGEN = { edicion: "Edición", carga_masiva: "Carga masiva", reversion: "Carga deshecha", nivelacion: "Nivelación" };
 const ESTADO_SHEET = {
   previo: { texto: "Anterior al envío", clase: "badge-neutral", ayuda: "Cambio hecho antes de activar el envío al Sheet: no se envía. Para dejar el Sheet al día está «Nivelar»." },
@@ -79,7 +86,7 @@ function cambiosDe(p, ed) {
   for (const campo of CAMPOS) {
     const texto = ed?.[campo];
     if (texto === undefined || String(texto).trim() === "") continue;
-    const n = leerNumero(texto, campo === "costo");
+    const n = leerNumero(texto, esCosto(campo));
     if (Number.isNaN(n)) {
       invalido = true;
       continue;
@@ -167,18 +174,19 @@ function CeldaPrecio({ original, texto, onCambiar, onSalir, conDecimales, placeh
    Qué campos, cuánto y cómo redondear. Al aplicar solo se ESCRIBE en la grilla
    (nada se guarda): el cambio se revisa, se simula y se guarda como siempre. */
 const CAMPOS_MASIVO = [
-  { value: "costo", label: "Costo" },
+  { value: "costo", label: "Costo 1", detalle: "El de la lista 1" },
+  { value: "costo2", label: "Costo 2", detalle: "El de las listas 2 y 3" },
   { value: "lista1", label: "Lista 1" },
   { value: "lista2", label: "Lista 2" },
   { value: "lista3", label: "Lista 3", detalle: "Solo las que tienen precio fijo" },
 ];
-function ModalAjusteMasivo({ total, filtro, verCostos, onCerrar, onAplicar }) {
+function ModalAjusteMasivo({ total, filtro, verCostos, conCosto2, onCerrar, onAplicar }) {
   const [campos, setCampos] = useState(["lista1"]);
   const [modo, setModo] = useState("porcentaje"); // 'porcentaje' | 'margen'
   const [sentido, setSentido] = useState("subir");
   const [valor, setValor] = useState("");
   const [redondeo, setRedondeo] = useState("1");
-  const opciones = CAMPOS_MASIVO.filter((c) => (c.value === "costo" ? verCostos && modo === "porcentaje" : true));
+  const opciones = CAMPOS_MASIVO.filter((c) => (esCosto(c.value) ? verCostos && modo === "porcentaje" && (c.value === "costo" || conCosto2) : true));
   const elegidos = campos.filter((c) => opciones.some((o) => o.value === c));
   const n = Number(String(valor).replace(",", "."));
   const valido = Number.isFinite(n) && n > 0 && (modo === "margen" ? n < 95 : sentido === "bajar" ? n < 100 : n <= 500);
@@ -213,7 +221,7 @@ function ModalAjusteMasivo({ total, filtro, verCostos, onCerrar, onAplicar }) {
             </div>
           </div>
           <div>
-            <span style={etiqueta}>En qué listas</span>
+            <span style={etiqueta}>{modo === "margen" ? "En qué listas" : "En qué costos y listas"}</span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {opciones.map((c) => (
                 <label key={c.value} title={c.detalle || ""} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 8, border: `1px solid ${elegidos.includes(c.value) ? "var(--primary)" : "var(--border)"}`, background: elegidos.includes(c.value) ? "var(--primary-light)" : "transparent", cursor: "pointer" }}>
@@ -242,9 +250,9 @@ function ModalAjusteMasivo({ total, filtro, verCostos, onCerrar, onAplicar }) {
           <div style={{ ...textoSuave, border: "1px solid var(--border)", borderRadius: 10, padding: "9px 12px", background: "var(--bg)" }}>
             {puede
               ? modo === "margen"
-                ? <>Cada precio de <b>{nombres}</b> quedará en <b>costo ÷ (1 − {String(n).replace(".", ",")} %)</b>: un margen de {String(n).replace(".", ",")} % sobre el precio. Los productos sin costo se saltan.</>
+                ? <>Cada precio de <b>{nombres}</b> quedará en <b>costo ÷ (1 − {String(n).replace(".", ",")} %)</b>: un margen de {String(n).replace(".", ",")} % sobre el precio.{conCosto2 ? " La lista 1 se calcula con el Costo 1; las listas 2 y 3, con el Costo 2." : ""} Los productos sin costo se saltan.</>
                 : <><b>{nombres}</b> {sentido === "subir" ? "sube" : "baja"} un <b>{String(n).replace(".", ",")} %</b> en los productos que ya tienen ese valor.</>
-              : "Elige al menos una lista y escribe el porcentaje."}
+              : "Elige al menos una opción y escribe el porcentaje."}
             {" "}El resultado queda <b>escrito en la grilla, sin guardar</b>: después se revisa, se simula y se guarda.
           </div>
         </div>
@@ -365,7 +373,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
   const soltar = (p, campo) => setEdiciones((prev) => {
     const ed = prev[p.id];
     if (!ed || ed[campo] === undefined) return prev;
-    const n = String(ed[campo]).trim() === "" ? null : leerNumero(ed[campo], campo === "costo");
+    const n = String(ed[campo]).trim() === "" ? null : leerNumero(ed[campo], esCosto(campo));
     if (n !== null && (Number.isNaN(n) || (Number(p[campo]) || 0) !== n)) return prev;
     const { [campo]: _fuera, ...resto } = ed;
     const siguiente = { ...prev };
@@ -465,19 +473,23 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
       const ed = { ...(siguiente[p.id] || {}) };
       let cambio = false;
       // El costo que rige para calcular el margen: el escrito en la grilla o el guardado.
-      const escrito = ed.costo !== undefined && String(ed.costo).trim() !== "" ? leerNumero(ed.costo, true) : null;
-      const costoVigente = escrito != null && !Number.isNaN(escrito) ? escrito : Number(p.costo) || 0;
+      const vigente = (c) => {
+        const escrito = ed[c] !== undefined && String(ed[c]).trim() !== "" ? leerNumero(ed[c], true) : null;
+        return escrito != null && !Number.isNaN(escrito) ? escrito : Number(p[c]) || 0;
+      };
+      const costos = { costo: vigente("costo"), costo2: vigente("costo2") };
       for (const campo of campos) {
         let nuevo = null;
         if (modo === "margen") {
           // Precio para que el margen (sobre el precio) sea el pedido: costo / (1 − margen).
-          if (!(costoVigente > 0)) { sinBase++; continue; }
-          nuevo = redondear(costoVigente / (1 - valor / 100));
+          const costoLista = costoDeLista(costos, campo);
+          if (!(costoLista > 0)) { sinBase++; continue; }
+          nuevo = redondear(costoLista / (1 - valor / 100));
         } else {
           const base = Number(p[campo]) || 0;
-          // Una lista 3 vacía se calcula sola desde la lista 2: no se toca.
-          if (!(base > 0)) { if (campo !== "lista3") sinBase++; continue; }
-          nuevo = campo === "costo" ? Math.max(0, Math.round(base * (1 + valor / 100) * 100) / 100) : redondear(base * (1 + valor / 100));
+          // Una lista 3 vacía se calcula sola desde la lista 2, y un Costo 2 vacío sigue al Costo 1: no se tocan.
+          if (!(base > 0)) { if (campo !== "lista3" && campo !== "costo2") sinBase++; continue; }
+          nuevo = esCosto(campo) ? Math.max(0, Math.round(base * (1 + valor / 100) * 100) / 100) : redondear(base * (1 + valor / 100));
         }
         if (nuevo === (Number(p[campo]) || 0)) continue;
         ed[campo] = String(nuevo).replace(".", ",");
@@ -497,7 +509,9 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
     });
   }
 
-  const columnas = verCostos ? 5 : 4;
+  // La columna «Costo 2» aparece cuando la base ya la tiene (la fila trae la clave).
+  const conCosto2 = verCostos && (productos || []).some((p) => "costo2" in p);
+  const columnas = 4 + (verCostos ? 1 : 0) + (conCosto2 ? 1 : 0);
   const sheetListo = estado?.configurado && estado?.acceso?.ok && estado?.migracion;
 
   return (
@@ -594,24 +608,26 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
         </div>
       </div>
       <div style={{ ...textoSuave, margin: "8px 2px 10px" }}>
-        Los precios se escriben en <b>neto</b>, como los guarda la plataforma; al Sheet llegan con IVA (neto × 1,19). La lista 3 vacía se calcula sola (lista 2 × 1,08); escribir 0 la devuelve a ese cálculo. Los productos sin SKU (transitorios) también se cambian aquí, pero no van al Sheet.
+        Los precios se escriben en <b>neto</b>, como los guarda la plataforma; al Sheet llegan con IVA (neto × 1,19). La lista 3 vacía se calcula sola (lista 2 × 1,08); escribir 0 la devuelve a ese cálculo. {conCosto2 ? "El Costo 1 es el de la lista 1 y el Costo 2, el de las listas 2 y 3; un Costo 2 vacío (o en 0) usa el Costo 1, y no va al Sheet. " : ""}Los productos sin SKU (transitorios) también se cambian aquí, pero no van al Sheet.
       </div>
       {masivoAbierto && (
         <ModalAjusteMasivo
           total={filtrados.length}
           filtro={[marcasSel.length ? `${marcasSel.length === 1 ? "marca" : "marcas"} ${marcasSel.map((m) => (m === SIN_MARCA ? "sin marca" : m)).join(", ")}` : "", categoria ? `categoría ${categoria}` : "", q.trim() ? `búsqueda «${q.trim()}»` : "", mostrar ? "filtro «Mostrar»" : ""].filter(Boolean).join(" · ")}
           verCostos={verCostos}
+          conCosto2={conCosto2}
           onCerrar={() => setMasivoAbierto(false)}
           onAplicar={aplicarMasivo}
         />
       )}
 
       <div className="table-wrap">
-        <table className="data-table tabla-compacta tabla-texto tabla-actualizacion-precios" style={{ minWidth: verCostos ? 800 : 680 }}>
+        <table className="data-table tabla-compacta tabla-texto tabla-actualizacion-precios" style={{ minWidth: conCosto2 ? 880 : verCostos ? 800 : 680 }}>
           <thead>
             <tr>
               <th>Producto</th>
-              {verCostos && <th style={{ textAlign: "right", width: 126 }}>Costo</th>}
+              {verCostos && <th style={{ textAlign: "right", width: 126 }} title={conCosto2 ? "Costo neto de la lista 1" : "Costo neto"}>{conCosto2 ? "Costo 1" : "Costo"}</th>}
+              {conCosto2 && <th style={{ textAlign: "right", width: 126 }} title="Costo neto de las listas 2 y 3">Costo 2</th>}
               <th style={{ textAlign: "right", width: 126 }} title="Web y cliente particular">Lista 1 (neto)</th>
               <th style={{ textAlign: "right", width: 126 }} title="Compra Ágil">Lista 2 (neto)</th>
               <th style={{ textAlign: "right", width: 126 }} title="Licitación 24 meses">Lista 3 (neto)</th>
@@ -623,11 +639,18 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
             {visibles.map((p) => {
               const ed = ediciones[p.id] || {};
               const vigente = (campo) => {
-                const n = ed[campo] !== undefined && String(ed[campo]).trim() !== "" ? leerNumero(ed[campo], campo === "costo") : null;
+                const n = ed[campo] !== undefined && String(ed[campo]).trim() !== "" ? leerNumero(ed[campo], esCosto(campo)) : null;
                 return n != null && !Number.isNaN(n) ? n : Number(p[campo]) || 0;
               };
-              const costo = verCostos ? vigente("costo") : 0;
-              const pieLista = (neto) => (neto > 0 ? <>con IVA {clp(bruto(neto))}{costo > 0 ? ` · margen ${num(Math.round((1 - costo / neto) * 1000) / 10)}%` : ""}</> : null);
+              const costos = { costo: verCostos ? vigente("costo") : 0, costo2: conCosto2 ? vigente("costo2") : 0 };
+              // El margen de cada lista sale con su costo: la 1 con el Costo 1; la 2, con el Costo 2.
+              const pieLista = (neto, lista) => {
+                const costo = costoDeLista(costos, lista);
+                if (!(neto > 0)) return null;
+                const margen = costo > 0 ? `margen ${num(Math.round((1 - costo / neto) * 1000) / 10)}%` : "";
+                // Con las dos columnas de costo el margen va en su propia línea: así la tabla cabe en un notebook de 13".
+                return <>con IVA {clp(bruto(neto))}{margen ? (conCosto2 ? <><br />{margen}</> : ` · ${margen}`) : ""}</>;
+              };
               const l1 = vigente("lista1");
               const l2 = vigente("lista2");
               const l3 = vigente("lista3");
@@ -645,9 +668,22 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
                       {p.precio_actualizado_at ? ` · precio del ${fechaCorta(p.precio_actualizado_at)}` : ""}
                     </div>
                   </td>
-                  {verCostos && <CeldaPrecio etiqueta={`Costo de ${p.sku}`} original={p.costo} texto={ed.costo} conDecimales onCambiar={(v) => escribir(p.id, "costo", v)} onSalir={() => soltar(p, "costo")} deshabilitado={!!ocupado} />}
-                  <CeldaPrecio etiqueta={`Lista 1 de ${p.sku}`} original={p.lista1} texto={ed.lista1} onCambiar={(v) => escribir(p.id, "lista1", v)} onSalir={() => soltar(p, "lista1")} pie={pieLista(l1)} deshabilitado={!!ocupado} />
-                  <CeldaPrecio etiqueta={`Lista 2 de ${p.sku}`} original={p.lista2} texto={ed.lista2} onCambiar={(v) => escribir(p.id, "lista2", v)} onSalir={() => soltar(p, "lista2")} pie={pieLista(l2)} deshabilitado={!!ocupado} />
+                  {verCostos && <CeldaPrecio etiqueta={`${conCosto2 ? "Costo 1" : "Costo"} de ${p.sku}`} original={p.costo} texto={ed.costo} conDecimales onCambiar={(v) => escribir(p.id, "costo", v)} onSalir={() => soltar(p, "costo")} deshabilitado={!!ocupado} />}
+                  {conCosto2 && (
+                    <CeldaPrecio
+                      etiqueta={`Costo 2 de ${p.sku}`}
+                      original={p.costo2}
+                      texto={ed.costo2}
+                      conDecimales
+                      onCambiar={(v) => escribir(p.id, "costo2", v)}
+                      onSalir={() => soltar(p, "costo2")}
+                      placeholder={costos.costo > 0 ? num(costos.costo) : "—"}
+                      pie={!(costos.costo2 > 0) && costos.costo > 0 ? "usa el Costo 1" : null}
+                      deshabilitado={!!ocupado}
+                    />
+                  )}
+                  <CeldaPrecio etiqueta={`Lista 1 de ${p.sku}`} original={p.lista1} texto={ed.lista1} onCambiar={(v) => escribir(p.id, "lista1", v)} onSalir={() => soltar(p, "lista1")} pie={pieLista(l1, 1)} deshabilitado={!!ocupado} />
+                  <CeldaPrecio etiqueta={`Lista 2 de ${p.sku}`} original={p.lista2} texto={ed.lista2} onCambiar={(v) => escribir(p.id, "lista2", v)} onSalir={() => soltar(p, "lista2")} pie={pieLista(l2, 2)} deshabilitado={!!ocupado} />
                   <CeldaPrecio
                     etiqueta={`Lista 3 de ${p.sku}`}
                     original={p.lista3}
@@ -732,8 +768,8 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
                             <td style={{ minWidth: 190 }}>
                               {p.cambios.map((c) => (
                                 <div key={c.campo}>
-                                  <span style={{ color: "var(--text-muted)" }}>{NOMBRE_CAMPO[c.campo]}:</span> {c.antes == null || Number(c.antes) === 0 ? "vacío" : clp(c.antes)} → <b>{c.ahora === 0 ? (c.campo === "lista3" ? "se calcula sola" : "queda vacío") : clp(c.ahora)}</b>
-                                  {c.campo !== "costo" && c.ahora > 0 ? <span style={{ color: "var(--text-muted)" }}> (con IVA {clp(bruto(c.ahora))})</span> : null}
+                                  <span style={{ color: "var(--text-muted)" }}>{NOMBRE_CAMPO[c.campo]}:</span> {c.antes == null || Number(c.antes) === 0 ? "vacío" : clp(c.antes)} → <b>{c.ahora === 0 ? (c.campo === "lista3" ? "se calcula sola" : c.campo === "costo2" ? "usa el Costo 1" : "queda vacío") : clp(c.ahora)}</b>
+                                  {!esCosto(c.campo) && c.ahora > 0 ? <span style={{ color: "var(--text-muted)" }}> (con IVA {clp(bruto(c.ahora))})</span> : null}
                                 </div>
                               ))}
                             </td>
@@ -772,7 +808,7 @@ function PestanaSheet({ estado, verCostos, envios, onProbar, onCambio, setToast 
   const [filtroCampo, setFiltroCampo] = useState("");
   const [pagina, setPagina] = useState(1);
 
-  const elegidos = CAMPOS.filter((c) => campos[c] && (c !== "costo" || verCostos));
+  const elegidos = CAMPOS_SHEET.filter((c) => campos[c] && (c !== "costo" || verCostos));
   const acceso = estado?.acceso;
   const conectado = !!estado?.configurado && !!acceso?.ok;
   const enCola = (estado?.pendientes || 0) + (estado?.errores || 0);
@@ -913,7 +949,7 @@ function PestanaSheet({ estado, verCostos, envios, onProbar, onCambio, setToast 
         </div>
         <div style={{ display: "flex", gap: "8px 18px", flexWrap: "wrap", alignItems: "center", margin: "10px 0 4px", fontSize: 13 }}>
           <span style={{ fontWeight: 600 }}>Precios a nivelar:</span>
-          {CAMPOS.filter((c) => c !== "costo" || verCostos).map((c) => (
+          {CAMPOS_SHEET.filter((c) => c !== "costo" || verCostos).map((c) => (
             <label key={c} style={{ display: "inline-flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
               <input type="checkbox" checked={!!campos[c]} disabled={!!ocupado} onChange={(e) => cambiarOpcion(() => setCampos((prev) => ({ ...prev, [c]: e.target.checked })))} /> {NOMBRE_CAMPO[c]}
             </label>
@@ -933,14 +969,14 @@ function PestanaSheet({ estado, verCostos, envios, onProbar, onCambio, setToast 
             <div style={{ fontSize: 13, lineHeight: 1.6 }}>
               {nadaQueEnviar
                 ? <><b>El Sheet ya está igual a la plataforma</b> en los precios elegidos ({num(sim.revisados)} productos revisados). No hay nada que enviar.</>
-                : <>Se escribirían <b>{num(r.celdas)} celdas en {num(r.productos)} productos</b>{Object.keys(r.por_campo || {}).length ? <> ({CAMPOS.filter((c) => r.por_campo[c]).map((c) => `${NOMBRE_CAMPO[c]}: ${num(r.por_campo[c])}`).join(" · ")})</> : null}{r.agregados ? <> y se agregarían <b>{num(r.agregados)} productos</b> que no están en el Sheet</> : null}. {num(r.sin_cambios)} productos ya están iguales. <b>No se escribió nada.</b></>}
+                : <>Se escribirían <b>{num(r.celdas)} celdas en {num(r.productos)} productos</b>{Object.keys(r.por_campo || {}).length ? <> ({CAMPOS_SHEET.filter((c) => r.por_campo[c]).map((c) => `${NOMBRE_CAMPO[c]}: ${num(r.por_campo[c])}`).join(" · ")})</> : null}{r.agregados ? <> y se agregarían <b>{num(r.agregados)} productos</b> que no están en el Sheet</> : null}. {num(r.sin_cambios)} productos ya están iguales. <b>No se escribió nada.</b></>}
               {motivos.length > 0 && <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>No se escriben {num(r.omitidos)}: {motivos.slice(0, 4).map(([m, n]) => `${num(n)} — ${m}`).join(" · ")}</div>}
               {(r.pestanas_con_problema || []).length > 0 && <div style={{ fontSize: 12.5, color: "#92400e" }}>Pestañas que no se tocan: {r.pestanas_con_problema.map((p) => `«${p.pestana}» (${p.motivo})`).join(" · ")}</div>}
             </div>
             {(sim.detalle || []).length > 0 && (
               <>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "10px 0 8px" }}>
-                  <DropdownSelect value={filtroCampo} onChange={(v) => { setFiltroCampo(v); setPagina(1); }} minWidth={170} style={{ width: 190, height: 32 }} options={[{ value: "", label: "Todos los precios" }, ...CAMPOS.filter((c) => r.por_campo?.[c]).map((c) => ({ value: c, label: `${NOMBRE_CAMPO[c]} (${num(r.por_campo[c])})` }))]} />
+                  <DropdownSelect value={filtroCampo} onChange={(v) => { setFiltroCampo(v); setPagina(1); }} minWidth={170} style={{ width: 190, height: 32 }} options={[{ value: "", label: "Todos los precios" }, ...CAMPOS_SHEET.filter((c) => r.por_campo?.[c]).map((c) => ({ value: c, label: `${NOMBRE_CAMPO[c]} (${num(r.por_campo[c])})` }))]} />
                   <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Valores en neto; a la celda de una lista va el precio con IVA.</span>
                 </div>
                 <div className="table-wrap" style={{ margin: 0, background: "var(--surface)" }}>
@@ -1118,20 +1154,28 @@ function PestanaHistorial({ cambios }) {
    (2026-11-26) Con el alza DEFINITIVA la misma ventana deja cambiar además los
    precios de las listas 1 y 2 (pedido de Ariel): vienen con el precio vigente,
    «Mantener el margen» propone el que conserva el margen de antes, y se ve el
-   margen que resulta mientras se escribe. Si no se tocan, las listas no cambian. */
+   margen que resulta mientras se escribe. Si no se tocan, las listas no cambian.
+   (2026-12-22) Con Costo 1 y Costo 2 la alerta dice a cuál supera la recepción
+   y, en la definitiva, se elige cuál cambia (vienen marcados los superados).
+   Cada lista muestra el margen con su propio costo. */
 const soloDigitos = (v) => String(v ?? "").replace(/[^\d]/g, "").slice(0, 9);
 const margenDe = (precio, costo) => (Number(precio) > 0 ? Math.round(((Number(precio) - Number(costo)) / Number(precio)) * 1000) / 10 : null);
 const NOMBRE_LISTA = { lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" };
+const LISTAS_DE_COSTO = { costo: "lista 1", costo2: "listas 2 y 3" };
+// Costos del producto que la recepción supera (sin el dato, el único que había).
+const superados = (alerta) => (alerta?.supera?.length ? alerta.supera : ["costo"]);
 const pct = (m) => (m == null ? "—" : `${Number(m).toLocaleString("es-CL", { maximumFractionDigits: 1 })} %`);
 function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
   const [pagina, setPagina] = useState(1);
   const [decidir, setDecidir] = useState(null); // { alerta, decision }
   const [precios, setPrecios] = useState({ lista1: "", lista2: "" }); // listas 1 y 2 del alza definitiva
+  const [cuales, setCuales] = useState([]); // costos que cambia el alza definitiva: "costo" y/o "costo2"
   const [ocupado, setOcupado] = useState(null); // linea_id
   // (2026-12-17) Aviso previo: cotizaciones cuyo margen cambiaría con el alza (definitiva o momentánea).
   const [previa, setPrevia] = useState(null); // { clave, cargando, total }
   const abrirDecision = (alerta, decision) => {
     setPrecios({ lista1: alerta.lista1 > 0 ? String(Math.round(alerta.lista1)) : "", lista2: alerta.lista2 > 0 ? String(Math.round(alerta.lista2)) : "" });
+    setCuales(superados(alerta));
     setPrevia(null);
     setDecidir({ alerta, decision });
   };
@@ -1139,10 +1183,11 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
   const cambiosPrevios = useMemo(() => {
     const al = decidir?.alerta;
     if (!al) return [];
-    const ahora = { costo: Number(al.costo_recepcion) || 0 };
+    const recibido = Number(al.costo_recepcion) || 0;
+    const ahora = Object.fromEntries((decidir.decision === "definitiva" ? cuales : superados(al)).map((c) => [c, recibido]));
     if (decidir.decision === "definitiva") for (const l of ["lista1", "lista2"]) if (precios[l] !== "") ahora[l] = Number(precios[l]);
     return [{ producto_id: al.producto_id, ahora }];
-  }, [decidir, precios]);
+  }, [decidir, precios, cuales]);
   const previaLista = !!previa && previa.clave === JSON.stringify(cambiosPrevios) && !previa.cargando;
   const POR = 12;
   const alertas = costos?.alertas || [];
@@ -1159,7 +1204,7 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
       const listas = decision === "definitiva"
         ? Object.fromEntries(["lista1", "lista2"].filter((l) => precios[l] !== "").map((l) => [l, Number(precios[l])]))
         : {};
-      const r = await api.post("/precios-sheet/costos-recepcion/resolver", { linea_id: alerta.linea_id, decision, ...listas });
+      const r = await api.post("/precios-sheet/costos-recepcion/resolver", { linea_id: alerta.linea_id, decision, ...(decision === "definitiva" ? { costos: cuales } : {}), ...listas });
       setToast({ type: r?.aviso ? "warning" : "success", message: [r?.mensaje, r?.aviso].filter(Boolean).join(" ") || "Listo." });
       // (2026-12-10) Definitiva o momentánea: el cambio se puede llevar a las cotizaciones abiertas.
       // (2026-12-18) La ventana de cotizaciones se abre SIEMPRE tras resolver el alza: aunque no haya
@@ -1178,19 +1223,32 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
   if (costos.sin_permiso) return <Aviso>Para ver y resolver los costos por confirmar tu perfil necesita «Ver el costo de los productos».</Aviso>;
 
   const a = decidir?.alerta;
+  const definitiva = decidir?.decision === "definitiva";
+  // Con los dos costos la ventana los nombra; sin la columna en la base, es «el costo» a secas.
+  const conDos = a?.costo2_actual != null;
+  const nombresDe = (lista) => (conDos ? lista.map((c) => NOMBRE_CAMPO[c]).join(" y ") : "costo");
+  const costosHoy = { costo: a?.costo_actual, costo2: a?.costo2_actual };
+  const costosNuevos = { ...costosHoy, ...Object.fromEntries(cuales.map((c) => [c, a?.costo_recepcion])) };
+  const conMargen = (lista) => {
+    const precio = Number(a?.[lista]) || 0;
+    const antes = costoDeLista(costosHoy, lista);
+    return precio > 0 ? String(Math.round(antes > 0 ? (precio * costoDeLista(costosNuevos, lista)) / antes : precio)) : "";
+  };
+  const alternarCosto = (c) => setCuales((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : ["costo", "costo2"].filter((x) => x === c || prev.includes(x))));
   return (
     <>
       {costos.mensaje && <Aviso>{costos.mensaje} «Definitiva» funciona igual.</Aviso>}
       <div style={{ ...textoSuave, margin: "2px 2px 10px" }}>
         Productos cuya <b>última recepción de stock</b> llegó con un costo mayor al que tienen. La recepción no cambia el costo sola: aquí se decide si el alza es
         <b> definitiva</b> (el costo del producto pasa a ser el de la recepción) o <b>momentánea</b> (el costo se mantiene).
+        {alertas.some((x) => x.costo2_actual != null) ? " El Costo 1 es el de la lista 1 y el Costo 2, el de las listas 2 y 3: en la definitiva eliges cuál cambia." : ""}
       </div>
       <div className="table-wrap">
         <table className="data-table tabla-compacta tabla-texto tabla-costos-confirmar" style={{ minWidth: 820 }}>
           <thead>
             <tr>
               <th>Producto</th>
-              <th style={{ textAlign: "right", width: 108 }}>Costo actual</th>
+              <th style={{ textAlign: "right", width: 128 }}>Costo actual</th>
               <th style={{ textAlign: "right", width: 126 }}>Costo recibido</th>
               <th style={{ width: "24%" }}>Recepción</th>
               <th style={{ width: 236, textAlign: "left" }}>¿El alza es…?</th>
@@ -1212,7 +1270,16 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
                     <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{x.sku || "sin SKU"}</span>{x.marca ? ` · ${x.marca}` : ""}
                   </div>
                 </td>
-                <td style={{ textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{x.costo_actual > 0 ? clp(x.costo_actual) : <span style={{ color: "var(--text-muted)" }}>sin costo</span>}</td>
+                <td style={{ textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                  {x.costo2_actual == null
+                    ? (x.costo_actual > 0 ? clp(x.costo_actual) : <span style={{ color: "var(--text-muted)" }}>sin costo</span>)
+                    : [["costo", x.costo_actual], ["costo2", x.costo2_actual]].map(([c, v]) => (
+                      <div key={c} title={superados(x).includes(c) ? "La recepción llegó más cara que este costo" : undefined}>
+                        <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{NOMBRE_CAMPO[c]}: </span>
+                        {v > 0 ? <span style={{ fontWeight: superados(x).includes(c) ? 700 : 400 }}>{clp(v)}</span> : <span style={{ color: "var(--text-muted)" }}>{c === "costo2" && x.costo_actual > 0 ? "usa el 1" : "sin costo"}</span>}
+                      </div>
+                    ))}
+                </td>
                 <td style={{ textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                   <b>{clp(x.costo_recepcion)}</b>
                   <div style={{ fontSize: 11.5, color: "#b45309", fontWeight: 700 }}>{x.alza_pct != null ? `+${num(x.alza_pct)} %` : "primer costo"} · +{clp(x.diferencia)}</div>
@@ -1242,26 +1309,47 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
 
       <ConfirmModal
         open={!!decidir}
-        title={decidir?.decision === "definitiva" ? "Alza definitiva: actualizar el costo" : "Alza momentánea: mantener el costo"}
-        confirmTone={decidir?.decision === "definitiva" ? "primary" : "warning"}
-        confirmText={decidir?.decision === "definitiva" ? (a && ["lista1", "lista2"].some((l) => precios[l] !== "" && Number(precios[l]) !== Math.round(Number(a[l]) || 0)) ? "Actualizar costo y precios" : "Actualizar el costo") : "Mantener el costo"}
+        title={definitiva ? "Alza definitiva: actualizar el costo" : "Alza momentánea: mantener el costo"}
+        confirmTone={definitiva ? "primary" : "warning"}
+        confirmText={definitiva ? (a && ["lista1", "lista2"].some((l) => precios[l] !== "" && Number(precios[l]) !== Math.round(Number(a[l]) || 0)) ? "Actualizar costo y precios" : "Actualizar el costo") : "Mantener el costo"}
         onConfirm={resolver}
         onCancel={() => setDecidir(null)}
         width={580}
-        confirmDisabled={!previaLista}
+        confirmDisabled={!previaLista || (definitiva && !cuales.length)}
         message={a ? (
           <span style={{ display: "block" }}>
             <b>{a.sku || a.nombre}</b>{a.sku ? ` · ${a.nombre}` : ""}<br />
-            {decidir.decision === "definitiva"
-              ? <>El costo pasa de <b>{a.costo_actual > 0 ? clp(a.costo_actual) : "sin costo"}</b> a <b>{clp(a.costo_recepcion)}</b>. Queda en el historial de precios y se envía al Sheet. Si quieres, ajusta aquí mismo las listas 1 y 2.</>
-              : <>El costo se mantiene en <b>{a.costo_actual > 0 ? clp(a.costo_actual) : "sin costo"}</b> aunque la recepción llegó a {clp(a.costo_recepcion)}. La alerta se cierra; si otra recepción vuelve a llegar más cara, aparecerá de nuevo.</>}
-            {decidir.decision === "definitiva" && (
+            {definitiva
+              ? conDos
+                ? <>La recepción llegó a <b>{clp(a.costo_recepcion)}</b>. {superados(a).length > 1 ? "Elige qué costo cambia:" : <>Cambia el <b>{NOMBRE_CAMPO[superados(a)[0]]}</b> ({LISTAS_DE_COSTO[superados(a)[0]]}; hoy {costosHoy[superados(a)[0]] > 0 ? clp(costosHoy[superados(a)[0]]) : "sin costo"}).{" "}{superados(a)[0] === "costo2" ? "El Costo 1 ya es igual o mayor y se mantiene." : a.costo2_actual > 0 ? "El Costo 2 ya es igual o mayor y se mantiene." : "El producto no tiene Costo 2 propio, así que las listas 2 y 3 también pasan a calcularse con este."}</>}</>
+                : <>El costo pasa de <b>{a.costo_actual > 0 ? clp(a.costo_actual) : "sin costo"}</b> a <b>{clp(a.costo_recepcion)}</b>.</>
+              : <>El {nombresDe(superados(a))} se mantiene{superados(a).length > 1 && conDos ? "n" : ""} en <b>{superados(a).map((c) => (costosHoy[c] > 0 ? clp(costosHoy[c]) : "sin costo")).filter((v, i, l) => l.indexOf(v) === i).join(" y ")}</b> aunque la recepción llegó a {clp(a.costo_recepcion)}. La alerta se cierra; si otra recepción vuelve a llegar más cara, aparecerá de nuevo.</>}
+            {definitiva && conDos && superados(a).length > 1 && (
+              <span className="costos-alza" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>
+                {superados(a).map((c) => (
+                  <label key={c} style={{ flex: "1 1 200px", minWidth: 0, display: "inline-flex", alignItems: "flex-start", gap: 7, padding: "7px 10px", borderRadius: 8, border: `1px solid ${cuales.includes(c) ? "var(--primary)" : "var(--border)"}`, background: cuales.includes(c) ? "var(--primary-light)" : "transparent", cursor: "pointer", fontSize: 13 }}>
+                    <input type="checkbox" className={`elegir-${c}-alza`} checked={cuales.includes(c)} onChange={() => alternarCosto(c)} style={{ marginTop: 3 }} />
+                    <span style={{ minWidth: 0 }}>
+                      <b>{NOMBRE_CAMPO[c]}</b> <span style={{ color: "var(--text-muted)" }}>({LISTAS_DE_COSTO[c]})</span><br />
+                      {costosHoy[c] > 0 ? clp(costosHoy[c]) : "sin costo"} → {cuales.includes(c) ? <b>{clp(a.costo_recepcion)}</b> : "se mantiene"}
+                    </span>
+                  </label>
+                ))}
+              </span>
+            )}
+            {definitiva && (
+              <span style={{ display: "block" }}>
+                {!cuales.length ? <b style={{ color: "#b91c1c" }}>Elige al menos un costo. </b> : null}
+                Queda en el historial de precios{conDos ? " (al Sheet va solo el Costo 1)" : " y se envía al Sheet"}. Si quieres, ajusta aquí mismo las listas 1 y 2.
+              </span>
+            )}
+            {definitiva && (
               <span className="listas-alza-costo" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 10 }}>
                 {["lista1", "lista2"].map((l) => {
                   const antes = Number(a[l]) || 0;
                   const valor = precios[l];
                   const cambia = valor !== "" && Number(valor) !== Math.round(antes);
-                  const m = margenDe(valor === "" ? antes : valor, a.costo_recepcion);
+                  const m = margenDe(valor === "" ? antes : valor, costoDeLista(costosNuevos, l));
                   return (
                     <label key={l} style={{ flex: "1 1 130px", minWidth: 0, display: "block" }}>
                       <span style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", marginBottom: 3 }}>{NOMBRE_LISTA[l]} (neto)</span>
@@ -1286,19 +1374,16 @@ function PestanaCostos({ costos, onResuelto, onParaCotizaciones, setToast }) {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm btn-mantener-margen"
-                  disabled={!(a.costo_actual > 0) || !(a.lista1 > 0 || a.lista2 > 0)}
-                  onClick={() => setPrecios({
-                    lista1: a.lista1 > 0 ? String(Math.round((a.lista1 * a.costo_recepcion) / a.costo_actual)) : "",
-                    lista2: a.lista2 > 0 ? String(Math.round((a.lista2 * a.costo_recepcion) / a.costo_actual)) : "",
-                  })}
-                  title={a.costo_actual > 0 ? "Sube cada lista en la misma proporción que el costo, para conservar el margen que tenía" : "El producto no tenía costo: no hay margen anterior que conservar"}
+                  disabled={!(costoDeLista(costosHoy, 2) > 0) || !(a.lista1 > 0 || a.lista2 > 0) || !cuales.length}
+                  onClick={() => setPrecios({ lista1: conMargen("lista1"), lista2: conMargen("lista2") })}
+                  title={costoDeLista(costosHoy, 2) > 0 ? "Sube cada lista en la misma proporción que su costo, para conservar el margen que tenía" : "El producto no tenía costo: no hay margen anterior que conservar"}
                   style={{ height: 34, marginBottom: 38, whiteSpace: "nowrap" }}
                 >
                   Mantener el margen
                 </button>
               </span>
             )}
-            {decidir.decision !== "definitiva" && (a.margenes || []).length > 0 && (
+            {!definitiva && (a.margenes || []).length > 0 && (
               <span style={{ display: "block", marginTop: 8, fontSize: 12.5 }}>
                 {"Margen real de lo recibido: "}
                 {a.margenes.map((m) => `${NOMBRE_LISTA[m.lista]} ${pct(m.actual)} → ${pct(m.nuevo)}`).join(" · ")}

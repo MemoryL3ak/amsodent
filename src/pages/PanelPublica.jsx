@@ -15,7 +15,7 @@ import {
   labelMesCorto, labelMesLargo, Delta, KpiCard, LineChart, BarChart, HBarList,
 } from "../components/panel/panelKit";
 import ModalMargenDesglose from "../components/panel/ModalMargenDesglose";
-import { indiceCostos, margenDeItems, filaMargenLic, notaSinCosto } from "../lib/margenItems";
+import { indiceCostos, listasDeCotizaciones, margenDeItems, filaMargenLic, notaSinCosto } from "../lib/margenItems";
 
 // Estados que NO cuentan como licitación participada.
 const ESTADOS_NO_PARTICIPA = ["Descartada", "Cancelada", "Pendiente Aprobación", "Pendiente Aprobación Peso"];
@@ -54,7 +54,7 @@ export default function PanelPublica() {
       setLoading(true);
       try {
         const data = await api.get(
-          "/licitaciones/with-fields?fields=id,id_licitacion,nombre,nombre_entidad,rut_entidad,fecha,fecha_adjudicada,estado,total_con_iva,total_sin_iva,tipo_compra,tipo_cliente,region,motivo_perdida,motivo_perdida_otro,motivo_descarte,comentario_descarte,madre_id,creado_por"
+          "/licitaciones/with-fields?fields=id,lista_precios,id_licitacion,nombre,nombre_entidad,rut_entidad,fecha,fecha_adjudicada,estado,total_con_iva,total_sin_iva,tipo_compra,tipo_cliente,region,motivo_perdida,motivo_perdida_otro,motivo_descarte,comentario_descarte,madre_id,creado_por"
         );
         const rows = (data || []).filter(esPublica);
         const ids = rows.map((l) => Number(l.id)).filter(Boolean);
@@ -151,7 +151,7 @@ export default function PanelPublica() {
     })
       .then((items) => {
         if (!activo) return;
-        const mg = margenDeItems(items, costoBySku);
+        const mg = margenDeItems(items, costoBySku, listasDeCotizaciones(lics));
         setMargenMes(mg);
         setMargenPorLic(Object.entries(mg.porLic).map(([licId, v]) => ({ licId: Number(licId), ...v })));
       })

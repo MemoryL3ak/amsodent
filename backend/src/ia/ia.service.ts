@@ -78,7 +78,7 @@ ESQUEMA
 - licitaciones: id, id_licitacion, nombre, nombre_entidad, estado (Borrador/Pendiente Aprobación/Adjudicada/Perdida/Cancelada), tipo_compra, tipo_cliente, monto, total_sin_iva, total_con_iva, fecha_adjudicada, comuna, region, creado_por, vendedor_nombre, estado_entrega, created_at.
 - items_licitacion: licitacion_id, producto, sku, cantidad, valor_unitario, total, categoria.
 - licitacion_documentos: id, licitacion_id, tipo (orden_compra/guia_despacho/factura), numero, monto, created_at.
-- productos: id, sku, nombre, categoria, marca, formato, costo, lista1, lista2, lista3, estado.
+- productos: id, sku, nombre, categoria, marca, formato, costo (Costo 1: el de la lista1), costo2 (Costo 2: el de lista2 y lista3; si es null o 0 vale costo), lista1, lista2, lista3, estado.
 - clientes: id, rut, nombre, region, comuna, tipo_cliente.
 - profiles: id, email, nombre, rol.
 - cobranza_estados: documento_id, licitacion_id, numero, estado (sin_gestion/en_gestion/comprometido/pagado/...), updated_at, updated_por. (estado actual de cobranza por factura/boleta)

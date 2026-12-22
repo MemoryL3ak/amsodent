@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ExternalLink, CheckCircle2, X } from "lucide-react";
+import { tieneCosto2Propio } from "../lib/listas";
 
 const fmtCLP = (v) => `$${Number(v || 0).toLocaleString("es-CL")}`;
 
@@ -37,7 +38,10 @@ export default function ModalValidarTransitorio({ open, prod, onValidado, onCanc
     ? Math.floor((Date.now() - Date.parse(prod.created_at)) / 86400000)
     : null;
   const creado = String(prod.created_at || "").slice(0, 10);
-  const costo = Number(prod.costo ?? 0);
+  // Con un Costo 2 distinto (listas 2 y 3) se muestran los dos.
+  const costo = tieneCosto2Propio(prod)
+    ? `${fmtCLP(prod.costo)} (Costo 1) y ${fmtCLP(prod.costo2)} (Costo 2)`
+    : fmtCLP(prod.costo ?? 0);
   const urlEditar =
     prod.id != null
       ? `/productos/editar/${prod.id}${enBorrador ? "?validacion=1" : ""}`
@@ -81,7 +85,7 @@ export default function ModalValidarTransitorio({ open, prod, onValidado, onCanc
             {paso === "aviso" ? (
               <p style={{ margin: "8px 0 0", fontSize: 13.5, color: "#475569", lineHeight: 1.55 }}>
                 «{prod.nombre}» es un producto transitorio creado hace {dias ?? "más de 30"} días{creado ? ` (${creado})` : ""}.
-                Su costo registrado es {fmtCLP(costo)} y puede estar obsoleto: revisa la información del producto antes de cotizarlo.
+                Su costo registrado es {costo} y puede estar obsoleto: revisa la información del producto antes de cotizarlo.
               </p>
             ) : (
               <div style={{ margin: "10px 0 0" }}>
@@ -96,7 +100,7 @@ export default function ModalValidarTransitorio({ open, prod, onValidado, onCanc
                 <Fila label="Creado">{creado || "—"}{dias != null ? ` · hace ${dias} días` : ""}</Fila>
                 {prod.categoria ? <Fila label="Categoría">{prod.categoria}</Fila> : null}
                 {prod.formato ? <Fila label="Formato">{prod.formato}</Fila> : null}
-                <Fila label="Costo registrado"><span style={{ color: "#b45309" }}>{fmtCLP(costo)}</span></Fila>
+                <Fila label="Costo registrado"><span style={{ color: "#b45309" }}>{costo}</span></Fila>
                 <Fila label="URL de referencia">
                   {prod.link_referencia ? (
                     <a

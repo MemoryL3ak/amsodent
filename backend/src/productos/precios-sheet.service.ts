@@ -5,6 +5,7 @@ import { ProductosService } from './productos.service';
 import { PreciosCambiosService } from './precios-cambios.service';
 import { CAMPOS, Campo, NOMBRE_CAMPO, Pedido, Plan, ProductoPrecio, brutoDeNeto, lista3Efectiva, planificar, resumenDePlan } from './precios-sheet.logica';
 import { ClienteGoogleSheet, ClienteSheet, LibroLeido, anotarEnBitacora, aplicarPlan, credencialesDeServicio, explicarErrorGoogle, idDelSheet, leerLibro, urlDelSheet } from './precios-sheet.google';
+import { MIGRACION_COSTO2, columnasCosto, hayCosto2 } from './costos';
 import { rolProceso } from '../rol-proceso';
 
 /* ── Precios → Google Sheet (2026-11-12) ─────────────────────────────────────
@@ -56,7 +57,16 @@ export type ResultadoEnvio = {
 };
 
 type FilaCola = { id: number; producto_id: number; sku: string | null; nombre: string | null; campo: Campo; anterior: number | null; nuevo: number | null; origen: string; usuario_email: string | null; created_at: string; sheet_intentos: number };
-type CambioPedido = { id: number; costo?: number; lista1?: number; lista2?: number; lista3?: number };
+/* (2026-12-22) «Costo 2» se edita en la plataforma, pero el libro tiene una sola
+   columna de costo (la H, el costo 1): sus cambios no van al Sheet. */
+const CAMPOS_EDITABLES = ['costo', 'costo2', 'lista1', 'lista2', 'lista3'] as const;
+type CampoEditable = (typeof CAMPOS_EDITABLES)[number];
+const NOMBRE_EDITABLE: Record<CampoEditable, string> = { costo: 'Costo 1', costo2: 'Costo 2', lista1: 'Lista 1', lista2: 'Lista 2', lista3: 'Lista 3' };
+const esCosto = (c: CampoEditable) => c === 'costo' || c === 'costo2';
+const vaAlSheet = (c: CampoEditable): c is Campo => c !== 'costo2';
+const SIN_COSTO2_EN_SHEET = 'El Sheet tiene una sola columna de costo: el Costo 2 queda solo en la plataforma.';
+type ProductoEditable = ProductoPrecio & { costo2?: number | null };
+type CambioPedido = { id: number; costo?: number; costo2?: number; lista1?: number; lista2?: number; lista3?: number };
 
 @Injectable()
 export class PreciosSheetService implements OnModuleInit {
@@ -103,12 +113,13 @@ export class PreciosSheetService implements OnModuleInit {
   }
 
   /* ── Productos ─────────────────────────────────────────────────────────── */
-  private async productosPorId(ids: number[]): Promise<Map<number, ProductoPrecio>> {
-    const mapa = new Map<number, ProductoPrecio>();
+  private async productosPorId(ids: number[]): Promise<Map<number, ProductoEditable>> {
+    const mapa = new Map<number, ProductoEditable>();
+    const columnas = (await hayCosto2(this.db)) ? `${COLUMNAS_PRODUCTO}, costo2` : COLUMNAS_PRODUCTO;
     for (const parte of trozos([...new Set(ids)], 200)) {
-      const { data, error } = await this.db.from('productos').select(COLUMNAS_PRODUCTO).in('id', parte);
+      const { data, error } = await this.db.from('productos').select(columnas).in('id', parte);
       if (error) throw new Error(error.message);
-      for (const p of (data || []) as any[]) mapa.set(Number(p.id), p as ProductoPrecio);
+      for (const p of (data || []) as any[]) mapa.set(Number(p.id), p as ProductoEditable);
     }
     return mapa;
   }
@@ -130,7 +141,7 @@ export class PreciosSheetService implements OnModuleInit {
      el costo y los precios ya no se cambian en la ficha del producto, esta es la
      única pantalla donde se modifican. Los sin SKU no van al Sheet (`con_sku`). */
   async productosParaEditar(verCostos: boolean) {
-    const columnas = 'id, sku, nombre, categoria, marca, estado, costo, lista1, lista2, lista3, precio_actualizado_at';
+    const columnas = `id, sku, nombre, categoria, marca, estado, ${await columnasCosto(this.db)}, lista1, lista2, lista3, precio_actualizado_at`;
     const filas: any[] = [];
     for (let desde = 0; desde < 40000; desde += 1000) {
       const { data, error } = await this.db.from('productos').select(columnas).order('id', { ascending: true }).range(desde, desde + 999);
@@ -138,7 +149,13 @@ export class PreciosSheetService implements OnModuleInit {
       filas.push(...((data || []) as any[]));
       if ((data || []).length < 1000) break;
     }
-    return filas.map((p) => ({ ...p, con_sku: !!String(p.sku || '').trim(), costo: verCostos ? p.costo : undefined, lista3_calculada: lista3Efectiva(p) }));
+    return filas.map((p) => ({
+      ...p,
+      con_sku: !!String(p.sku || '').trim(),
+      costo: verCostos ? p.costo : undefined,
+      ...('costo2' in p ? { costo2: verCostos ? p.costo2 : undefined } : {}),
+      lista3_calculada: lista3Efectiva(p),
+    }));
   }
 
   /* ── Estado (para la pantalla) ─────────────────────────────────────────── */
@@ -172,7 +189,7 @@ export class PreciosSheetService implements OnModuleInit {
     const cuenta = credencialesDeServicio()?.email || null;
     const [acceso, pend, err, ultimoError, envio] = await Promise.all([
       this.revisarAcceso(forzar),
-      this.db.from(TABLA).select('id').in('sheet_estado', ['pendiente', 'enviando']).limit(1001),
+      this.db.from(TABLA).select('id').in('sheet_estado', ['pendiente', 'enviando']).neq('campo', 'costo2').limit(1001),
       this.db.from(TABLA).select('id').eq('sheet_estado', 'error').limit(1001),
       this.db.from(TABLA).select('sheet_error, sheet_at').eq('sheet_estado', 'error').order('id', { ascending: false }).limit(1),
       this.db.from('precios_sheet_envios').select('id, tipo, usuario_email, productos, celdas, agregados, omitidos, estado, error, created_at').order('id', { ascending: false }).limit(1),
@@ -247,10 +264,15 @@ export class PreciosSheetService implements OnModuleInit {
       return noExiste(liberar.error) ? nada('sin_migracion', 'Falta aplicar la migración 20261112_precios_sheet.sql.') : nada('error', liberar.error.message);
     }
 
+    // Los cambios de Costo 2 no tienen dónde ir en el libro: se cierran sin enviarlos.
+    const sinDestino = await this.db.from(TABLA).update({ sheet_estado: 'omitido', sheet_error: SIN_COSTO2_EN_SHEET }).eq('campo', 'costo2').in('sheet_estado', ['pendiente', 'error']);
+    if (sinDestino.error) this.logger.warn(`Cola del Sheet (Costo 2): ${sinDestino.error.message}`);
+
     const { data, error } = await this.db
       .from(TABLA)
       .select('id, producto_id, sku, nombre, campo, anterior, nuevo, origen, usuario_email, created_at, sheet_intentos')
       .in('sheet_estado', ['pendiente', 'error'])
+      .neq('campo', 'costo2')
       .lt('sheet_intentos', MAX_INTENTOS)
       .order('id', { ascending: true })
       .limit(1000);
@@ -446,12 +468,12 @@ export class PreciosSheetService implements OnModuleInit {
       if (!Number.isInteger(id) || id <= 0 || vistos.has(id)) continue;
       vistos.add(id);
       const cambio: CambioPedido = { id };
-      for (const campo of CAMPOS) {
+      for (const campo of CAMPOS_EDITABLES) {
         if (c?.[campo] === undefined || c?.[campo] === null || c?.[campo] === '') continue;
         const n = Number(c[campo]);
-        if (!Number.isFinite(n) || n < 0) throw new BadRequestException(`El valor de ${NOMBRE_CAMPO[campo]} no es un número válido.`);
-        if (campo === 'costo' && !verCostos) throw new ForbiddenException('Tu perfil no permite cambiar el costo (falta «Ver el costo de los productos»).');
-        cambio[campo] = campo === 'costo' ? Math.round(n * 100) / 100 : Math.round(n);
+        if (!Number.isFinite(n) || n < 0) throw new BadRequestException(`El valor de ${NOMBRE_EDITABLE[campo]} no es un número válido.`);
+        if (esCosto(campo) && !verCostos) throw new ForbiddenException('Tu perfil no permite cambiar el costo (falta «Ver el costo de los productos»).');
+        cambio[campo] = esCosto(campo) ? Math.round(n * 100) / 100 : Math.round(n);
       }
       salida.push(cambio);
     }
@@ -459,16 +481,17 @@ export class PreciosSheetService implements OnModuleInit {
   }
 
   /* Qué cambia de verdad respecto de lo guardado. */
-  private diferencias(cambios: CambioPedido[], productos: Map<number, ProductoPrecio>) {
-    const lista: { producto: ProductoPrecio; cuerpo: Record<string, number>; cambios: { campo: Campo; antes: number | null; ahora: number }[] }[] = [];
+  private diferencias(cambios: CambioPedido[], productos: Map<number, ProductoEditable>) {
+    const lista: { producto: ProductoEditable; cuerpo: Record<string, number>; cambios: { campo: CampoEditable; antes: number | null; ahora: number }[] }[] = [];
     for (const c of cambios) {
       const producto = productos.get(c.id);
       if (!producto) continue;
       const cuerpo: Record<string, number> = {};
-      const detalle: { campo: Campo; antes: number | null; ahora: number }[] = [];
-      for (const campo of CAMPOS) {
+      const detalle: { campo: CampoEditable; antes: number | null; ahora: number }[] = [];
+      for (const campo of CAMPOS_EDITABLES) {
         const ahora = c[campo];
         if (ahora === undefined) continue;
+        if (campo === 'costo2' && !('costo2' in producto)) throw new BadRequestException(MIGRACION_COSTO2);
         const antes = numero(producto[campo]);
         if ((antes ?? 0) === ahora) continue;
         cuerpo[campo] = ahora;
@@ -485,16 +508,17 @@ export class PreciosSheetService implements OnModuleInit {
     const difs = this.diferencias(cambios, productos);
     let sheet: { disponible: boolean; error?: string } = { disponible: false, error: 'Falta GOOGLE_SERVICE_ACCOUNT_JSON en este servidor: no se pudo revisar el Sheet.' };
     let plan: Plan | null = null;
-    if (difs.length && this.hayAcceso()) {
+    const paraSheet = difs.filter((d) => d.cambios.some((x) => vaAlSheet(x.campo)));
+    if (paraSheet.length && this.hayAcceso()) {
       try {
         const libro = await leerLibro(this.clienteSheet());
-        const pedidos: Pedido[] = difs.map((d) => ({ producto: { ...d.producto, ...d.cuerpo }, campos: d.cambios.map((x) => x.campo) }));
+        const pedidos: Pedido[] = paraSheet.map((d) => ({ producto: { ...d.producto, ...d.cuerpo }, campos: d.cambios.map((x) => x.campo).filter(vaAlSheet) }));
         plan = planificar(pedidos, libro.pestanas, { borrarVacios: true, agregarFaltantes: true });
         sheet = { disponible: true };
       } catch (e: any) {
         sheet = { disponible: false, error: explicarErrorGoogle(e, credencialesDeServicio()?.email || null) };
       }
-    } else if (!difs.length) {
+    } else if (!paraSheet.length) {
       sheet = { disponible: this.hayAcceso() };
     }
     const omitido = new Map((plan?.omitidos || []).map((o) => [o.producto_id, o.motivo]));
@@ -514,7 +538,7 @@ export class PreciosSheetService implements OnModuleInit {
           sku: d.producto.sku,
           nombre: d.producto.nombre,
           cambios: d.cambios,
-          sheet: !plan ? null : omitido.has(id) ? { escribe: false, texto: omitido.get(id) } : { escribe: true, texto: celdas.get(id) ? `${celdas.get(id)} celda(s) en ${destino}` : destino?.startsWith('Agregado') ? destino : `Ya está igual en ${destino}` },
+          sheet: !d.cambios.some((x) => vaAlSheet(x.campo)) ? { escribe: false, texto: SIN_COSTO2_EN_SHEET } : !plan ? null : omitido.has(id) ? { escribe: false, texto: omitido.get(id) } : { escribe: true, texto: celdas.get(id) ? `${celdas.get(id)} celda(s) en ${destino}` : destino?.startsWith('Agregado') ? destino : `Ya está igual en ${destino}` },
         };
       }),
     };
@@ -541,7 +565,7 @@ export class PreciosSheetService implements OnModuleInit {
             const p: any = d.producto;
             cotizacionesCambios.push({
               producto_id: Number(p.id), sku: p.sku ?? null, nombre: p.nombre ?? null,
-              antes: { lista1: numero(p.lista1), lista2: numero(p.lista2), lista3: numero(p.lista3), ...(verCostos ? { costo: numero(p.costo) } : {}) },
+              antes: { lista1: numero(p.lista1), lista2: numero(p.lista2), lista3: numero(p.lista3), ...(verCostos ? { costo: numero(p.costo), ...('costo2' in p ? { costo2: numero(p.costo2) ?? 0 } : {}) } : {}) },
             });
           } catch (e: any) {
             errores.push({ id: Number(d.producto.id), sku: d.producto.sku, mensaje: String(e?.message || e).slice(0, 200) });
@@ -564,7 +588,7 @@ export class PreciosSheetService implements OnModuleInit {
   async cambios(limite: number, verCostos: boolean) {
     const n = Math.max(1, Math.min(Number(limite) || 200, 500));
     let q = this.db.from(TABLA).select('id, producto_id, sku, nombre, campo, anterior, nuevo, origen, usuario_email, created_at, sheet_estado, sheet_at, sheet_error, sheet_intentos');
-    if (!verCostos) q = q.neq('campo', 'costo');
+    if (!verCostos) q = q.not('campo', 'in', '(costo,costo2)');
     const { data, error } = await q.order('id', { ascending: false }).limit(n);
     if (error) return { listo: false, cambios: [] };
     return { listo: true, cambios: data || [] };

@@ -64,7 +64,7 @@ function diasDesdePrecio(p) {
   const t = p?.precio_actualizado_at ? new Date(p.precio_actualizado_at).getTime() : NaN;
   return Number.isFinite(t) ? (Date.now() - t) / 86400000 : Infinity;
 }
-const NOMBRE_CAMPO_PRECIO = { costo: "Costo", lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" };
+const NOMBRE_CAMPO_PRECIO = { costo: "Costo 1", costo2: "Costo 2", lista1: "Lista 1", lista2: "Lista 2", lista3: "Lista 3" };
 const pesosCL = (n) => (n == null ? "—" : `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`);
 function tituloCambioPrecio(p, cambios) {
   const base = "Última actualización de precio (costo o listas)";
@@ -655,7 +655,7 @@ export default function Productos() {
         try {
           const full = await api.get("/productos");
           (full || []).forEach((fp) => {
-            costoPorId[fp.id] = Number(fp.costo ?? 0);
+            costoPorId[fp.id] = { costo: Number(fp.costo ?? 0), ...("costo2" in fp ? { costo2: Number(fp.costo2 ?? 0) } : {}) };
           });
         } catch (e) {
           console.error("No se pudo obtener el costo para el export:", e);
@@ -663,7 +663,7 @@ export default function Productos() {
       }
       const filas = productosFiltrados.map((p) => {
         const estadoRow = (p.estado || (p.sku ? "Activo" : "Transitorio")).toString().trim();
-        const costo = faltaCosto ? costoPorId[p.id] ?? 0 : Number(p.costo ?? 0);
+        const conCosto = faltaCosto ? costoPorId[p.id] || {} : p;
         const fila = {
           SKU: p.sku || "",
           "SKU Marca": p.sku_marca || "",
@@ -673,7 +673,9 @@ export default function Productos() {
           Categoría: p.categoria || "",
           Formato: p.formato || "",
           Estado: estadoRow,
-          Costo: costo,
+          "Costo 1": Number(conCosto.costo ?? 0),
+          // (2026-12-22) El de las listas 2 y 3. Vacío = el producto usa el Costo 1.
+          ...("costo2" in conCosto ? { "Costo 2": Number(conCosto.costo2) > 0 ? Number(conCosto.costo2) : "" } : {}),
           "Lista 1": Number(p.lista1 ?? 0),
           "Lista 2": Number(p.lista2 ?? 0),
           "Lista 3": getPrecioPorLista(p, "lista3"),
@@ -1234,13 +1236,13 @@ export default function Productos() {
    ─ Acepta .xlsx, .xls o .csv
    ─ Match por SKU; si no existe → crea (upsert)
    ─ Campos editables: sku, sku_marca, nombre, categoria, marca, formato,
-     costo, lista1, lista2, estado, peso (kg), alto/largo/ancho (cm)
+     costo (Costo 1), costo2 (Costo 2), lista1, lista2, estado, peso (kg), alto/largo/ancho (cm)
 ============================================================ */
 /* (2026-12-02) La lectura y la revisión de la planilla viven en
    src/lib/cargaProductos.js: títulos alternativos («Producto», «Lista 1»,
    «Pesos»…), columnas que no se cargan, estados que no existen (columnas
    corridas) y precios bajo el costo. */
-const NOMBRE_COLUMNA_CARGA = { sku: "SKU", sku_marca: "SKU de marca", nombre: "Nombre", categoria: "Categoría", marca: "Marca", formato: "Formato", costo: "Costo", lista1: "Lista 1", lista2: "Lista 2", estado: "Estado", peso: "Peso", alto: "Alto", largo: "Largo", ancho: "Ancho" };
+const NOMBRE_COLUMNA_CARGA = { sku: "SKU", sku_marca: "SKU de marca", nombre: "Nombre", categoria: "Categoría", marca: "Marca", formato: "Formato", costo: "Costo 1", costo2: "Costo 2", lista1: "Lista 1", lista2: "Lista 2", estado: "Estado", peso: "Peso", alto: "Alto", largo: "Largo", ancho: "Ancho" };
 const REVISION_VACIA = { reconocidas: [], ignoradas: [], faltantes: [], estadosInvalidos: [], bajoCosto: [] };
 
 function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
@@ -1316,7 +1318,7 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
     try {
       const XLSX = await import("xlsx");
       const ejemplo = [
-        { sku: "EJ-001", sku_marca: "MARCA-123", nombre: "Producto ejemplo", categoria: "Categoría", marca: "Marca", formato: "1 unidad", costo: 1000, lista1: 2000, lista2: 2500, estado: "Activo", peso: 0.5, alto: 10, largo: 20, ancho: 15 },
+        { sku: "EJ-001", sku_marca: "MARCA-123", nombre: "Producto ejemplo", categoria: "Categoría", marca: "Marca", formato: "1 unidad", costo: 1000, costo2: 1100, lista1: 2000, lista2: 2500, estado: "Activo", peso: 0.5, alto: 10, largo: 20, ancho: 15 },
       ];
       const ws = XLSX.utils.json_to_sheet(ejemplo, { header: COLUMNAS_PLANTILLA });
       const wb = XLSX.utils.book_new();
@@ -1528,7 +1530,7 @@ function CargaMasivaProductosModal({ onClose, onSuccess, onToast }) {
               <AlertCircle size={15} /> {revision.bajoCosto.length} {revision.bajoCosto.length === 1 ? "producto con un precio menor o igual al costo" : "productos con un precio menor o igual al costo"}
             </div>
             <p style={{ margin: "6px 0 8px", color: "#78350f" }}>
-              {revision.bajoCosto.slice(0, 3).map((b) => `${b.sku}: costo ${Number(b.costo).toLocaleString("es-CL")}, Lista 1 ${b.lista1 == null ? "—" : Number(b.lista1).toLocaleString("es-CL")}, Lista 2 ${b.lista2 == null ? "—" : Number(b.lista2).toLocaleString("es-CL")}`).join(" · ")}
+              {revision.bajoCosto.slice(0, 3).map((b) => `${b.sku}: ${b.costo == null ? "" : `Costo 1 ${Number(b.costo).toLocaleString("es-CL")}, `}${b.costo2 == null ? "" : `Costo 2 ${Number(b.costo2).toLocaleString("es-CL")}, `}Lista 1 ${b.lista1 == null ? "—" : Number(b.lista1).toLocaleString("es-CL")}, Lista 2 ${b.lista2 == null ? "—" : Number(b.lista2).toLocaleString("es-CL")}`).join(" · ")}
               {revision.bajoCosto.length > 3 ? ` · y ${revision.bajoCosto.length - 3} más` : ""}. Suele pasar cuando una columna quedó corrida.
             </p>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#78350f", cursor: "pointer" }}>
@@ -1620,7 +1622,7 @@ const ACCION_SIM = {
   ignorada: { texto: "Se ignora", fondo: "#f1f5f9", color: "#64748b" },
 };
 const MAX_FILAS_SIM = 200;
-const valorSim = (campo, v) => (v == null || v === "" ? "vacío" : ["costo", "lista1", "lista2"].includes(campo) && Number.isFinite(Number(v)) ? `$${Number(v).toLocaleString("es-CL")}` : String(v));
+const valorSim = (campo, v) => (v == null || v === "" ? "vacío" : ["costo", "costo2", "lista1", "lista2"].includes(campo) && Number.isFinite(Number(v)) ? `$${Number(v).toLocaleString("es-CL")}` : String(v));
 
 function SimulacionCargaProductos({ datos, numerosFila, valoresIgnorados, ver, setVer, archivo, onToast }) {
   const r = datos?.resumen || {};

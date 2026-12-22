@@ -50,7 +50,12 @@
    alza de costo (`soloAdjudicadas`) NO va a las abiertas —ni En espera ni
    Pendiente Aprobación— y nunca cambia un precio: solo el costo, en las
    adjudicadas de los últimos 30 días y en las que se asocien a mano. Los
-   cambios guardados desde la grilla de precios siguen con la regla de arriba. */
+   cambios guardados desde la grilla de precios siguen con la regla de arriba.
+
+   (2026-12-22) Costo 1 y Costo 2: a cada cotización le toca el costo de SU
+   lista (la 1 → costo 1; la 2 y la 3 → costo 2). Ver costos.ts. */
+
+import { costoDeLista } from './costos';
 
 export const ESTADOS_ABIERTOS = ['En espera', 'Pendiente Aprobación', 'Pendiente Aprobación Peso'];
 export const ESTADO_ADJUDICADA = 'Adjudicada';
@@ -59,7 +64,7 @@ export type Grupo = 'abierta' | 'adjudicada' | 'manual';
 export const MARGEN_MINIMO = 20;
 const FACTOR_LISTA_3 = 1.08;
 
-export type Valores = { costo?: number | null; lista1?: number | null; lista2?: number | null; lista3?: number | null };
+export type Valores = { costo?: number | null; costo2?: number | null; lista1?: number | null; lista2?: number | null; lista3?: number | null };
 export interface CambioCatalogo {
   producto_id: number;
   sku: string;
@@ -171,6 +176,23 @@ export function precioDeLista(v: Valores, lista: number): number | null {
   return null;
 }
 
+/* Costo de antes y de ahora para una cotización de esa lista (null = no cambia o
+   no se sabe). Si el «antes» no trae el costo 2, se entiende que no cambió. */
+export function cambioDeCosto(cambio: Pick<CambioCatalogo, 'antes' | 'ahora'>, lista: number | null): { antes: number; ahora: number } | null {
+  let a = num(cambio.antes.costo);
+  let b = num(cambio.ahora.costo);
+  if (lista != null && lista >= 2) {
+    const dos = { antes: num(cambio.antes.costo2) ?? num(cambio.ahora.costo2), ahora: num(cambio.ahora.costo2) ?? num(cambio.antes.costo2) };
+    if (a == null && !(Number(dos.antes) > 0)) return null;
+    if (b == null && !(Number(dos.ahora) > 0)) return null;
+    a = costoDeLista({ costo: a, costo2: dos.antes }, lista);
+    b = costoDeLista({ costo: b, costo2: dos.ahora }, lista);
+  }
+  return a != null && b != null && Math.abs(a - b) > 0.005 ? { antes: a, ahora: b } : null;
+}
+/** ¿El cambio trae un costo nuevo para alguna lista? */
+export const traeCosto = (cambio: Pick<CambioCatalogo, 'antes' | 'ahora'>) => cambioDeCosto(cambio, 1) != null || cambioDeCosto(cambio, 2) != null;
+
 export function esParticular(c: CotizacionAbierta): boolean {
   return /particular/i.test(String(c.tipo_cliente || '')) || c.tipo_compra === 'Cliente particular';
 }
@@ -263,12 +285,8 @@ export function planificarCotizaciones(
       } else if (algunaLista) {
         sinLista = true;
       }
-      let costo: Toque['costo'] = null;
-      if (opciones.verCostos) {
-        const a = num(cambio.antes.costo);
-        const b = num(cambio.ahora.costo);
-        if (a != null && b != null && Math.abs(a - b) > 0.005) costo = { antes: a, ahora: b };
-      }
+      // El costo de la lista de esta cotización (sin lista, el costo 1).
+      const costo: Toque['costo'] = opciones.verCostos ? cambioDeCosto(cambio, lista) : null;
       if (precio || costo || sinLista) toques.push({ it, cambio, precio, costo, sinLista });
     }
     const codigo = String(c.id_licitacion || c.id);
@@ -420,7 +438,7 @@ export function planificarCotizaciones(
    recepción, en el alza definitiva o momentánea). Con eso se arma el mismo
    plan de siempre, así el aviso nombra exactamente las cotizaciones que
    después se ofrecen para actualizar. */
-export interface ProductoCatalogo { id: number; sku?: string | null; nombre?: string | null; costo?: any; lista1?: any; lista2?: any; lista3?: any }
+export interface ProductoCatalogo { id: number; sku?: string | null; nombre?: string | null; costo?: any; costo2?: any; lista1?: any; lista2?: any; lista3?: any }
 export function cambiosPropuestos(
   productos: ProductoCatalogo[],
   propuestos: { producto_id: number; ahora: Valores }[],
@@ -428,7 +446,7 @@ export function cambiosPropuestos(
 ): { cambios: CambioCatalogo[]; sinSku: number } {
   const porId = new Map<number, ProductoCatalogo>();
   for (const p of productos || []) porId.set(Number(p.id), p);
-  const campos = (verCostos ? ['costo', 'lista1', 'lista2', 'lista3'] : ['lista1', 'lista2', 'lista3']) as (keyof Valores)[];
+  const listas: (keyof Valores)[] = ['lista1', 'lista2', 'lista3'];
   const cambios: CambioCatalogo[] = [];
   let sinSku = 0;
   for (const pr of propuestos || []) {
@@ -437,7 +455,9 @@ export function cambiosPropuestos(
     const antes: Valores = {};
     const ahora: Valores = {};
     let cambia = false;
-    for (const k of campos) {
+    // El costo 2 solo entra si el catálogo lo trae (con la migración 20261222).
+    const costos: (keyof Valores)[] = !verCostos ? [] : 'costo2' in p ? ['costo', 'costo2'] : ['costo'];
+    for (const k of [...costos, ...listas]) {
       const a = num((p as any)[k]) ?? 0;
       const propuesto = num(pr?.ahora?.[k]);
       const b = propuesto != null && propuesto >= 0 ? propuesto : a;

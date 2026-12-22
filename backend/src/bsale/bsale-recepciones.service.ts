@@ -7,6 +7,7 @@ import { BsaleDespachosService } from './bsale-despachos.service';
 import { LotesService, MIGRACION_LOTES, fechaCorta, fechaValida, normLote } from '../inventario/lotes.service';
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
 // Solo la regla (sin dependencias): ProductosModule ya importa a BsaleModule, no al revés.
+import { columnasCosto } from '../productos/costos';
 import { costoMayor, mensajeCostoMayor } from '../productos/costos-recepcion';
 import { MIGRACION_EDICION_RECEPCION, edicionesDe, prepararCorreccion, puedeDejarLote, registroEdicion, totalCosto } from './recepcion-edicion';
 
@@ -83,6 +84,8 @@ type LineaLista = {
   cantidad: number;
   costo_unitario: number;
   costo_catalogo: number;
+  /* (2026-12-22) Costo 2 del producto (listas 2 y 3); 0 = no tiene uno propio. */
+  costo2_catalogo: number;
   stock_total: number;
   stock_sucursal: number;
   variante_id: number | null;
@@ -204,8 +207,9 @@ export class BsaleRecepcionesService {
     }
     const ids = [...new Set([...pedidas.values()].map((p) => p.id))];
     const productos = new Map<number, any>();
+    const costos = await columnasCosto(this.db);
     for (let i = 0; i < ids.length; i += 200) {
-      const { data, error } = await this.db.from('productos').select('id, sku, nombre, costo, stock, bsale_variant_id').in('id', ids.slice(i, i + 200));
+      const { data, error } = await this.db.from('productos').select(`id, sku, nombre, ${costos}, stock, bsale_variant_id`).in('id', ids.slice(i, i + 200));
       if (error) throw new BadRequestException(error.message);
       for (const p of (data || []) as any[]) productos.set(Number(p.id), p);
     }
@@ -248,6 +252,7 @@ export class BsaleRecepcionesService {
         cantidad: pedido.cantidad,
         costo_unitario: redondo(pedido.costo ?? costoCatalogo),
         costo_catalogo: costoCatalogo,
+        costo2_catalogo: Number(p.costo2) || 0,
         stock_total: Number(p.stock) || 0,
         stock_sucursal: sucursal ? enSucursal.get(id) || 0 : Number(p.stock) || 0,
         variante_id: varianteId,
@@ -411,11 +416,16 @@ export class BsaleRecepcionesService {
      definitiva o momentánea». La recepción NO cambia el costo del producto: lo
      deja por confirmar en Productos → Actualización de precios → «Costos por
      confirmar» (ver productos/costos-recepcion.ts) y avisa en la campana. */
+  /* ¿Supera el costo 2 propio del producto? (el mismo criterio de alertasDeCosto) */
+  private superaCosto2(l: LineaLista): boolean {
+    return l.costo2_catalogo > 0 && costoMayor(l.costo_unitario, l.costo2_catalogo);
+  }
+
   private lineasConCostoMayor(lineas: LineaLista[]): LineaLista[] {
     // Un producto puede venir en varias líneas (lotes): cuenta una vez, con su costo más alto.
     const porProducto = new Map<number, LineaLista>();
     for (const l of lineas) {
-      if (!costoMayor(l.costo_unitario, l.costo_catalogo)) continue;
+      if (!costoMayor(l.costo_unitario, l.costo_catalogo) && !this.superaCosto2(l)) continue;
       const previa = porProducto.get(l.producto_id);
       if (!previa || l.costo_unitario > previa.costo_unitario) porProducto.set(l.producto_id, l);
     }
@@ -437,8 +447,17 @@ export class BsaleRecepcionesService {
   private avisosCostoMayor(lineas: LineaLista[], registrada = false): string[] {
     const clp = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
     return this.lineasConCostoMayor(lineas).map((l) => {
-      const alza = l.costo_catalogo > 0 ? ` (+${(Math.round(((l.costo_unitario - l.costo_catalogo) / l.costo_catalogo) * 1000) / 10).toLocaleString('es-CL')} %)` : '';
-      const base = `${l.sku || `«${l.nombre}»`}: el costo de esta recepción (${clp(l.costo_unitario)}) es mayor que el del producto (${l.costo_catalogo > 0 ? clp(l.costo_catalogo) : 'sin costo'})${alza}.`;
+      // Con costo 2 propio y distinto se dice cuál se superó; si no, «el del producto», como siempre.
+      const uno = costoMayor(l.costo_unitario, l.costo_catalogo);
+      const dos = this.superaCosto2(l) && l.costo2_catalogo !== l.costo_catalogo;
+      const referencia = uno ? l.costo_catalogo : l.costo2_catalogo;
+      const alza = referencia > 0 ? ` (+${(Math.round(((l.costo_unitario - referencia) / referencia) * 1000) / 10).toLocaleString('es-CL')} %)` : '';
+      const contra = uno && dos
+        ? `el Costo 1 (${l.costo_catalogo > 0 ? clp(l.costo_catalogo) : 'sin costo'}) y el Costo 2 (${clp(l.costo2_catalogo)}) del producto`
+        : uno
+          ? `${l.costo2_catalogo > 0 && !this.superaCosto2(l) ? 'el Costo 1' : 'el'} del producto (${l.costo_catalogo > 0 ? clp(l.costo_catalogo) : 'sin costo'})`
+          : `el Costo 2 del producto (${clp(l.costo2_catalogo)})`;
+      const base = `${l.sku || `«${l.nombre}»`}: el costo de esta recepción (${clp(l.costo_unitario)}) es mayor que ${contra}${alza}.`;
       return registrada
         ? `${base} El costo del producto no cambió: quedó por confirmar en Productos → Actualización de precios si el alza es definitiva o momentánea.`
         : `${base} Al registrar, el costo del producto no cambia: queda por confirmar en Productos → Actualización de precios si el alza es definitiva o momentánea.`;

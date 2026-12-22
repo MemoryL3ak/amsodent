@@ -35,9 +35,9 @@ const OBLIGATORIOS = [
   ["nombre", "Nombre"], ["categoria", "Categoría"], ["formato", "Formato"],
   ["presentacion", "Presentación"], ["descripcion", "Descripción"], ["composicion", "Composición"], ["uso_indicaciones", "Uso / indicaciones"], ["beneficios", "Beneficios"],
   ["peso", "Peso"], ["alto", "Alto"], ["largo", "Largo"], ["ancho", "Ancho"],
-  ["costo", "Costo neto"], ["lista1", "Lista 1"], ["lista2", "Lista 2"],
+  ["costo", "Costo 1"], ["lista1", "Lista 1"], ["lista2", "Lista 2"],
 ];
-const MONTOS = ["costo", "lista1", "lista2", "precio_sugerido"];
+const MONTOS = ["costo", "costo2", "lista1", "lista2", "precio_sugerido"];
 const MEDIDAS = ["peso", "alto", "largo", "ancho"];
 const soloMonto = (v) => String(v || "").replace(/[^\d]/g, "");
 const soloDecimal = (v) => String(v || "").replace(/[^\d.,]/g, "").replace(",", ".");
@@ -58,7 +58,7 @@ export default function CrearProductoExplorador({ item, onCreado, onCerrar }) {
     nombre: item?.nombre || "", marca: "", categoria: "", formato: rapido ? "Unidad" : "",
     presentacion: "", descripcion: "", composicion: "", uso_indicaciones: "", beneficios: "", modo_uso: "", almacenamiento: "", datos_clave: "",
     peso: "", alto: "", largo: "", ancho: "",
-    costo: "",
+    costo: "", costo2: "",
     // De nuestra web el precio publicado es con IVA: Lista 1 neta. Desde un pedido, también el de la otra tienda (como referencia).
     lista1: (item?.tienda === "amsodent" || rapido) && Number(item?.precio) > 0 ? String(Math.round(Number(item.precio) / 1.19)) : "",
     lista2: "", precio_sugerido: "",
@@ -105,12 +105,14 @@ export default function CrearProductoExplorador({ item, onCreado, onCerrar }) {
     .map(([, e]) => e);
 
   // Margen de cada lista, igual que en Productos: (precio − costo) / precio.
+  // (2026-12-22) Listas 2 y 3 contra el Costo 2 (vacío = el Costo 1).
   const costoNum = Number(f.costo) || 0;
+  const costo2Num = Number(f.costo2) || costoNum;
   const lista3 = useMemo(() => calcularLista3(Number(f.lista2) || 0), [f.lista2]);
   const margenes = {
     lista1: margenDe(f.lista1, costoNum),
-    lista2: margenDe(f.lista2, costoNum),
-    lista3: margenDe(lista3, costoNum),
+    lista2: margenDe(f.lista2, costo2Num),
+    lista3: margenDe(lista3, costo2Num),
     precio_sugerido: margenDe(f.precio_sugerido, costoNum),
   };
   const cm3 = useMemo(() => {
@@ -323,8 +325,9 @@ export default function CrearProductoExplorador({ item, onCreado, onCerrar }) {
           <div style={caja}>
             <div style={seccion}>Precios y margen</div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-              {campo("costo", "Costo neto *", { monto: true, flex: "0 1 200px" })}
-              <div style={{ fontSize: 11.5, color: "var(--text-muted)", flex: "1 1 240px", paddingBottom: 6 }}>Margen = (precio − costo) / precio. Bajo 20 % la cotización pide aprobación.</div>
+              {campo("costo", "Costo 1 (neto) *", { monto: true, flex: "0 1 170px", placeholder: "Lista 1" })}
+              {campo("costo2", "Costo 2 (neto)", { monto: true, flex: "0 1 170px", placeholder: costoNum > 0 ? "Igual al Costo 1" : "Listas 2 y 3" })}
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", flex: "1 1 240px", paddingBottom: 6 }}>El Costo 1 es de la Lista 1; el Costo 2, de las Listas 2 y 3. Margen = (precio − costo) / precio. Bajo 20 % la cotización pide aprobación.</div>
             </div>
             {filaPrecio("lista1", "Lista 1 (neto) *", { hint: item?.tienda === "amsodent" ? "Precargada con el precio de nuestra web, sin IVA." : "" })}
             {filaPrecio("lista2", "Lista 2 (neto) *")}
@@ -361,7 +364,7 @@ export default function CrearProductoExplorador({ item, onCreado, onCerrar }) {
               <CheckCircle2 size={13} style={{ verticalAlign: -2 }} /> Simulación: se crearía «{resultado.producto?.nombre}» como {resultado.producto?.estado || "Transitorio"} en {resultado.producto?.categoria} ({resultado.producto?.formato})
               {rapido
                 ? <>, Lista 1 {fmt(resultado.producto?.lista1)}{resultado.producto?.sku ? `, SKU ${resultado.producto.sku}` : ", sin SKU"}{resultado.imagen ? ", con la foto de la página" : ", sin foto"}.</>
-                : <>, costo {fmt(resultado.producto?.costo)}, Lista 1 {fmt(resultado.producto?.lista1)} ({pct(margenes.lista1)}), Lista 2 {fmt(resultado.producto?.lista2)} ({pct(margenes.lista2)}).</>}
+                : <>, Costo 1 {fmt(resultado.producto?.costo)}{resultado.producto?.costo2 ? <>, Costo 2 {fmt(resultado.producto.costo2)}</> : null}, Lista 1 {fmt(resultado.producto?.lista1)} ({pct(margenes.lista1)}), Lista 2 {fmt(resultado.producto?.lista2)} ({pct(margenes.lista2)}).</>}
             </div>
           )}
           {avisos.length > 0 && !existente && (

@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
-import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, DIAS_ADJUDICADAS, ESTADOS_ABIERTOS, ESTADO_ADJUDICADA, Grupo, ItemCotizacion, Valores, cambiosPropuestos, detalleAccion, planificarCotizaciones, resumenAfectada } from './precios-cotizaciones';
+import { columnasCosto } from './costos';
+import { costoMayor } from './costos-recepcion';
+import { CambioCatalogo, CotizacionAbierta, CotizacionPlan, DIAS_ADJUDICADAS, ESTADOS_ABIERTOS, ESTADO_ADJUDICADA, Grupo, ItemCotizacion, Valores, cambiosPropuestos, detalleAccion, planificarCotizaciones, resumenAfectada, traeCosto } from './precios-cotizaciones';
 
 /* ── Cambios de precio → cotizaciones abiertas (2026-12-10) ─────────────────
    Ver precios-cotizaciones.ts (la regla). Siempre en dos pasos, como el resto
@@ -48,7 +50,7 @@ export class PreciosCotizacionesService {
       const id = Number(c?.producto_id);
       if (!Number.isInteger(id) || id <= 0) continue;
       const antes: Valores = {};
-      for (const k of ['costo', 'lista1', 'lista2', 'lista3'] as const) {
+      for (const k of ['costo', 'costo2', 'lista1', 'lista2', 'lista3'] as const) {
         const v = num(c?.antes?.[k]);
         if (v != null && v >= 0) antes[k] = v;
       }
@@ -63,8 +65,9 @@ export class PreciosCotizacionesService {
   private async cambiosDeCatalogo(entradas: Entrada[], verCostos: boolean): Promise<{ cambios: CambioCatalogo[]; sinSku: number }> {
     const productos = new Map<number, any>();
     const ids = entradas.map((e) => e.producto_id);
+    const costos = await columnasCosto(this.db);
     for (let i = 0; i < ids.length; i += 200) {
-      const { data, error } = await this.db.from('productos').select('id, sku, nombre, costo, lista1, lista2, lista3').in('id', ids.slice(i, i + 200));
+      const { data, error } = await this.db.from('productos').select(`id, sku, nombre, ${costos}, lista1, lista2, lista3`).in('id', ids.slice(i, i + 200));
       if (error) throw new BadRequestException(error.message);
       for (const p of (data || []) as any[]) productos.set(Number(p.id), p);
     }
@@ -87,13 +90,18 @@ export class PreciosCotizacionesService {
       const antes: Valores = { ...e.antes };
       if (verCostos) {
         ahora.costo = num(p.costo) ?? 0;
+        if ('costo2' in p) ahora.costo2 = num(p.costo2) ?? 0;
         const l = e.linea_id != null ? lineas.get(e.linea_id) : null;
         // Alza momentánea: el costo de la recepción, solo si la línea es de ese producto y se marcó momentánea.
         if (l && Number(l.producto_id) === e.producto_id && (l.costo_decision === undefined || l.costo_decision === 'momentanea')) {
-          ahora.costo = Math.round((Number(l.costo_unitario) || 0) * 100) / 100;
+          // (2026-12-22) Vale para cada costo que esa recepción supera (el 1, el 2 o los dos).
+          const recibido = Math.round((Number(l.costo_unitario) || 0) * 100) / 100;
+          if (costoMayor(recibido, ahora.costo)) ahora.costo = recibido;
+          if (Number(ahora.costo2) > 0 && costoMayor(recibido, ahora.costo2)) ahora.costo2 = recibido;
         }
       } else {
         delete antes.costo;
+        delete antes.costo2;
       }
       cambios.push({ producto_id: e.producto_id, sku: String(p.sku).trim(), nombre: p.nombre || null, antes, ahora, ...(e.alza ? { soloAdjudicadas: true } : {}) });
     }
@@ -200,7 +208,7 @@ export class PreciosCotizacionesService {
     // (2026-12-18) Un alza de costo no va a las abiertas: solo se leen si hay algún cambio de la grilla de precios.
     const conAbiertas = cambios.some((c) => !c.soloAdjudicadas);
     if (!cambios.length) return { dias, cambios, sinSku, cotizaciones: [] as CotizacionPlan[], excluidas: [] as any[], revisadas: 0, adjudicadas: 0, conAbiertas };
-    const hayCosto = verCostos && cambios.some((c) => num(c.antes.costo) != null && num(c.ahora.costo) != null && Math.abs(Number(c.antes.costo) - Number(c.ahora.costo)) > 0.005);
+    const hayCosto = verCostos && cambios.some(traeCosto);
     const abiertas = conAbiertas ? await this.cotizacionesAbiertas(dias) : [];
     const adjudicadas = hayCosto ? await this.cotizacionesAdjudicadas() : [];
     let aMano: CotizacionAbierta[] = [];
@@ -243,7 +251,7 @@ export class PreciosCotizacionesService {
       const id = Number(c?.producto_id);
       if (!Number.isInteger(id) || id <= 0) continue;
       const ahora: Valores = {};
-      for (const k of ['costo', 'lista1', 'lista2', 'lista3'] as const) {
+      for (const k of ['costo', 'costo2', 'lista1', 'lista2', 'lista3'] as const) {
         const v = num(c?.ahora?.[k]);
         if (v != null && v >= 0) ahora[k] = v;
       }
@@ -251,8 +259,9 @@ export class PreciosCotizacionesService {
     }
     const ids = [...propuestos.keys()];
     const productos: any[] = [];
+    const costos = await columnasCosto(this.db);
     for (let i = 0; i < ids.length; i += 200) {
-      const { data, error } = await this.db.from('productos').select('id, sku, nombre, costo, lista1, lista2, lista3').in('id', ids.slice(i, i + 200));
+      const { data, error } = await this.db.from('productos').select(`id, sku, nombre, ${costos}, lista1, lista2, lista3`).in('id', ids.slice(i, i + 200));
       if (error) throw new BadRequestException(error.message);
       productos.push(...((data || []) as any[]));
     }

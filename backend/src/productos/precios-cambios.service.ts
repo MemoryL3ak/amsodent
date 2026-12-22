@@ -18,9 +18,12 @@ import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
    Sin la migración 20261105_productos_precio_cambios no hay historial, pero
    el aviso sale igual. Nunca frena el guardado del producto. */
 
-export const CAMPOS_PRECIO = ['costo', 'lista1', 'lista2', 'lista3'] as const;
+export const CAMPOS_PRECIO = ['costo', 'costo2', 'lista1', 'lista2', 'lista3'] as const;
 export type CampoPrecio = (typeof CAMPOS_PRECIO)[number];
-export const NOMBRE_CAMPO: Record<CampoPrecio, string> = { costo: 'Costo', lista1: 'Lista 1', lista2: 'Lista 2', lista3: 'Lista 3' };
+export const NOMBRE_CAMPO: Record<CampoPrecio, string> = { costo: 'Costo 1', costo2: 'Costo 2', lista1: 'Lista 1', lista2: 'Lista 2', lista3: 'Lista 3' };
+/* Los dos costos son reservados: no se avisan ni viajan a quien no puede verlos. */
+const esCosto = (campo: any) => campo === 'costo' || campo === 'costo2';
+const FILTRO_COSTOS = '(costo,costo2)';
 export type CambioPrecio = { producto_id: number; sku: string | null; nombre: string | null; campo: CampoPrecio; anterior: number | null; nuevo: number | null };
 export type OrigenCambio = 'edicion' | 'carga_masiva' | 'reversion';
 
@@ -122,7 +125,7 @@ export class PreciosCambiosService {
     // Solo las listas de precios: el costo no se difunde.
     const porProducto = new Map<number, { id: number; sku: string | null; nombre: string | null; cambios: { campo: CampoPrecio; anterior: number | null; nuevo: number | null }[] }>();
     for (const c of cambios) {
-      if (c.campo === 'costo') continue;
+      if (esCosto(c.campo)) continue;
       const p = porProducto.get(c.producto_id) || { id: c.producto_id, sku: c.sku, nombre: c.nombre, cambios: [] };
       p.cambios.push({ campo: c.campo, anterior: c.anterior, nuevo: c.nuevo });
       porProducto.set(c.producto_id, p);
@@ -195,7 +198,7 @@ export class PreciosCambiosService {
       .from('productos_precio_cambios')
       .select('id, producto_id, sku, campo, anterior, nuevo, origen, usuario_email, created_at')
       .gte('created_at', desde);
-    if (!verCostos) q = q.neq('campo', 'costo');
+    if (!verCostos) q = q.not('campo', 'in', FILTRO_COSTOS);
     const { data, error } = await q.order('created_at', { ascending: false }).range(0, 4999);
     if (error) return { listo: false, cambios: [] };
     return { listo: true, cambios: data || [] };
@@ -207,7 +210,7 @@ export class PreciosCambiosService {
       .from('productos_precio_cambios')
       .select('id, campo, anterior, nuevo, origen, usuario_email, created_at')
       .eq('producto_id', productoId);
-    if (!verCostos) q = q.neq('campo', 'costo');
+    if (!verCostos) q = q.not('campo', 'in', FILTRO_COSTOS);
     const { data, error } = await q.order('created_at', { ascending: false }).limit(40);
     if (error) return { listo: false, cambios: [] };
     return { listo: true, cambios: data || [] };

@@ -13,7 +13,12 @@
      · momentánea → el costo del producto se mantiene y la alerta se cierra.
    Si después llega otra recepción del producto, manda esa (la más nueva).
 
+   (2026-12-22) Con Costo 1 y Costo 2 (ver costos.ts) la alerta sale si el
+   costo recibido supera a cualquiera de los dos, y dice a cuáles. «Definitiva»
+   cambia los que se elijan (por defecto, todos los superados).
+
    Aquí solo está la lógica (sin base de datos) para poder probarla. */
+import { CampoCosto, NOMBRE_COSTO, costoDeLista } from './costos';
 
 export type DecisionCosto = 'definitiva' | 'momentanea';
 
@@ -41,6 +46,8 @@ export interface ProductoCosto {
   marca?: string | null;
   categoria?: string | null;
   costo: number | null;
+  /** Costo de las listas 2 y 3. Ausente = la base aún no tiene la columna. */
+  costo2?: number | null;
   lista1?: number | null;
   lista2?: number | null;
   lista3?: number | null;
@@ -54,13 +61,18 @@ export interface AlertaCosto {
   nombre: string;
   marca: string;
   categoria: string;
+  /** Costo 1 del producto (el de la lista 1). */
   costo_actual: number;
+  /** Costo 2 (listas 2 y 3): 0 = sin costo 2 propio, usa el 1; null = la base aún no tiene la columna. */
+  costo2_actual: number | null;
+  /** Qué costos supera la recepción. */
+  supera: CampoCosto[];
   costo_recepcion: number;
   /** (2026-11-26) Precios netos vigentes de las listas 1 y 2 (0 = sin precio): la alerta deja cambiarlos junto al costo. */
   lista1: number;
   lista2: number;
   diferencia: number;
-  /** % de alza sobre el costo actual; null si el producto no tenía costo. */
+  /** % de alza sobre el costo superado (el 1 si es uno de ellos); null si el producto no tenía costo. */
   alza_pct: number | null;
   cantidad: number;
   documento: string;
@@ -102,9 +114,16 @@ export function alertasDeCosto(lineas: LineaRecibida[], productos: Map<number, P
     if (l.costo_decision) continue;
     const p = productos.get(productoId);
     if (!p) continue; // el producto ya no existe
-    const actual = n(p.costo);
+    const uno = n(p.costo);
+    const dos = p.costo2 === undefined ? null : n(p.costo2);
     const recibido = Math.round(n(l.costo_unitario) * 100) / 100;
-    if (!costoMayor(recibido, actual)) continue;
+    const supera: CampoCosto[] = [];
+    if (costoMayor(recibido, uno)) supera.push('costo');
+    if (dos && costoMayor(recibido, dos)) supera.push('costo2'); // sin costo 2 propio, sigue al 1
+    if (!supera.length) continue;
+    const actual = supera[0] === 'costo' ? uno : dos!;
+    // Costo de cada lista hoy y si se confirma el alza.
+    const nuevos = { costo: supera.includes('costo') ? recibido : uno, costo2: supera.includes('costo2') ? recibido : dos };
     const l2 = n(p.lista2);
     // Lista 3 vacía se calcula sola (lista 2 × 1,08), igual que en el resto de la plataforma.
     const l3 = n(p.lista3) > 0 ? n(p.lista3) : l2 > 0 ? Math.round(l2 * 1.08) : 0;
@@ -116,7 +135,9 @@ export function alertasDeCosto(lineas: LineaRecibida[], productos: Map<number, P
       nombre: String(p.nombre || l.nombre || ''),
       marca: String(p.marca || ''),
       categoria: String(p.categoria || ''),
-      costo_actual: actual,
+      costo_actual: uno,
+      costo2_actual: dos,
+      supera,
       costo_recepcion: recibido,
       lista1: n(p.lista1),
       lista2: l2,
@@ -129,11 +150,24 @@ export function alertasDeCosto(lineas: LineaRecibida[], productos: Map<number, P
       usuario: String(l.usuario || ''),
       margenes: ([['lista1', n(p.lista1)], ['lista2', l2], ['lista3', l3]] as const)
         .filter(([, precio]) => precio > 0)
-        .map(([lista, precio]) => ({ lista, precio, actual: actual > 0 ? margen(precio, actual) : null, nuevo: margen(precio, recibido) })),
+        .map(([lista, precio]) => {
+          const hoy = costoDeLista({ costo: uno, costo2: dos }, lista);
+          return { lista, precio, actual: hoy > 0 ? margen(precio, hoy) : null, nuevo: margen(precio, costoDeLista(nuevos, lista)) };
+        }),
     });
   }
   // Las alzas más fuertes primero; los que no tenían costo, al final.
   return out.sort((a, b) => (b.alza_pct ?? -1) - (a.alza_pct ?? -1) || b.linea_id - a.linea_id);
+}
+
+/* A qué costos se aplica el alza definitiva: los pedidos que de verdad supera
+   la recepción; sin indicar nada, todos los superados. Lanza si no queda ninguno. */
+export function costosElegidos(pedido: any, supera: CampoCosto[]): CampoCosto[] {
+  if (pedido === undefined || pedido === null) return [...supera];
+  const pedidos = Array.isArray(pedido) ? pedido.map(String) : [String(pedido)];
+  const elegidos = supera.filter((c) => pedidos.includes(c));
+  if (!elegidos.length) throw new Error(`Elige qué costo cambia: ${supera.map((c) => NOMBRE_COSTO[c]).join(' o ')}.`);
+  return elegidos;
 }
 
 /* (2026-11-26) Pedido de Ariel: «cuando en actualización de precios se

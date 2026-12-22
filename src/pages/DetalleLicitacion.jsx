@@ -39,7 +39,7 @@ import { useEstadosBsale } from "../lib/estadosBsale";
 import EmitirDespachoBsale from "../components/EmitirDespachoBsale";
 import DocumentoLibreBsale from "../components/DocumentoLibreBsale";
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
-import { calcularLista3 } from "../lib/listas";
+import { calcularLista3, costoDeLista } from "../lib/listas";
 import { precioCampanaMargen, campanaDeLinea } from "../lib/campanasMargen";
 import { useUnsavedChanges } from "../context/UnsavedChangesContext";
 import { GripVertical, Plus, Trash2, MessageSquare, Minus, ChevronUp, ChevronDown, Ban, History } from "lucide-react";
@@ -1251,7 +1251,7 @@ export default function EditarLicitacion() {
       (sku
         ? productos.find((p) => String(p.sku || "").trim() === sku)
         : null) || (item?.producto ? productos.find((p) => p.nombre === item.producto) : null);
-    return Number(prod?.costo ?? 0);
+    return costoDeLista(prod, listado);
   }
 
   function getMetroCubicoParaItem(item) {
@@ -2547,7 +2547,7 @@ export default function EditarLicitacion() {
       prev.map((it) => {
         if (!itemEsDelProducto(it, fresco, anterior)) return it;
         const n = { ...it, producto_id: fresco.id, sku: fresco.sku ? String(fresco.sku).trim() : "", producto: fresco.nombre || it.producto, categoria: fresco.categoria || "", formato: fresco.formato || "" };
-        if (!it.costoManual) n.costo = Number(fresco.costo ?? 0);
+        if (!it.costoManual) n.costo = costoDeLista(fresco, listado);
         if (!it.precioManual) {
           const precioCampania = n.sku ? campaignPriceBySku.get(n.sku) : null;
           n.precio = precioCampania != null ? Number(precioCampania) : (precioCampanaMargen(fresco, listado, campanasMargen)?.precio ?? getPrecioPorListado(fresco, listado));
@@ -2571,6 +2571,28 @@ export default function EditarLicitacion() {
       }),
     [],
   );
+
+  /* (2026-12-22) Costo 1 y Costo 2: al cambiar la lista de la cotización (por el
+     tipo de compra) cada línea toma el costo de ESA lista: el 1 para la lista 1,
+     el 2 para la 2 y la 3. Un costo escrito a mano no se toca, y
+     la línea sin costo propio ya lo toma sola del catálogo. */
+  useEffect(() => {
+    if (!hydrated || !esEditable) return;
+    setItems((prev) => {
+      let cambia = false;
+      const nuevos = prev.map((it) => {
+        if (it.costoManual || it.costo == null) return it;
+        const prod = productoDeItem(it, productos);
+        if (!prod) return it;
+        const costo = costoDeLista(prod, listado);
+        if (Number(it.costo || 0) === costo) return it;
+        cambia = true;
+        return { ...it, costo };
+      });
+      return cambia ? nuevos : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listado, hydrated]);
 
   function transitorioViejo(prod) {
     const estado = String(prod?.estado || "").trim().toLowerCase();
@@ -2620,8 +2642,8 @@ export default function EditarLicitacion() {
       item.precioManual = false;
       item.precioUnitarioStr = "";
 
-      // Costo inicial desde el producto; el admin puede editarlo en la cotización.
-      item.costo = Number(prod.costo ?? 0);
+      // Costo inicial desde el producto (el de la lista de esta cotización); el admin puede editarlo.
+      item.costo = costoDeLista(prod, listado);
       item.costoManual = false;
       item.costoStr = "";
     }
@@ -2680,7 +2702,7 @@ export default function EditarLicitacion() {
 
       item.precioManual = false;
       item.precioUnitarioStr = "";
-      item.costo = Number(prod.costo ?? 0);
+      item.costo = costoDeLista(prod, listado);
       item.costoManual = false;
       item.costoStr = "";
 
@@ -4550,12 +4572,12 @@ export default function EditarLicitacion() {
                               (it.costoStr ?? "").toString() !== ""
                                 ? it.costoStr
                                 : formatearCLDesdeString(
-                                    String(Number(getCostoParaItem(it) || 0)),
+                                    String(Math.round(Number(getCostoParaItem(it) || 0))),
                                   )
                             }
                             onChange={(e) => { if (esAdmin) actualizarCostoItem(index, e.target.value); }}
                             onBlur={() => { if (esAdmin) finalizarEdicionCosto(index); }}
-                            title={esAdmin ? "Costo solo para esta cotización — no modifica el producto. Editable en cualquier estado: al guardar actualiza los KPIs de margen." : "Costo del producto (solo lectura)"}
+                            title={esAdmin ? "Costo solo para esta cotización — no modifica el producto. Editable en cualquier estado: al guardar actualiza los KPIs de margen." : String(listado) === "1" ? "Costo 1 del producto, el de la lista 1 (solo lectura)" : `Costo 2 del producto, el de la lista ${listado}; si no tiene, el Costo 1 (solo lectura)`}
                           />
                         </div>
                       )}

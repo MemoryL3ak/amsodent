@@ -16,7 +16,7 @@ import {
 import useEmbudoComercial, { ETAPAS_EMBUDO } from "../components/panel/useEmbudoComercial";
 import { ModalEtapaEmbudo } from "../components/panel/EmbudoComercial";
 import ModalMargenDesglose from "../components/panel/ModalMargenDesglose";
-import { indiceCostos, margenDeItems, filaMargenLic, notaSinCosto } from "../lib/margenItems";
+import { indiceCostos, listasDeCotizaciones, margenDeItems, filaMargenLic, notaSinCosto } from "../lib/margenItems";
 
 const ICONOS = { prospectos: Users, contactados: PhoneCall, cotizan: FileText, compran: ShoppingCart };
 
@@ -75,7 +75,7 @@ export default function PanelParticular() {
     let activo = true;
     (async () => {
       try {
-        const data = await api.get("/licitaciones/with-fields?fields=id,tipo_cliente,creado_por,id_licitacion,nombre_entidad,rut_entidad");
+        const data = await api.get("/licitaciones/with-fields?fields=id,tipo_cliente,creado_por,id_licitacion,nombre_entidad,rut_entidad,lista_precios");
         const rows = (data || []).filter((l) => (l.tipo_cliente || "").toLowerCase().includes("particular"));
         const ids = rows.map((l) => Number(l.id)).filter(Boolean);
         const adj = {};
@@ -121,7 +121,7 @@ export default function PanelParticular() {
     })
       .then((items) => {
         if (!activo) return;
-        const mg = margenDeItems(items, costoBySku);
+        const mg = margenDeItems(items, costoBySku, listasDeCotizaciones(licsPart));
         setMargenMes(mg);
         setMargenPorLic(Object.entries(mg.porLic).map(([licId, v]) => ({ licId: Number(licId), ...v })));
       })

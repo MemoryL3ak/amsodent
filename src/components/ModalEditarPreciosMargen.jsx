@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, FlaskConical, Loader2, Save, Tags, X } fro
 import { api } from "../lib/api";
 import DropdownSelect from "./ui/DropdownSelect";
 import { margenDePrecio } from "../lib/campanasMargen";
+import { costoDeLista } from "../lib/listas";
 
 /* ── Editar precios de los productos marcados (2026-12-03) ───────────────────
    Pedido de Ariel: «En el submódulo de productos y margen, permitir seleccionar
@@ -15,7 +16,9 @@ import { margenDePrecio } from "../lib/campanasMargen";
    Productos → Actualización de precios (/precios-sheet/precios/…): el cambio
    queda en el historial, se actualiza en Bsale y se envía al Google Sheet.
    Como toda escritura hacia afuera va en dos pasos: «Simular» (no escribe) y
-   «Guardar precios», que solo se habilita con una simulación vigente. */
+   «Guardar precios», que solo se habilita con una simulación vigente.
+   (2026-12-22) El margen de la lista 1 sale con el Costo 1; el de la lista 2,
+   con el Costo 2. */
 
 const IVA = 1.19;
 const POR_LLAMADA = 80; // tope del servidor por llamada
@@ -51,8 +54,8 @@ export default function ModalEditarPreciosMargen({ productos, onCerrar, onGuarda
   const clave = JSON.stringify(cuerpo);
   const simVigente = !!sim && sim.clave === clave;
   const bajoCosto = cuerpo.reduce((n, c) => {
-    const costo = Number(productos.find((p) => p.id === c.id)?.costo) || 0;
-    return n + (costo > 0 && LISTAS.some((l) => c[l] != null && c[l] < costo) ? 1 : 0);
+    const p = productos.find((x) => x.id === c.id);
+    return n + (LISTAS.some((l) => c[l] != null && c[l] < costoDeLista(p, l)) ? 1 : 0);
   }, 0);
 
   const a = ajuste === "" ? NaN : Number(String(ajuste).replace(",", "."));
@@ -158,19 +161,24 @@ export default function ModalEditarPreciosMargen({ productos, onCerrar, onGuarda
               </thead>
               <tbody>
                 {productos.map((p) => {
-                  const costo = Number(p.costo) || 0;
+                  const [uno, dos] = LISTAS.map((l) => costoDeLista(p, l));
                   return (
                     <tr key={p.id}>
                       <td style={{ minWidth: 180 }}>
                         <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{p.nombre}</div>
                         <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{p.sku}{p.marca ? ` · ${p.marca}` : ""}</div>
                       </td>
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap", verticalAlign: "top", paddingTop: 12 }}>{costo > 0 ? clp(costo) : "—"}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap", verticalAlign: "top", paddingTop: 12 }}>
+                        {uno === dos
+                          ? (uno > 0 ? clp(uno) : "—")
+                          : <><span style={{ color: "var(--text-muted)", fontSize: 11.5 }}>Costo 1: </span>{uno > 0 ? clp(uno) : "—"}<br /><span style={{ color: "var(--text-muted)", fontSize: 11.5 }}>Costo 2: </span>{clp(dos)}</>}
+                      </td>
                       {LISTAS.map((l) => {
                         const antes = Math.round(Number(p[l]) || 0);
                         const escrito = valores[p.id]?.[l] ?? "";
                         const nuevo = escrito === "" ? antes : Number(escrito);
                         const cambia = escrito !== "" && Number(escrito) > 0 && Number(escrito) !== antes;
+                        const costo = costoDeLista(p, l);
                         const m = costo > 0 && nuevo > 0 ? margenDePrecio(costo, nuevo) : null;
                         return (
                           <td key={l} style={{ textAlign: "right" }}>

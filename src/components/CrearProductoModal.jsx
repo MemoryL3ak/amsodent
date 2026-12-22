@@ -60,7 +60,8 @@ const NOMBRES_COLUMNAS = {
   alto: "Alto",
   largo: "Largo",
   ancho: "Ancho",
-  costo: "Costo",
+  costo: "Costo 1",
+  costo2: "Costo 2",
   lista1: "Precio Lista 1",
   lista2: "Precio Lista 2",
   lista3: "Precio Lista 3",
@@ -183,7 +184,7 @@ function inferirSeccion(col) {
   const general = ["sku", "nombre", "marca", "categoria", "formato", "imagen_url", "estado"];
   const detalle = ["presentacion", "descripcion", "composicion", "uso_indicaciones", "beneficios", "modo_uso", "almacenamiento", "datos_clave"];
   const dims = ["peso", "alto", "largo", "ancho"];
-  const precios = ["costo", "lista1", "lista2", "lista3", "lista4", "precio_sugerido"];
+  const precios = ["costo", "costo2", "lista1", "lista2", "lista3", "lista4", "precio_sugerido"];
   if (general.includes(col)) return "general";
   if (detalle.includes(col)) return "detalle";
   if (dims.includes(col)) return "dimensiones";
@@ -248,6 +249,9 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
   const [categoria, setCategoria] = useState("");
   const [formato, setFormato] = useState("");
   const [costo, setCosto] = useState("");
+  // (2026-12-22) Costo 2: el de las listas 2 y 3. Vacío = el mismo Costo 1.
+  const [costo2, setCosto2] = useState("");
+  const costoListas23 = numFromCL(costo2) || numFromCL(costo);
   const [presentacion, setPresentacion] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [composicion, setComposicion] = useState("");
@@ -305,10 +309,9 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
 
   const margenLista2 = useMemo(() => {
     const precio = numFromCL(precios.lista2);
-    const c = numFromCL(costo);
     if (precio <= 0) return "0.00%";
-    return `${(((precio - c) / precio) * 100).toFixed(2)}%`;
-  }, [precios.lista2, costo]);
+    return `${(((precio - costoListas23) / precio) * 100).toFixed(2)}%`;
+  }, [precios.lista2, costoListas23]);
 
   const lista3Calculada = useMemo(
     () => calcularLista3(numFromCL(precios.lista2)),
@@ -317,10 +320,9 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
   const lista3Display =
     lista3Calculada > 0 ? lista3Calculada.toLocaleString("es-CL") : "";
   const margenLista3 = useMemo(() => {
-    const c = numFromCL(costo);
     if (lista3Calculada <= 0) return "0.00%";
-    return `${(((lista3Calculada - c) / lista3Calculada) * 100).toFixed(2)}%`;
-  }, [lista3Calculada, costo]);
+    return `${(((lista3Calculada - costoListas23) / lista3Calculada) * 100).toFixed(2)}%`;
+  }, [lista3Calculada, costoListas23]);
 
   const estadoMostradoBase = sku.trim()
     ? "Activo"
@@ -398,7 +400,7 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
     if (!composicion.trim()) missing.push("Composición");
     if (!usoIndicaciones.trim()) missing.push("Uso/Indicaciones");
     if (!beneficios.trim()) missing.push("Beneficios");
-    if (puedeVerCosto && !(numFromCL(costo) > 0)) missing.push("Costo");
+    if (puedeVerCosto && !(numFromCL(costo) > 0)) missing.push("Costo 1");
     if (!(numFromCL(precios.lista1) > 0)) missing.push("Precio Lista 1");
     if (!(numFromCL(precios.lista2) > 0)) missing.push("Precio Lista 2");
     // Los transitorios (sin SKU) nacen para cotizar YA, y el costeo de fletes
@@ -478,7 +480,10 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
             : null,
         creado_por: userEmail || null,
       };
-      if (puedeVerCosto) payload.costo = numFromCL(costo);
+      if (puedeVerCosto) {
+        payload.costo = numFromCL(costo);
+        if (numFromCL(costo2) > 0) payload.costo2 = numFromCL(costo2);
+      }
       // Segundo intento consciente tras el aviso de duplicado.
       if (permitirDuplicado === true) payload.permitir_duplicado = true;
 
@@ -1032,13 +1037,22 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
                   {puedeVerCosto && (
                     <div className="cpm-grid-3" style={{ marginBottom: 12 }}>
                       <div className="cpm-field">
-                        <label>Costo *</label>
+                        <label>Costo 1 *</label>
                         <MoneyInput
                           value={costo}
                           onChange={(v) => setCosto(formatearCLDesdeString(v))}
                         />
+                        <span style={{ fontSize: 11, color: "#64748b" }}>Para la Lista 1</span>
                       </div>
-                      <div />
+                      <div className="cpm-field">
+                        <label>Costo 2</label>
+                        <MoneyInput
+                          value={costo2}
+                          placeholder={numFromCL(costo) > 0 ? `${costo} (igual al Costo 1)` : ""}
+                          onChange={(v) => setCosto2(formatearCLDesdeString(v))}
+                        />
+                        <span style={{ fontSize: 11, color: "#64748b" }}>Para las Listas 2 y 3</span>
+                      </div>
                       {mostrarMargen && <div />}
                     </div>
                   )}
