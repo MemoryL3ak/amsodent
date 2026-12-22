@@ -1,4 +1,5 @@
 import { Mail, Plus, X } from "lucide-react";
+import DropdownSelect from "./ui/DropdownSelect";
 
 /* ── Plantillas de campaña del mailing de Comunidad (2026-11-26) ─────────────
    Pedido de Ariel: «generar funcionalidad para generar templates de mailing de
@@ -83,6 +84,17 @@ export function GaleriaPlantillas({ plantillas, valor, onElegir, disabled }) {
 }
 
 function Campo({ campo, valor, onCambiar, disabled, clase }) {
+  if (campo.tipo === "opcion") {
+    return (
+      <div style={{ flex: campo.corto ? "1 1 150px" : "1 1 100%", minWidth: 0 }}>
+        <span style={etiqueta}>{campo.etiqueta}</span>
+        <DropdownSelect
+          value={valor || campo.inicial || ""} onChange={onCambiar} disabled={disabled} minWidth={160} style={{ width: "100%" }}
+          options={(campo.opciones || []).map((o) => ({ value: o.valor, label: o.nombre, color: o.color }))}
+        />
+      </div>
+    );
+  }
   const guia = campo.ejemplo ? (campo.tipo === "url" || campo.tipo === "lineas" ? campo.ejemplo : `Ej.: ${campo.ejemplo}`) : "";
   const comun = { className: `input ${clase || ""}`, value: valor ?? "", disabled, placeholder: guia, style: { width: "100%" } };
   return (
@@ -98,29 +110,30 @@ function Campo({ campo, valor, onCambiar, disabled, clase }) {
   );
 }
 
-function Productos({ campo, lista, onCambiar, camposProducto, maximo, disabled }) {
-  const productos = Array.isArray(lista) ? lista : [];
-  const cambiar = (i, clave, v) => onCambiar(productos.map((p, j) => (j === i ? { ...p, [clave]: v } : p)));
-  const vacio = Object.fromEntries(camposProducto.map((c) => [c.clave, ""]));
+/* Una lista de fichas iguales: los productos o los videos de la plantilla. `unidad` es cómo se llama cada una. */
+function ListaFichas({ campo, lista, onCambiar, camposFicha, maximo, unidad, disabled }) {
+  const fichas = Array.isArray(lista) ? lista : [];
+  const cambiar = (i, clave, v) => onCambiar(fichas.map((p, j) => (j === i ? { ...p, [clave]: v } : p)));
+  const vacia = Object.fromEntries(camposFicha.map((c) => [c.clave, c.inicial || ""]));
   return (
-    <div style={{ flex: "1 1 100%", minWidth: 0 }} className="productos-plantilla-mailing">
-      <span style={etiqueta}>{campo.etiqueta}{campo.obligatorio ? <span style={{ color: "#dc2626" }} title="Obligatorio"> *</span> : null} · {productos.length} de {maximo}</span>
+    <div style={{ flex: "1 1 100%", minWidth: 0 }} className={`${unidad}s-plantilla-mailing`}>
+      <span style={etiqueta}>{campo.etiqueta}{campo.obligatorio ? <span style={{ color: "#dc2626" }} title="Obligatorio"> *</span> : null} · {fichas.length} de {maximo}</span>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {productos.map((p, i) => (
+        {fichas.map((p, i) => (
           <div key={i} style={{ border: "1px dashed var(--border-strong, #cbd5e1)", borderRadius: 10, padding: "8px 10px 10px", minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
-              <b style={{ fontSize: 12.5 }}>Producto {i + 1}</b>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCambiar(productos.filter((_, j) => j !== i))} disabled={disabled} title="Quitar este producto" style={{ padding: 4 }}><X size={14} /></button>
+              <b style={{ fontSize: 12.5, textTransform: "capitalize" }}>{unidad} {i + 1}</b>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCambiar(fichas.filter((_, j) => j !== i))} disabled={disabled} title={`Quitar este ${unidad}`} aria-label={`Quitar este ${unidad}`} style={{ padding: 4 }}><X size={14} /></button>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {camposProducto.map((c) => <Campo key={c.clave} campo={c} valor={p?.[c.clave]} onCambiar={(v) => cambiar(i, c.clave, v)} disabled={disabled} />)}
+              {camposFicha.map((c) => <Campo key={c.clave} campo={c} valor={p?.[c.clave]} onCambiar={(v) => cambiar(i, c.clave, v)} disabled={disabled} />)}
             </div>
           </div>
         ))}
       </div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-        <button type="button" className="btn btn-secondary btn-sm btn-agregar-producto-mailing" onClick={() => onCambiar([...productos, vacio])} disabled={disabled || productos.length >= maximo} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Plus size={14} /> Agregar producto
+        <button type="button" className={`btn btn-secondary btn-sm btn-agregar-${unidad}-mailing`} onClick={() => onCambiar([...fichas, vacia])} disabled={disabled || fichas.length >= maximo} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Plus size={14} /> Agregar {unidad}
         </button>
         {campo.ayuda ? <span style={{ ...suave, minWidth: 0 }}>{campo.ayuda}</span> : null}
       </div>
@@ -134,7 +147,9 @@ export function CamposPlantilla({ plantilla, datos, onCambiar, camposProducto, m
   return (
     <div className="campos-plantilla-mailing" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
       {plantilla.campos.map((c) => (c.tipo === "productos" ? (
-        <Productos key={c.clave} campo={c} lista={datos?.[c.clave]} onCambiar={(v) => poner(c.clave, v)} camposProducto={camposProducto || []} maximo={maxProductos || 8} disabled={disabled} />
+        <ListaFichas key={c.clave} campo={c} lista={datos?.[c.clave]} onCambiar={(v) => poner(c.clave, v)} camposFicha={camposProducto || []} maximo={maxProductos || 8} unidad="producto" disabled={disabled} />
+      ) : c.tipo === "videos" ? (
+        <ListaFichas key={c.clave} campo={c} lista={datos?.[c.clave]} onCambiar={(v) => poner(c.clave, v)} camposFicha={c.campos_item || []} maximo={c.max_items || 6} unidad="video" disabled={disabled} />
       ) : (
         <Campo key={c.clave} campo={c} valor={datos?.[c.clave]} onCambiar={(v) => poner(c.clave, v)} disabled={disabled} clase={`campo-plantilla-${c.clave}`} />
       )))}
