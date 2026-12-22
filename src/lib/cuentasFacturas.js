@@ -292,11 +292,31 @@ export function pagadaSegunCuenta(f, c) {
    las dos dicen siempre lo mismo. No escribe nada: el flag guardado lo pone el
    servidor (marcarPagadaSiCubierta). */
 export function documentosConPago(lic, docs) {
+  const { facturas, porFactura } = cuentasDeCotizacion(lic, docs);
+  if (!facturas.length) return docs || [];
+  return docs.map((d) => (porFactura[d.id] ? { ...d, pagada: pagadaSegunCuenta(d, porFactura[d.id]) } : d));
+}
+
+/* Lo que falta cobrar y lo pagado de UNA cotización con facturas (en bruto),
+   para el Excel de Trazabilidad: el saldo de cada factura sin pagar más lo que
+   su orden de compra tiene sin facturar. La comisión de la tarjeta cuenta como
+   pagada: el cliente la pagó, aunque no se haya recibido. null = sin facturas. */
+export function cobroDeCotizacion(lic, docs) {
+  const { lid, facturas, porFactura, porLic } = cuentasDeCotizacion(lic, docs);
+  if (!facturas.length) return null;
+  const cuentas = facturas.map((f) => ({ f, c: porFactura[f.id] || CUENTA_VACIA }));
+  return {
+    pagado: Math.round(cuentas.reduce((s, { c }) => s + c.pagado, 0)),
+    porCobrar: Math.round(cuentas.reduce((s, { f, c }) => s + (pagadaSegunCuenta(f, c) ? 0 : Math.max(0, saldoMostradoDe(f, c))), 0) + (porLic[lid]?.porFacturar || 0)),
+  };
+}
+
+function cuentasDeCotizacion(lic, docs) {
   const de = (...tipos) => (docs || []).filter((d) => tipos.includes(d.tipo));
   const facturas = dedupFacturas(de("factura", "factura_boleta"));
-  if (!facturas.length) return docs || [];
+  if (!facturas.length) return { facturas, porFactura: {}, porLic: {} };
   const lid = lic?.id ?? facturas[0].licitacion_id;
-  const { porFactura } = calcularCuentas({
+  const cuentas = calcularCuentas({
     facturas: facturas.map((f) => ({ ...f, licitacion_id: lid })),
     licMap: { [lid]: lic || {} },
     montoOcMap: { [lid]: de("orden_compra").reduce((s, d) => s + Number(d.monto || 0), 0) },
@@ -307,7 +327,7 @@ export function documentosConPago(lic, docs) {
     multasMap: { [lid]: de("multa") },
     guiasMap: { [lid]: de("guia_despacho") },
   });
-  return docs.map((d) => (porFactura[d.id] ? { ...d, pagada: pagadaSegunCuenta(d, porFactura[d.id]) } : d));
+  return { lid, facturas, ...cuentas };
 }
 
 // Saldo que se muestra: marcada pagada sin montos = 0; si no, lo que falta.
