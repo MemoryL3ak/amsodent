@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import { cargarCanalVendedores, detalleVendedor, vendedoresCartera } from "../lib/vendedoresCartera";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { REGIONES_CHILE } from "../constants/regiones";
 import CondicionesVentaSelector from "../components/CondicionesVentaSelector";
 import GirosEditor from "../components/GirosEditor";
@@ -11,20 +11,22 @@ import { leerCondiciones, tieneCredito30, unirCondiciones } from "../lib/condici
 import { bsaleGirosFallo, GIRO_MIN, giroCorto, mensajeBsaleGiros } from "../lib/giros";
 
 export default function CrearCliente() {
-  const [tipoCliente, setTipoCliente] = useState("");
-  const [rut, setRut] = useState("");
-  const [nombre, setNombre] = useState("");
+  // (2026-12-22) Desde una solicitud de acceso al portal llegan los datos que escribió la empresa.
+  const previo = useLocation().state?.desdeSolicitud || null;
+  const [tipoCliente, setTipoCliente] = useState(previo?.tipo_cliente || "");
+  const [rut, setRut] = useState(previo?.rut || "");
+  const [nombre, setNombre] = useState(previo?.nombre || "");
   const [departamento, setDepartamento] = useState("");
   const [municipalidad, setMunicipalidad] = useState("");
-  const [region, setRegion] = useState("");
-  const [comuna, setComuna] = useState("");
-  const [direccion, setDireccion] = useState("");
-  const [contacto, setContacto] = useState("");
-  const [email, setEmail] = useState("");
-  const [telefono, setTelefono] = useState("");
+  const [region, setRegion] = useState(REGIONES_CHILE[previo?.region] ? previo.region : "");
+  const [comuna, setComuna] = useState(REGIONES_CHILE[previo?.region]?.includes(previo?.comuna) ? previo.comuna : "");
+  const [direccion, setDireccion] = useState(previo?.direccion || "");
+  const [contacto, setContacto] = useState(previo?.contacto || "");
+  const [email, setEmail] = useState(previo?.email || "");
+  const [telefono, setTelefono] = useState(previo?.telefono || "");
   const [condVenta, setCondVenta] = useState("30 días");
   // (2026-10-23) Varios giros por cliente; el primero es el principal.
-  const [giros, setGiros] = useState([]);
+  const [giros, setGiros] = useState(() => (previo?.giro ? [previo.giro] : []));
   const [vendedorAsignado, setVendedorAsignado] = useState("");
 
   const [userEmail, setUserEmail] = useState("");
@@ -178,12 +180,13 @@ export default function CrearCliente() {
       <div className="page-header">
         <div>
           <Link
-            to="/clientes"
+            to={previo ? "/portal-accesos?tab=solicitudes" : "/clientes"}
             style={{ fontSize: "13px", color: "var(--text-muted)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px", marginBottom: "6px" }}
           >
-            ← Volver al listado
+            {previo ? "← Volver a las solicitudes de acceso" : "← Volver al listado"}
           </Link>
           <h1 className="page-title">Crear Cliente</h1>
+          {previo && <p className="page-subtitle">Los datos vienen de la solicitud de acceso al portal: revísalos antes de guardar. Después vuelve a las solicitudes para habilitar el acceso.</p>}
         </div>
       </div>
 

@@ -22,6 +22,7 @@ import { FacturasPortalService } from './facturas-portal.service';
 import { PedidosFlujoService } from './pedidos-flujo.service';
 import { WebpayService } from './webpay.service';
 import { OfertasPortalService } from './ofertas-portal.service';
+import { SolicitudesAccesoService } from './solicitudes-acceso.service';
 import { StockPortalGuard } from './stock-clientes.guard';
 import { PortalModulosService, MODULOS_PORTAL } from './portal-modulos.service';
 import { AuthGuard } from '../auth/auth.guard';
@@ -41,6 +42,7 @@ export class StockClientesController {
     private inventario: InventarioPortalService,
     private recepcion: RecepcionPortalService,
     private facturas: FacturasPortalService,
+    private solicitudesAcceso: SolicitudesAccesoService,
   ) {}
 
   /* ── Módulos del portal (2026-10-05) ── Qué secciones ve la cuenta. */
@@ -109,6 +111,18 @@ export class StockClientesController {
       ip,
       user_agent: userAgent,
     });
+  }
+
+  /* (2026-12-22) «Solicitar acceso»: formulario público enlazado desde el
+     ingreso del portal. La solicitud se revisa en Acceso Portal Clientes. */
+  @Post('solicitud-acceso')
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  async solicitarAcceso(@Req() req: any, @Body() body: any) {
+    const ip =
+      req?.headers?.['x-forwarded-for']?.toString().split(',')[0]?.trim() ||
+      req?.ip ||
+      null;
+    return await this.solicitudesAcceso.crear(body, ip, req?.headers?.['user-agent'] || null);
   }
 
   // Cambio de clave del cliente autenticado (incluye el cambio obligatorio
@@ -1061,12 +1075,32 @@ export class StockClientesController {
   @Post('accesos/habilitar')
   async habilitarAcceso(
     @Req() req: any,
-    @Body() body: { rut: string; password: string; vigencia: string },
+    @Body() body: { rut: string; password: string; vigencia: string; solicitud_id?: number },
   ) {
-    return await this.stockClientes.habilitarAcceso({
+    const r = await this.stockClientes.habilitarAcceso({
       ...body,
       adminEmail: req?.user?.email || null,
     });
+    // (2026-12-22) Si vino de una solicitud de acceso, queda aprobada.
+    if (body?.solicitud_id) await this.solicitudesAcceso.aprobarPorAcceso(body.solicitud_id, body.rut, req?.user?.email || null);
+    return r;
+  }
+
+  // (2026-12-22) Bandeja de solicitudes de acceso que llegan del formulario del portal.
+  @UseGuards(AdminGuard)
+  @Get('accesos/solicitudes')
+  async listarSolicitudesAcceso() {
+    return await this.solicitudesAcceso.listar();
+  }
+
+  @UseGuards(AdminGuard)
+  @Put('accesos/solicitudes/:id')
+  async resolverSolicitudAcceso(
+    @Req() req: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { estado?: string; nota?: string },
+  ) {
+    return await this.solicitudesAcceso.resolver(id, body, req?.user?.email || null);
   }
 
   /* Usuarios del portal de un RUT, administrados desde la plataforma

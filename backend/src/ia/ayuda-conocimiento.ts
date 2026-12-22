@@ -1254,6 +1254,19 @@ sigue como "Mi pedido". El servidor lo exige: una sección apagada no entrega
 sus datos y, sin Ofertas, los pedidos van a precio normal.
 Credenciales del portal de stock: crear, renovar, revocar; y pestaña de
 recuperaciones de contraseña.
+SOLICITUDES DE ACCESO (22-12-2026): el ingreso del portal (/portal-cliente)
+tiene el enlace «Solicitar acceso», que abre el formulario
+/portal-cliente/solicitar-acceso: datos de la empresa (RUT, razón social, tipo,
+giro, dirección, sucursales), contacto, si ya compra en Amsodent, compra mensual
+y para qué quiere el portal. Llega a la pestaña «Solicitudes de acceso» y a la
+campana de los administradores. Cada solicitud muestra si el RUT ya está en
+Clientes, si ya tiene acceso y si el correo no es el registrado del cliente.
+RUT que ya es cliente → «Habilitar acceso» (la solicitud queda aprobada). RUT
+que no está → «Crear cliente» (ficha con los datos puestos) y después volver a
+habilitar. «Rechazar» la cierra con un motivo interno, sin avisar a la persona.
+El formulario nunca crea una cuenta por sí solo. «Copiar enlace del formulario»
+sirve para enviárselo a un cliente. Requiere la migración
+20261222_portal_solicitudes_acceso.
 INICIO DE SESIÓN (nov 2026): la columna «Inicio de sesión» dice si el cliente
 ya entró a su cuenta desde que se le habilitó («Inició sesión», con su último
 acceso) o no («Sin iniciar sesión», con hace cuántos días se habilitó). El
