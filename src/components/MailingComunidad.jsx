@@ -6,6 +6,7 @@ import ConfirmModal from "./ConfirmModal";
 import DropdownSelect from "./ui/DropdownSelect";
 import { CamposPlantilla, GaleriaPlantillas } from "./MailingPlantillas";
 import { CATEGORIAS_COMUNIDAD } from "../lib/comunidad";
+import { conImagenesDelSitio } from "../lib/imagenesMailing";
 
 /* ── Mailing a la Comunidad Amsodent (2026-11-19) ────────────────────────────
    Pedido de Ariel: «generar funcionalidad de mailing para clientes de la
@@ -591,7 +592,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
                 <span style={etiqueta}>Vista previa de la plantilla · se actualiza mientras escribes</span>
                 <div style={{ fontSize: 12.5, marginBottom: 6 }}><span style={{ color: "var(--text-muted)" }}>Asunto:</span> <b>{asunto.trim() || "—"}</b></div>
                 {vistaPlantilla
-                  ? <iframe title="Vista previa de la plantilla" className="vista-previa-mailing" sandbox="" srcDoc={vistaPlantilla} style={{ width: "100%", height: 520, border: "1px solid var(--border)", borderRadius: 10, background: "#eef2f6" }} />
+                  ? <iframe title="Vista previa de la plantilla" className="vista-previa-mailing" sandbox="" srcDoc={conImagenesDelSitio(vistaPlantilla)} style={{ width: "100%", height: 520, border: "1px solid var(--border)", borderRadius: 10, background: "#eef2f6" }} />
                   : <div style={{ border: "1px dashed var(--border-strong, #cbd5e1)", borderRadius: 10, padding: "28px 16px", textAlign: "center", ...suave }}>{previaVigente?.error ? "Sin vista previa." : "Armando la vista previa…"}</div>}
                 <span style={{ ...suave, display: "block", marginTop: 4 }}>El saludo usa un nombre de ejemplo («Ana»). «Simular» muestra a cuántas personas llega y el correo de la primera.</span>
               </div>
@@ -622,7 +623,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
                 <span style={etiqueta}>Vista previa · así lo recibe {datosSim.ejemplo?.nombre || datosSim.ejemplo?.correo}</span>
                 <div style={{ fontSize: 12.5, marginBottom: 2 }}><span style={{ color: "var(--text-muted)" }}>Sale desde:</span> <b>{datosSim.remitente || "contacto@amsodentmedical.cl"}</b> <span style={{ color: "var(--text-muted)" }}>· las respuestas también llegan ahí (y la campaña las marca como «Respondió»)</span></div>
                 <div style={{ fontSize: 12.5, marginBottom: 6 }}><span style={{ color: "var(--text-muted)" }}>Asunto:</span> <b>{datosSim.asunto}</b></div>
-                <iframe title="Vista previa del correo" className="vista-previa-mailing" sandbox="" srcDoc={vistaPrevia} style={{ width: "100%", height: 460, border: "1px solid var(--border)", borderRadius: 10, background: "#eef2f6" }} />
+                <iframe title="Vista previa del correo" className="vista-previa-mailing" sandbox="" srcDoc={conImagenesDelSitio(vistaPrevia)} style={{ width: "100%", height: 460, border: "1px solid var(--border)", borderRadius: 10, background: "#eef2f6" }} />
               </div>
             </>
           )}
