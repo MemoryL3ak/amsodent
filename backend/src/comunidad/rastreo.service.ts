@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { lookup } from 'dns/promises';
 import { SupabaseService } from '../supabase/supabase.service';
 import { esFaltaMigracion } from './comunidad-categorias';
+import { exigirHostPublico } from './descarga-publica';
 import {
   CONSULTAS_RASTREO,
   ResultadoRastreo,
@@ -153,24 +153,13 @@ export class RastreoService {
     return u && sitioSeLee(u) ? u : null;
   }
 
-  /* El nombre debe resolver a una dirección pública: una página que apunte a
-     la red interna del servidor no se lee. */
-  private async exigirHostPublico(host: string) {
-    const direcciones = await lookup(host, { all: true }).catch(() => [] as { address: string }[]);
-    if (!direcciones.length) throw new Error('el dominio no existe');
-    const privada = (ip: string) =>
-      /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) ||
-      /^(::1|::|fc|fd|fe80:)/i.test(ip) || /^::ffff:(10\.|127\.|192\.168\.|169\.254\.)/i.test(ip);
-    if (direcciones.some((d) => privada(d.address))) throw new Error('dirección no permitida');
-  }
-
   private async leerPagina(inicio: URL): Promise<string> {
     // Las redirecciones se siguen a mano (hasta 4) para revisar cada salto.
     let u = inicio;
     let r: Response | null = null;
     const limite = AbortSignal.timeout(ESPERA_PAGINA_MS);
     for (let salto = 0; salto < 5; salto++) {
-      await this.exigirHostPublico(u.hostname);
+      await exigirHostPublico(u.hostname);
       r = await fetch(u.href, {
         headers: { 'User-Agent': AGENTE, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'es-CL,es;q=0.9' },
         redirect: 'manual',

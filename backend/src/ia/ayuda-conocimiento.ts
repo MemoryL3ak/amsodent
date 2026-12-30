@@ -2041,7 +2041,9 @@ girasol 🌻). Hoy ayuda en:
   lugar, cupos y link de inscripción; productos con precio e imagen por URL;
   oferta, vigencia y código). «Presentación de la plataforma» admite además
   hasta 6 VIDEOS (desde el 22-12-2026, opcionales): de cada uno, link (YouTube,
-  Vimeo, Drive…), título, descripción, portada (la de YouTube sale sola) y su
+  Vimeo, Drive…), título, descripción, portada (se busca sola al pegar el link;
+  Instagram, Facebook y TikTok no la entregan: ahí se usa «Subir imagen», y un
+  video de Drive debe estar compartido con «Cualquier persona con el enlace») y su
   botón con texto, color y estilo propios; el correo muestra la portada y el
   botón que abre el video. La vista previa se actualiza al escribir; luego
   Simular → Enviarme una prueba → Enviar. APERTURAS: en «Envíos» cada correo

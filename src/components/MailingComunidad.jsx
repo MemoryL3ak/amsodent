@@ -507,7 +507,7 @@ export default function MailingComunidad({ registros, filtrados, marcadas, hayFi
               <CamposPlantilla
                 plantilla={plantillaActual}
                 datos={datosPlantilla}
-                onCambiar={(d) => setDatosPlantillas((prev) => ({ ...prev, [plantillaActual.clave]: d }))}
+                onCambiar={(f) => setDatosPlantillas((prev) => ({ ...prev, [plantillaActual.clave]: f(prev[plantillaActual.clave] || plantillaActual.inicial) }))}
                 camposProducto={catalogo?.campos_producto}
                 maxProductos={catalogo?.max_productos}
                 disabled={!!ocupado}

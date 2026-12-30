@@ -188,6 +188,16 @@ describe('Plantillas de campaña del mailing', () => {
       expect(correo([{ enlace: 'https://youtu.be/abc123DEF45', portada: 'https://sitio.cl/mia.jpg' }])).toContain('src="https://sitio.cl/mia.jpg"');
       expect(correo([{ enlace: 'https://vimeo.com/123456' }]).match(/<img /g)).toHaveLength(1); // solo el logo: sin portada no hay imagen rota
     });
+
+    it('(2026-12-29) sin portada no queda un cuadro vacío: solo el título y el botón', () => {
+      const sola = correo([{ enlace: 'https://vimeo.com/123456', titulo: 'Caso de éxito' }]);
+      expect(sola).toContain('Caso de éxito');
+      expect(sola.match(/&#9654;/g)).toHaveLength(1); // el del botón
+      expect(sola).not.toMatch(/height="\d+" style="height:/);
+      const dos = correo([{ enlace: 'https://vimeo.com/1', titulo: 'Uno', portada: 'https://bd.cl/uno.jpg' }, { enlace: 'https://vimeo.com/2', titulo: 'Dos' }]);
+      expect(dos.match(/<td width="190"/g)).toHaveLength(1); // la columna de la portada, solo en el que la tiene
+      expect(dos.match(/&#9654;/g)).toHaveLength(2);
+    });
   });
 
   it('lo opcional que queda vacío simplemente no se dibuja', () => {

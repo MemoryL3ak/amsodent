@@ -1,5 +1,6 @@
 import { Mail, Plus, X } from "lucide-react";
 import DropdownSelect from "./ui/DropdownSelect";
+import PortadaVideo from "./PortadaVideo";
 
 /* ── Plantillas de campaña del mailing de Comunidad (2026-11-26) ─────────────
    Pedido de Ariel: «generar funcionalidad para generar templates de mailing de
@@ -113,7 +114,11 @@ function Campo({ campo, valor, onCambiar, disabled, clase }) {
 /* Una lista de fichas iguales: los productos o los videos de la plantilla. `unidad` es cómo se llama cada una. */
 function ListaFichas({ campo, lista, onCambiar, camposFicha, maximo, unidad, disabled }) {
   const fichas = Array.isArray(lista) ? lista : [];
-  const cambiar = (i, clave, v) => onCambiar(fichas.map((p, j) => (j === i ? { ...p, [clave]: v } : p)));
+  // `onCambiar` recibe la lista nueva o una función sobre la vigente (la portada llega después, mientras se sigue escribiendo).
+  const poner = (i, datos) => onCambiar((ahora) => (Array.isArray(ahora) ? ahora : []).map((p, j) => (j === i ? { ...p, ...datos } : p)));
+  // Al cambiar el link se descarta la portada que salió del anterior; una imagen subida a mano se queda.
+  const cambiar = (i, clave, v) => poner(i, clave === "enlace" && fichas[i]?.portada_de && fichas[i].portada_de !== v.trim() ? { enlace: v, portada: "", portada_de: "" } : { [clave]: v });
+  const anotarPortada = (enlace, url) => onCambiar((ahora) => (Array.isArray(ahora) ? ahora : []).map((p) => (!p.portada && String(p.enlace || "").trim() === enlace ? { ...p, portada: url, portada_de: enlace } : p)));
   const vacia = Object.fromEntries(camposFicha.map((c) => [c.clave, c.inicial || ""]));
   return (
     <div style={{ flex: "1 1 100%", minWidth: 0 }} className={`${unidad}s-plantilla-mailing`}>
@@ -126,7 +131,12 @@ function ListaFichas({ campo, lista, onCambiar, camposFicha, maximo, unidad, dis
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCambiar(fichas.filter((_, j) => j !== i))} disabled={disabled} title={`Quitar este ${unidad}`} aria-label={`Quitar este ${unidad}`} style={{ padding: 4 }}><X size={14} /></button>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {camposFicha.map((c) => <Campo key={c.clave} campo={c} valor={p?.[c.clave]} onCambiar={(v) => cambiar(i, c.clave, v)} disabled={disabled} />)}
+              {camposFicha.map((c) => (c.tipo === "portada" ? (
+                <PortadaVideo
+                  key={c.clave} etiqueta={c.etiqueta} video={p} disabled={disabled} onEncontrada={anotarPortada}
+                  onSubida={(url) => poner(i, { portada: url, portada_de: "" })} onQuitar={() => poner(i, { portada: "", portada_de: "" })}
+                />
+              ) : <Campo key={c.clave} campo={c} valor={p?.[c.clave]} onCambiar={(v) => cambiar(i, c.clave, v)} disabled={disabled} />))}
             </div>
           </div>
         ))}
@@ -141,9 +151,11 @@ function ListaFichas({ campo, lista, onCambiar, camposFicha, maximo, unidad, dis
   );
 }
 
-/* El formulario de una plantilla: sus campos propios, en el orden y con los textos que define el servidor. */
+/* El formulario de una plantilla: sus campos propios, en el orden y con los textos que define el servidor.
+   `onCambiar` recibe una función: datos vigentes → datos nuevos. */
 export function CamposPlantilla({ plantilla, datos, onCambiar, camposProducto, maxProductos, disabled }) {
-  const poner = (clave, v) => onCambiar({ ...datos, [clave]: v });
+  // `v` puede ser una función sobre el valor vigente: `onCambiar` la aplica sobre lo último escrito.
+  const poner = (clave, v) => onCambiar((ahora) => ({ ...ahora, [clave]: typeof v === "function" ? v(ahora?.[clave]) : v }));
   return (
     <div className="campos-plantilla-mailing" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
       {plantilla.campos.map((c) => (c.tipo === "productos" ? (
