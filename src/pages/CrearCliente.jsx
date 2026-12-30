@@ -183,10 +183,10 @@ export default function CrearCliente() {
             to={previo ? "/portal-accesos?tab=solicitudes" : "/clientes"}
             style={{ fontSize: "13px", color: "var(--text-muted)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px", marginBottom: "6px" }}
           >
-            {previo ? "← Volver a las solicitudes de acceso" : "← Volver al listado"}
+            {previo ? "← Volver a las solicitudes" : "← Volver al listado"}
           </Link>
           <h1 className="page-title">Crear Cliente</h1>
-          {previo && <p className="page-subtitle">Los datos vienen de la solicitud de acceso al portal: revísalos antes de guardar. Después vuelve a las solicitudes para habilitar el acceso.</p>}
+          {previo && <p className="page-subtitle">Los datos vienen de la solicitud que llegó del portal: revísalos antes de guardar. Después vuelve a las solicitudes para habilitar el acceso.</p>}
         </div>
       </div>
 

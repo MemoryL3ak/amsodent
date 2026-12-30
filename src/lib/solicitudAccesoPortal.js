@@ -3,6 +3,7 @@
    de Acceso Portal Clientes. Las claves deben calzar con el servidor:
    backend/src/stock-clientes/solicitudes-acceso.ts. */
 export const RUTA_SOLICITAR_ACCESO = "/portal-cliente/solicitar-acceso";
+export const RUTA_SOLICITAR_DEMO = "/portal-cliente/solicitar-demo"; // (2026-12-29) «Solicitar demo gratis»
 
 export const TIPOS_ESTABLECIMIENTO = [
   { value: "clinica", label: "Clínica dental" },

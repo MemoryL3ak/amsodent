@@ -33,9 +33,16 @@ export const INTERESES: Record<string, string> = {
 export const ESTADOS_SOLICITUD = ['pendiente', 'aprobada', 'rechazada'] as const;
 export type EstadoSolicitud = (typeof ESTADOS_SOLICITUD)[number];
 
-export const TIPO_AVISO_SOLICITUD = 'portal_solicitud_acceso';
+/* (2026-12-29) Pedido de Ariel: botón «Solicitar demo gratis» en el ingreso del
+   portal. Es el mismo formulario, más corto, y llega a la misma bandeja: la
+   columna «clase» dice qué se pidió. */
+export type ClaseSolicitud = 'acceso' | 'demo';
+export const claseDe = (v: any): ClaseSolicitud => (v === 'demo' ? 'demo' : 'acceso');
+
+export const TIPOS_AVISO_SOLICITUD: Record<ClaseSolicitud, string> = { acceso: 'portal_solicitud_acceso', demo: 'portal_solicitud_demo' };
 export const LINK_AVISO_SOLICITUD = '/portal-accesos?tab=solicitudes';
 export const MIGRACION_SOLICITUDES = 'Falta aplicar la migración 20261222_portal_solicitudes_acceso.sql en Supabase.';
+export const MIGRACION_DEMO = 'Falta aplicar la migración 20261229_portal_solicitudes_demo.sql en Supabase.';
 
 /** Envíos que se aceptan desde una misma conexión en 24 horas. */
 export const MAX_POR_IP_DIA = 10;
@@ -128,9 +135,9 @@ export function leerSolicitud(body: any): SolicitudAcceso {
 }
 
 /** Texto del aviso de la campana. */
-export function mensajeSolicitud(s: Pick<SolicitudAcceso, 'razon_social' | 'tipo' | 'comuna'>, esCliente: boolean): string {
+export function mensajeSolicitud(s: Pick<SolicitudAcceso, 'razon_social' | 'tipo' | 'comuna'>, esCliente: boolean, clase: ClaseSolicitud = 'acceso'): string {
   const detalle = [TIPOS_ESTABLECIMIENTO[s.tipo], s.comuna].filter(Boolean).join(', ');
-  return `${s.razon_social}${detalle ? ` (${detalle})` : ''} pide acceso al portal del cliente${esCliente ? '' : '. Su RUT todavía no está en Clientes'}.`;
+  return `${s.razon_social}${detalle ? ` (${detalle})` : ''} ${clase === 'demo' ? 'pide una demo del' : 'pide acceso al'} portal del cliente${esCliente ? '' : '. Su RUT todavía no está en Clientes'}.`;
 }
 
 /* Lo que conviene mirar antes de habilitar: cualquiera puede llenar el

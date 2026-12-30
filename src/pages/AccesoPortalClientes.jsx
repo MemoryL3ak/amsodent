@@ -297,9 +297,9 @@ export default function AccesoPortalClientes() {
         <button
           style={{ ...s.tab, ...(tab === "solicitudes" ? s.tabActiva : {}) }}
           onClick={() => setTab("solicitudes")}
-          title="Empresas que pidieron acceso desde el ingreso del portal"
+          title="Empresas que pidieron acceso o una demo desde el ingreso del portal"
         >
-          <UserPlus size={15} /> Solicitudes de acceso
+          <UserPlus size={15} /> Solicitudes y demos
           {solicitudesPendientes > 0 && <span style={s.badge}>{solicitudesPendientes}</span>}
         </button>
         <button

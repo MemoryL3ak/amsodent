@@ -114,7 +114,8 @@ export class StockClientesController {
   }
 
   /* (2026-12-22) «Solicitar acceso»: formulario público enlazado desde el
-     ingreso del portal. La solicitud se revisa en Acceso Portal Clientes. */
+     ingreso del portal. La solicitud se revisa en Acceso Portal Clientes.
+     (2026-12-29) «Solicitar demo gratis» usa la misma ruta con clase «demo». */
   @Post('solicitud-acceso')
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   async solicitarAcceso(@Req() req: any, @Body() body: any) {

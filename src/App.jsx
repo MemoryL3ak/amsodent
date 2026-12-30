@@ -146,7 +146,8 @@ export default function App() {
         <Route path="/despachos" element={<PortalDespachos />} />
         <Route path="/portal-cliente" element={<PortalStockCliente />} />
         {/* (2026-12-22) Formulario público enlazado desde el ingreso del portal. */}
-        <Route path="/portal-cliente/solicitar-acceso" element={<SolicitarAccesoPortal />} />
+        <Route path="/portal-cliente/solicitar-acceso" element={<SolicitarAccesoPortal key="acceso" />} />
+        <Route path="/portal-cliente/solicitar-demo" element={<SolicitarAccesoPortal key="demo" demo />} />
         <Route path="/portal-chofer" element={<PortalChofer />} />
         {/* (2026-12-18) Destino del enlace «ver PDF» del PDF de la ruta: productos de un pedido, sin sesión. */}
         <Route path="/detalle-parada/:token" element={<DetalleParada />} />

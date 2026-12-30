@@ -48,6 +48,7 @@ export const TIPOS_ALERTA = {
   pedido_portal_sos: "SOS del portal",
   portal_sin_ingreso: "Usuarios del portal sin iniciar sesión",
   portal_solicitud_acceso: "Solicitud de acceso al portal",
+  portal_solicitud_demo: "Solicitud de demo del portal",
   chat_invitacion: "Invitación a sala de chat",
   chat_sala_eliminada: "Sala de chat eliminada",
   rrhh_e360_pendiente: "Evaluación 360° por responder",

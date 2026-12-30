@@ -13,7 +13,11 @@ import { COMPRAS_MENSUALES, INTERESES, TIPOS_ESTABLECIMIENTO, limpiarRut, rutVal
    Página pública (/portal-cliente/solicitar-acceso), enlazada desde el ingreso
    del portal. Lo enviado llega a Acceso Portal Clientes → «Solicitudes de
    acceso» y avisa en la campana a los administradores. No crea la cuenta ni
-   envía correos: eso ocurre cuando un administrador habilita el acceso. */
+   envía correos: eso ocurre cuando un administrador habilita el acceso.
+
+   (2026-12-29) Pedido de Ariel: botón «Solicitar demo gratis» en el ingreso,
+   con su formulario (/portal-cliente/solicitar-demo). Es esta misma página con
+   `demo`: pide menos datos y llega a la misma bandeja, marcada como demo. */
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 const VACIO = {
   rut: "", razon_social: "", giro: "", tipo: "", region: "", comuna: "", direccion: "", sucursales: "", ya_compra: null, compra_mensual: "",
@@ -21,18 +25,18 @@ const VACIO = {
 };
 
 /* Qué falta, por campo. El servidor vuelve a revisar lo mismo. */
-function revisar(f) {
+function revisar(f, demo) {
   const e = {};
   if (!rutValido(f.rut)) e.rut = f.rut.trim() ? "El RUT no es válido." : "Indique el RUT.";
   if (f.razon_social.trim().length < 3) e.razon_social = "Indique la razón social.";
   if (!f.tipo) e.tipo = "Elija una opción.";
   if (!f.region) e.region = "Elija la región.";
   if (!f.comuna) e.comuna = "Elija la comuna.";
-  if (f.ya_compra === null) e.ya_compra = "Elija una opción.";
+  if (!demo && f.ya_compra === null) e.ya_compra = "Elija una opción.";
   if (f.contacto_nombre.trim().length < 3) e.contacto_nombre = "Indique su nombre.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.contacto_email.trim())) e.contacto_email = f.contacto_email.trim() ? "El correo no es válido." : "Indique su correo.";
   if ((f.contacto_telefono.match(/\d/g) || []).length < 10) e.contacto_telefono = "Indique un teléfono de 9 dígitos.";
-  if (!f.autoriza_datos) e.autoriza_datos = "Necesitamos su autorización para revisar la solicitud.";
+  if (!f.autoriza_datos) e.autoriza_datos = `Necesitamos su autorización para ${demo ? "contactarle" : "revisar la solicitud"}.`;
   return e;
 }
 
@@ -46,7 +50,7 @@ function Campo({ id, titulo, obligatorio, error, ancho, children }) {
   );
 }
 
-export default function SolicitarAccesoPortal() {
+export default function SolicitarAccesoPortal({ demo = false }) {
   const [f, setF] = useState(VACIO);
   const [errores, setErrores] = useState({});
   const [error, setError] = useState("");
@@ -73,7 +77,7 @@ export default function SolicitarAccesoPortal() {
   async function enviar(e) {
     e.preventDefault();
     if (enviando) return;
-    const faltan = revisar(f);
+    const faltan = revisar(f, demo);
     setErrores(faltan);
     const primero = Object.keys(faltan)[0];
     if (primero) {
@@ -89,7 +93,7 @@ export default function SolicitarAccesoPortal() {
       const res = await fetch(`${API_URL}/stock-clientes/solicitud-acceso`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, rut: limpiarRut(f.rut) }),
+        body: JSON.stringify({ ...f, rut: limpiarRut(f.rut), clase: demo ? "demo" : "acceso" }),
       });
       if (!res.ok) {
         const cuerpo = await res.json().catch(() => ({}));
@@ -117,13 +121,15 @@ export default function SolicitarAccesoPortal() {
           <section className="sap-tarjeta sap-lista" role="status">
             <CheckCircle2 size={40} />
             <h1>Recibimos su solicitud</h1>
-            <p>Nuestro equipo revisará los datos de <b>{f.razon_social.trim()}</b> y le responderá a <b>{f.contacto_email.trim().toLowerCase()}</b>. Si el acceso se aprueba, recibirá un correo con su clave y las instrucciones para ingresar.</p>
+            {demo
+              ? <p>Nuestro equipo se pondrá en contacto con usted para coordinar la demo de <b>{f.razon_social.trim()}</b>, al correo <b>{f.contacto_email.trim().toLowerCase()}</b> o al teléfono <b>{f.contacto_telefono}</b>.</p>
+              : <p>Nuestro equipo revisará los datos de <b>{f.razon_social.trim()}</b> y le responderá a <b>{f.contacto_email.trim().toLowerCase()}</b>. Si el acceso se aprueba, recibirá un correo con su clave y las instrucciones para ingresar.</p>}
             <Link to="/portal-cliente" className="sap-boton sap-secundario">Volver al ingreso</Link>
           </section>
         ) : (
           <form ref={formRef} onSubmit={enviar} noValidate className="sap-tarjeta">
-            <h1>Solicitar acceso al portal</h1>
-            <p className="sap-intro">Complete los datos de su empresa y de la persona de contacto. Los revisamos antes de crear la cuenta. Los campos con * son obligatorios.</p>
+            <h1>{demo ? "Solicitar demo gratis" : "Solicitar acceso al portal"}</h1>
+            <p className="sap-intro">{demo ? "Déjenos sus datos y le contactaremos para mostrarle cómo funciona el portal, sin costo." : "Complete los datos de su empresa y de la persona de contacto. Los revisamos antes de crear la cuenta."} Los campos con * son obligatorios.</p>
 
             <fieldset disabled={enviando}>
               <legend><Building2 size={16} /> Su empresa</legend>
@@ -134,24 +140,30 @@ export default function SolicitarAccesoPortal() {
                 <Campo id="razon_social" titulo="Razón social" obligatorio error={errores.razon_social}>
                   <input {...texto("razon_social", { autoComplete: "organization", maxLength: 160 })} />
                 </Campo>
-                <Campo id="tipo" titulo="Tipo de establecimiento" obligatorio error={errores.tipo}>
+                <Campo id="tipo" titulo="Tipo de establecimiento" obligatorio ancho={demo} error={errores.tipo}>
                   <DropdownSelect className={`sap-input${errores.tipo ? " sap-malo" : ""}`} value={f.tipo} onChange={(v) => poner("tipo", v)} options={TIPOS_ESTABLECIMIENTO} placeholder="Elija una opción" disabled={enviando} />
                 </Campo>
-                <Campo id="giro" titulo="Giro" error={errores.giro}>
-                  <input {...texto("giro", { placeholder: "Ej: servicios odontológicos", maxLength: 160 })} />
-                </Campo>
+                {!demo && (
+                  <Campo id="giro" titulo="Giro" error={errores.giro}>
+                    <input {...texto("giro", { placeholder: "Ej: servicios odontológicos", maxLength: 160 })} />
+                  </Campo>
+                )}
                 <Campo id="region" titulo="Región" obligatorio error={errores.region}>
                   <DropdownSelect className={`sap-input${errores.region ? " sap-malo" : ""}`} value={f.region} onChange={(v) => { poner("region", v); poner("comuna", ""); }} options={Object.keys(REGIONES_CHILE).map((r) => ({ value: r, label: r }))} placeholder="Elija la región" disabled={enviando} />
                 </Campo>
                 <Campo id="comuna" titulo="Comuna" obligatorio error={errores.comuna}>
                   <DropdownSelect className={`sap-input${errores.comuna ? " sap-malo" : ""}`} value={f.comuna} onChange={(v) => poner("comuna", v)} options={(REGIONES_CHILE[f.region] || []).map((c) => ({ value: c, label: c }))} placeholder={f.region ? "Elija la comuna" : "Primero la región"} disabled={enviando || !f.region} />
                 </Campo>
-                <Campo id="direccion" titulo="Dirección" error={errores.direccion}>
-                  <input {...texto("direccion", { autoComplete: "street-address", maxLength: 200 })} />
-                </Campo>
-                <Campo id="sucursales" titulo="N.º de sucursales" error={errores.sucursales}>
-                  <input {...texto("sucursales", { inputMode: "numeric", placeholder: "Ej: 2", onChange: (e) => poner("sucursales", e.target.value.replace(/\D/g, "").slice(0, 3)) })} />
-                </Campo>
+                {!demo && (
+                  <>
+                    <Campo id="direccion" titulo="Dirección" error={errores.direccion}>
+                      <input {...texto("direccion", { autoComplete: "street-address", maxLength: 200 })} />
+                    </Campo>
+                    <Campo id="sucursales" titulo="N.º de sucursales" error={errores.sucursales}>
+                      <input {...texto("sucursales", { inputMode: "numeric", placeholder: "Ej: 2", onChange: (e) => poner("sucursales", e.target.value.replace(/\D/g, "").slice(0, 3)) })} />
+                    </Campo>
+                  </>
+                )}
               </div>
             </fieldset>
 
@@ -174,19 +186,23 @@ export default function SolicitarAccesoPortal() {
             </fieldset>
 
             <fieldset disabled={enviando}>
-              <legend><ClipboardList size={16} /> Sobre su solicitud</legend>
+              <legend><ClipboardList size={16} /> {demo ? "Sobre la demo" : "Sobre su solicitud"}</legend>
               <div className="sap-grilla">
-                <Campo id="ya_compra" titulo="¿Ya compra en Amsodent?" obligatorio error={errores.ya_compra}>
-                  <div className="sap-opciones" role="group" aria-label="¿Ya compra en Amsodent?">
-                    {[[true, "Sí"], [false, "Todavía no"]].map(([v, t]) => (
-                      <button key={t} type="button" aria-pressed={f.ya_compra === v} className={f.ya_compra === v ? "elegida" : ""} onClick={() => poner("ya_compra", v)}>{t}</button>
-                    ))}
-                  </div>
-                </Campo>
-                <Campo id="compra_mensual" titulo="Compra mensual de insumos" error={errores.compra_mensual}>
-                  <DropdownSelect className="sap-input" value={f.compra_mensual} onChange={(v) => poner("compra_mensual", v)} options={COMPRAS_MENSUALES} placeholder="Aproximada, con todos sus proveedores" disabled={enviando} />
-                </Campo>
-                <Campo id="intereses" titulo="¿Para qué usaría el portal?" ancho>
+                {!demo && (
+                  <>
+                    <Campo id="ya_compra" titulo="¿Ya compra en Amsodent?" obligatorio error={errores.ya_compra}>
+                      <div className="sap-opciones" role="group" aria-label="¿Ya compra en Amsodent?">
+                        {[[true, "Sí"], [false, "Todavía no"]].map(([v, t]) => (
+                          <button key={t} type="button" aria-pressed={f.ya_compra === v} className={f.ya_compra === v ? "elegida" : ""} onClick={() => poner("ya_compra", v)}>{t}</button>
+                        ))}
+                      </div>
+                    </Campo>
+                    <Campo id="compra_mensual" titulo="Compra mensual de insumos" error={errores.compra_mensual}>
+                      <DropdownSelect className="sap-input" value={f.compra_mensual} onChange={(v) => poner("compra_mensual", v)} options={COMPRAS_MENSUALES} placeholder="Aproximada, con todos sus proveedores" disabled={enviando} />
+                    </Campo>
+                  </>
+                )}
+                <Campo id="intereses" titulo={demo ? "¿Qué le gustaría ver?" : "¿Para qué usaría el portal?"} ancho>
                   <div className="sap-casillas">
                     {INTERESES.map((o) => (
                       <label key={o.value} className={f.intereses.includes(o.value) ? "elegida" : ""}>
@@ -196,7 +212,7 @@ export default function SolicitarAccesoPortal() {
                   </div>
                 </Campo>
                 <Campo id="mensaje" titulo="¿Algo más que debamos saber?" ancho>
-                  <textarea {...texto("mensaje", { rows: 3, maxLength: 1500 })} />
+                  <textarea {...texto("mensaje", { rows: 3, maxLength: 1500, placeholder: demo ? "Ej: qué días y horarios le acomodan" : undefined })} />
                 </Campo>
               </div>
               {/* Trampa para robots: no se ve ni se alcanza con el teclado. */}
@@ -206,7 +222,7 @@ export default function SolicitarAccesoPortal() {
             <div data-campo="autoriza_datos">
               <label className="sap-autoriza">
                 <input type="checkbox" checked={f.autoriza_datos} disabled={enviando} onChange={(e) => poner("autoriza_datos", e.target.checked)} />
-                <span>Autorizo a Amsodent Medical a usar estos datos para revisar mi solicitud y contactarme. *</span>
+                <span>Autorizo a Amsodent Medical a usar estos datos para {demo ? "contactarme y coordinar la demo" : "revisar mi solicitud y contactarme"}. *</span>
               </label>
               {errores.autoriza_datos && <div className="sap-error">{errores.autoriza_datos}</div>}
             </div>
