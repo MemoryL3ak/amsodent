@@ -530,13 +530,13 @@ function getNotifVisuales(notif) {
       etiqueta: "Portal sin ingreso",
     };
   }
-  // (2026-12-22) Alguien llenó el formulario «Solicitar acceso» del portal del cliente.
-  if (tipo === "portal_solicitud_acceso") {
+  // (2026-12-22) Alguien llenó el formulario «Solicitar acceso» del portal del cliente, o el de la demo (2026-12-29).
+  if (tipo === "portal_solicitud_acceso" || tipo === "portal_solicitud_demo") {
     return {
       icono: UserPlus,
       color: "#0f766e",
       bg: "#ccfbf1",
-      etiqueta: "Solicitud de acceso",
+      etiqueta: tipo === "portal_solicitud_demo" ? "Solicitud de demo" : "Solicitud de acceso",
     };
   }
   // (2026-11-05) Pedidos que llegan del portal del cliente (también saltan en

@@ -1,4 +1,4 @@
-import { correoNoCoincide, esRobot, leerSolicitud, limpiarRut, mensajeSolicitud, rutValido } from './solicitudes-acceso';
+import { claseDe, correoNoCoincide, esRobot, leerSolicitud, limpiarRut, mensajeSolicitud, rutValido } from './solicitudes-acceso';
 
 const buena = {
   rut: '77.777.701-7', razon_social: '  Clínica   Prueba SpA ', giro: 'Servicios odontológicos', tipo: 'clinica', region: 'Ñuble', comuna: 'Chillán',
@@ -65,5 +65,13 @@ describe('Solicitud de acceso al portal', () => {
   test('texto del aviso', () => {
     expect(mensajeSolicitud({ razon_social: 'Clínica Prueba', tipo: 'clinica', comuna: 'Chillán' }, true)).toBe('Clínica Prueba (Clínica dental, Chillán) pide acceso al portal del cliente.');
     expect(mensajeSolicitud({ razon_social: 'Clínica Prueba', tipo: 'otro', comuna: null }, false)).toBe('Clínica Prueba (Otro) pide acceso al portal del cliente. Su RUT todavía no está en Clientes.');
+    expect(mensajeSolicitud({ razon_social: 'Clínica Prueba', tipo: 'clinica', comuna: 'Chillán' }, false, 'demo')).toBe('Clínica Prueba (Clínica dental, Chillán) pide una demo del portal del cliente. Su RUT todavía no está en Clientes.');
+  });
+
+  test('la demo usa el mismo formulario con menos datos', () => {
+    const { giro, direccion, sucursales, ya_compra, compra_mensual, ...demo } = buena;
+    expect(leerSolicitud(demo)).toMatchObject({ rut: '777777017', contacto_email: 'ana@clinica.cl', giro: null, direccion: null, sucursales: null, ya_compra: null, compra_mensual: null });
+    expect(claseDe('demo')).toBe('demo');
+    expect([undefined, null, '', 'DEMO', 'otra', { a: 1 }].map(claseDe)).toEqual(Array(6).fill('acceso'));
   });
 });

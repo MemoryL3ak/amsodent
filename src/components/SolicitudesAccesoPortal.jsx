@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ChevronDown, Copy, Mail, Phone, RefreshCw, RotateCcw, Search, UserPlus } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Copy, Mail, Phone, RefreshCw, RotateCcw, Search, UserPlus } from "lucide-react";
 import { api } from "../lib/api";
 import DropdownSelect from "./ui/DropdownSelect";
 import ConfirmModal from "./ConfirmModal";
-import { RUTA_SOLICITAR_ACCESO, nombreCompra, nombreInteres, nombreTipo, rutVisual } from "../lib/solicitudAccesoPortal";
+import { RUTA_SOLICITAR_ACCESO, RUTA_SOLICITAR_DEMO, nombreCompra, nombreInteres, nombreTipo, rutVisual } from "../lib/solicitudAccesoPortal";
 
-/* ── Acceso Portal Clientes → «Solicitudes de acceso» (2026-12-22) ───────────
+/* ── Acceso Portal Clientes → «Solicitudes y demos» (2026-12-22) ─────────────
    Pedido de Ariel: el portal del cliente tiene un enlace para solicitar acceso
    que lleva a un formulario. Aquí se revisa lo que llega: los datos de quien
    pide, si el RUT ya es cliente y si ya tiene acceso.
@@ -14,12 +14,16 @@ import { RUTA_SOLICITAR_ACCESO, nombreCompra, nombreInteres, nombreTipo, rutVisu
      · No es cliente → «Crear cliente» con los datos ya puestos; al volver, el
        botón pasa a «Habilitar acceso».
    Habilitar deja la solicitud aprobada. Rechazar solo la cierra aquí: no se
-   le escribe a nadie. */
+   le escribe a nadie.
+   (2026-12-29) También llegan las de «Solicitar demo gratis» (clase «demo»):
+   se contacta a la persona y se marca atendida; si después quiere entrar, los
+   mismos botones crean el cliente o habilitan su acceso. */
 const ESTADOS = {
   pendiente: { texto: "Pendiente", clase: "badge-warning" },
   aprobada: { texto: "Aprobada", clase: "badge-success" },
   rechazada: { texto: "Rechazada", clase: "badge-neutral" },
 };
+const estadoDe = (s) => (s.clase === "demo" && s.estado === "aprobada" ? { ...ESTADOS.aprobada, texto: "Atendida" } : ESTADOS[s.estado] || ESTADOS.pendiente);
 const ACCESO = { habilitado: "ya tiene acceso vigente", expirado: "su acceso expiró", deshabilitado: "su acceso está deshabilitado" };
 const POR_PAGINA = 12;
 const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -41,27 +45,28 @@ export default function SolicitudesAccesoPortal({ datos, cargando, onRecargar, o
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [estado, setEstado] = useState("pendiente");
+  const [clase, setClase] = useState(""); // "" | "acceso" | "demo"
   const [abierta, setAbierta] = useState(null);
   const [pagina, setPagina] = useState(1);
   const [rechazar, setRechazar] = useState(null); // { solicitud, nota }
   const [ocupado, setOcupado] = useState(null);
 
   const todas = useMemo(() => datos?.solicitudes || [], [datos]);
-  const cuenta = useMemo(() => todas.reduce((m, s) => ({ ...m, [s.estado]: (m[s.estado] || 0) + 1 }), {}), [todas]);
+  const deClase = useMemo(() => (clase ? todas.filter((s) => (s.clase === "demo" ? "demo" : "acceso") === clase) : todas), [todas, clase]);
+  const cuenta = useMemo(() => deClase.reduce((m, s) => ({ ...m, [s.estado]: (m[s.estado] || 0) + 1 }), {}), [deClase]);
   const lista = useMemo(() => {
     const t = sinTildes(q.trim());
     const soloDigitos = t.replace(/[^0-9k]/g, "");
-    return todas.filter((s) => (!estado || s.estado === estado) && (!t || sinTildes(`${s.razon_social} ${s.contacto_nombre} ${s.contacto_email} ${s.comuna}`).includes(t) || (soloDigitos.length >= 3 && s.rut.includes(soloDigitos))));
-  }, [todas, q, estado]);
+    return deClase.filter((s) => (!estado || s.estado === estado) && (!t || sinTildes(`${s.razon_social} ${s.contacto_nombre} ${s.contacto_email} ${s.comuna}`).includes(t) || (soloDigitos.length >= 3 && s.rut.includes(soloDigitos))));
+  }, [deClase, q, estado]);
   const paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
   const pag = Math.min(pagina, paginas);
-  const enlace = `${window.location.origin}${RUTA_SOLICITAR_ACCESO}`;
 
   async function resolver(s, nuevo, nota) {
     setOcupado(s.id);
     try {
       await api.put(`/stock-clientes/accesos/solicitudes/${s.id}`, { estado: nuevo, ...(nota !== undefined ? { nota } : {}) });
-      setToast({ type: "success", message: nuevo === "rechazada" ? "Solicitud rechazada. No se le envió ningún aviso a quien la pidió." : nuevo === "aprobada" ? "Solicitud marcada como aprobada." : "La solicitud volvió a quedar pendiente." });
+      setToast({ type: "success", message: nuevo === "rechazada" ? "Solicitud rechazada. No se le envió ningún aviso a quien la pidió." : nuevo === "aprobada" ? (s.clase === "demo" ? "Demo marcada como atendida." : "Solicitud marcada como aprobada.") : "La solicitud volvió a quedar pendiente." });
       await onRecargar();
     } catch (e) {
       setToast({ type: "error", message: e?.message || "No se pudo guardar." });
@@ -82,10 +87,11 @@ export default function SolicitudesAccesoPortal({ datos, cargando, onRecargar, o
     });
   }
 
-  async function copiarEnlace() {
+  async function copiarEnlace(ruta) {
+    const enlace = `${window.location.origin}${ruta}`;
     try {
       await navigator.clipboard.writeText(enlace);
-      setToast({ type: "success", message: "Enlace del formulario copiado." });
+      setToast({ type: "success", message: `Enlace copiado: ${enlace}` });
     } catch {
       setToast({ type: "warning", message: `Copia a mano: ${enlace}` });
     }
@@ -100,24 +106,34 @@ export default function SolicitudesAccesoPortal({ datos, cargando, onRecargar, o
           <input className="input" value={q} onChange={(e) => { setQ(e.target.value); setPagina(1); }} placeholder="Empresa, RUT, contacto o correo…" aria-label="Buscar solicitudes" />
         </span>
         <DropdownSelect
+          value={clase}
+          onChange={(v) => { setClase(v); setPagina(1); }}
+          minWidth={150}
+          style={{ width: 160 }}
+          options={[{ value: "", label: "Acceso y demos" }, { value: "acceso", label: "Solo acceso" }, { value: "demo", label: "Solo demos" }]}
+        />
+        <DropdownSelect
           value={estado}
           onChange={(v) => { setEstado(v); setPagina(1); }}
           minWidth={180}
           style={{ width: 190 }}
-          options={[{ value: "pendiente", label: `Pendientes (${cuenta.pendiente || 0})` }, { value: "aprobada", label: `Aprobadas (${cuenta.aprobada || 0})` }, { value: "rechazada", label: `Rechazadas (${cuenta.rechazada || 0})` }, { value: "", label: `Todas (${todas.length})` }]}
+          options={[{ value: "pendiente", label: `Pendientes (${cuenta.pendiente || 0})` }, { value: "aprobada", label: `${clase === "demo" ? "Atendidas" : clase ? "Aprobadas" : "Aprobadas y atendidas"} (${cuenta.aprobada || 0})` }, { value: "rechazada", label: `Rechazadas (${cuenta.rechazada || 0})` }, { value: "", label: `Todas (${deClase.length})` }]}
         />
         <span style={{ flex: 1 }} />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={copiarEnlace} title={enlace}><Copy size={13} /> Copiar enlace del formulario</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => copiarEnlace(RUTA_SOLICITAR_ACCESO)} title="Copiar el enlace del formulario para solicitar acceso"><Copy size={13} /> Enlace de acceso</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => copiarEnlace(RUTA_SOLICITAR_DEMO)} title="Copiar el enlace del formulario para solicitar una demo"><Copy size={13} /> Enlace de demo</button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onRecargar} disabled={cargando}><RefreshCw size={13} className={cargando ? "spin" : ""} /> Actualizar</button>
       </div>
 
       {!lista.length && (
         <div className="sol-acceso-vacio">
-          {cargando && !todas.length ? "Cargando…" : todas.length ? "Ninguna solicitud calza con el filtro." : "Todavía no hay solicitudes. Llegan del enlace «Solicitar acceso» que está en el ingreso del portal."}
+          {cargando && !todas.length ? "Cargando…" : todas.length ? "Ninguna solicitud calza con el filtro." : "Todavía no hay solicitudes. Llegan de «Solicitar acceso» y «Solicitar demo gratis», en el ingreso del portal."}
         </div>
       )}
       {lista.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA).map((s) => {
-        const e = ESTADOS[s.estado] || ESTADOS.pendiente;
+        const e = estadoDe(s);
+        const demo = s.clase === "demo";
+        const tono = demo ? "btn-secondary" : "btn-primary"; // en una demo, lo principal es atenderla
         const ver = abierta === s.id;
         const pendiente = s.estado === "pendiente";
         return (
@@ -130,11 +146,13 @@ export default function SolicitudesAccesoPortal({ datos, cargando, onRecargar, o
                   <span className="sol-suave" style={{ display: "block" }}>{[nombreTipo(s.tipo), s.comuna, fecha(s.created_at)].filter(Boolean).join(" · ")}</span>
                 </span>
               </button>
+              {demo && <span className="badge badge-primary">Demo</span>}
               <span className={`badge ${e.clase}`}>{e.texto}</span>
               <span className="sol-acceso-botones">
+                {pendiente && demo && <button type="button" className="btn btn-primary btn-sm" disabled={ocupado != null} onClick={() => resolver(s, "aprobada")} title="Ya se contactó a la persona o se hizo la demo"><Check size={13} /> Marcar atendida</button>}
                 {pendiente && (s.cliente
-                  ? <button type="button" className="btn btn-primary btn-sm" disabled={ocupado != null} onClick={() => onHabilitar(s)}><UserPlus size={13} /> {s.acceso === "habilitado" ? "Volver a habilitar" : "Habilitar acceso"}</button>
-                  : <button type="button" className="btn btn-primary btn-sm" disabled={ocupado != null} onClick={() => crearCliente(s)} title="Abre «Crear cliente» con estos datos; al volver podrás habilitar el acceso"><UserPlus size={13} /> Crear cliente</button>)}
+                  ? <button type="button" className={`btn ${tono} btn-sm`} disabled={ocupado != null} onClick={() => onHabilitar(s)}><UserPlus size={13} /> {s.acceso === "habilitado" ? "Volver a habilitar" : "Habilitar acceso"}</button>
+                  : <button type="button" className={`btn ${tono} btn-sm`} disabled={ocupado != null} onClick={() => crearCliente(s)} title="Abre «Crear cliente» con estos datos; al volver podrás habilitar el acceso"><UserPlus size={13} /> Crear cliente</button>)}
                 {pendiente && <button type="button" className="btn btn-secondary btn-sm" disabled={ocupado != null} onClick={() => setRechazar({ solicitud: s, nota: "" })}>Rechazar</button>}
                 {!pendiente && <button type="button" className="btn btn-ghost btn-sm" disabled={ocupado != null} onClick={() => resolver(s, "pendiente")} title="Volver a dejarla pendiente"><RotateCcw size={13} /> Reabrir</button>}
               </span>
@@ -152,12 +170,16 @@ export default function SolicitudesAccesoPortal({ datos, cargando, onRecargar, o
                 <Dato titulo="Contacto">{[s.contacto_nombre, s.contacto_cargo].filter(Boolean).join(" · ")}</Dato>
                 <Dato titulo="Correo"><a href={`mailto:${s.contacto_email}`} className="table-link"><Mail size={12} style={{ verticalAlign: "-2px" }} /> {s.contacto_email}</a></Dato>
                 <Dato titulo="Teléfono"><a href={`tel:${s.contacto_telefono.replace(/\s/g, "")}`} className="table-link"><Phone size={12} style={{ verticalAlign: "-2px" }} /> {s.contacto_telefono}</a></Dato>
-                <Dato titulo="Giro">{s.giro}</Dato>
-                <Dato titulo="Dirección">{[s.direccion, s.comuna, s.region].filter(Boolean).join(", ")}</Dato>
-                <Dato titulo="Sucursales">{s.sucursales}</Dato>
-                <Dato titulo="¿Ya compra en Amsodent?">{s.ya_compra == null ? "" : s.ya_compra ? "Sí" : "Todavía no"}</Dato>
-                <Dato titulo="Compra mensual de insumos">{nombreCompra(s.compra_mensual)}</Dato>
-                <Dato titulo="Quiere usar el portal para">{(s.intereses || []).map(nombreInteres).filter(Boolean).join(", ")}</Dato>
+                {!demo && <Dato titulo="Giro">{s.giro}</Dato>}
+                <Dato titulo={demo ? "Ubicación" : "Dirección"}>{[s.direccion, s.comuna, s.region].filter(Boolean).join(", ")}</Dato>
+                {!demo && (
+                  <>
+                    <Dato titulo="Sucursales">{s.sucursales}</Dato>
+                    <Dato titulo="¿Ya compra en Amsodent?">{s.ya_compra == null ? "" : s.ya_compra ? "Sí" : "Todavía no"}</Dato>
+                    <Dato titulo="Compra mensual de insumos">{nombreCompra(s.compra_mensual)}</Dato>
+                  </>
+                )}
+                <Dato titulo={demo ? "Le gustaría ver" : "Quiere usar el portal para"}>{(s.intereses || []).map(nombreInteres).filter(Boolean).join(", ")}</Dato>
                 {s.mensaje && <div style={{ gridColumn: "1 / -1" }}><Dato titulo="Mensaje"><span style={{ whiteSpace: "pre-wrap" }}>{s.mensaje}</span></Dato></div>}
                 {(s.resuelta_por || s.nota_interna) && (
                   <div style={{ gridColumn: "1 / -1" }}>

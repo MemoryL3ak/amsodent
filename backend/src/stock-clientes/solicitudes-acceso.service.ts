@@ -5,22 +5,28 @@ import {
   ESTADOS_SOLICITUD,
   LINK_AVISO_SOLICITUD,
   MAX_POR_IP_DIA,
+  MIGRACION_DEMO,
   MIGRACION_SOLICITUDES,
-  TIPO_AVISO_SOLICITUD,
+  TIPOS_AVISO_SOLICITUD,
+  claseDe,
   correoNoCoincide,
   esRobot,
   leerSolicitud,
   limpiarRut,
   mensajeSolicitud,
+  type ClaseSolicitud,
 } from './solicitudes-acceso';
 
 /* ── Solicitudes de acceso al portal del cliente (2026-12-22) ───────────────
    El formulario público deja la solicitud aquí y avisa en la campana de los
    administradores (que son quienes habilitan accesos). No se envía ningún
    correo: el de bienvenida sale cuando un administrador habilita el acceso.
-   A quien pide nunca se le dice si el RUT ya es cliente o ya tiene acceso. */
+   A quien pide nunca se le dice si el RUT ya es cliente o ya tiene acceso.
+   (2026-12-29) También llegan aquí las de «Solicitar demo gratis» (clase «demo»). */
 const TABLA = 'portal_solicitudes_acceso';
 const faltaTabla = (error: any) => !!error && (['42P01', 'PGRST205'].includes(String(error.code || '')) || /portal_solicitudes_acceso.*(does not exist|schema cache)/i.test(String(error.message || '')));
+/* La columna «clase» llegó después que la tabla (20261229_portal_solicitudes_demo). */
+const faltaClase = (error: any) => !!error && ['42703', 'PGRST204'].includes(String(error.code || '')) && /clase/i.test(String(error.message || ''));
 const RESPUESTA = { ok: true };
 
 @Injectable()
@@ -36,6 +42,7 @@ export class SolicitudesAccesoService {
   /** Público: lo que llega del formulario. */
   async crear(body: any, ip: string | null, userAgent: string | null) {
     if (esRobot(body)) return RESPUESTA; // se descarta sin decirle nada al robot
+    const clase = claseDe(body?.clase);
     let s: ReturnType<typeof leerSolicitud>;
     try {
       s = leerSolicitud(body);
@@ -52,32 +59,33 @@ export class SolicitudesAccesoService {
     }
 
     // La misma persona que vuelve a enviar corrige su solicitud pendiente: no se duplica ni se avisa de nuevo.
-    const previa = await this.db.from(TABLA).select('id').eq('rut', s.rut).eq('contacto_email', s.contacto_email).eq('estado', 'pendiente').order('id', { ascending: false }).limit(1);
+    // Pedir una demo y pedir acceso son cosas distintas: cada una queda en su propia fila.
+    const previa = await this.db.from(TABLA).select('*').eq('rut', s.rut).eq('contacto_email', s.contacto_email).eq('estado', 'pendiente').order('id', { ascending: false }).limit(10);
     if (previa.error) throw this.errorDe(previa.error);
     const ahora = new Date().toISOString();
     const origen = { ip_address: ip, user_agent: userAgent ? userAgent.slice(0, 400) : null };
-    const id = previa.data?.[0]?.id;
+    const id = ((previa.data || []) as any[]).find((p) => claseDe(p.clase) === clase)?.id;
     if (id) {
       const { error } = await this.db.from(TABLA).update({ ...s, ...origen, updated_at: ahora }).eq('id', id);
       if (error) throw this.errorDe(error);
       return RESPUESTA;
     }
-    const { data: nueva, error } = await this.db.from(TABLA).insert({ ...s, ...origen }).select('id').single();
+    const { data: nueva, error } = await this.db.from(TABLA).insert({ ...s, ...origen, ...(clase === 'demo' ? { clase } : {}) }).select('id').single();
     if (error) throw this.errorDe(error);
-    await this.avisar(Number(nueva.id), s).catch((e) => this.log.warn(`Solicitud ${nueva.id}: no se pudo avisar en la campana (${e?.message || e}).`));
+    await this.avisar(Number(nueva.id), s, clase).catch((e) => this.log.warn(`Solicitud ${nueva.id}: no se pudo avisar en la campana (${e?.message || e}).`));
     return RESPUESTA;
   }
 
   private errorDe(error: any) {
-    if (faltaTabla(error)) {
-      this.log.error(MIGRACION_SOLICITUDES);
+    if (faltaTabla(error) || faltaClase(error)) {
+      this.log.error(faltaClase(error) ? MIGRACION_DEMO : MIGRACION_SOLICITUDES);
       return new HttpException('El formulario todavía no está disponible. Escríbanos por correo y le ayudamos.', HttpStatus.SERVICE_UNAVAILABLE);
     }
     this.log.error(`Solicitudes de acceso: ${error?.message || error}`);
     return new BadRequestException('No pudimos registrar su solicitud. Inténtelo de nuevo en unos minutos.');
   }
 
-  private async avisar(id: number, s: ReturnType<typeof leerSolicitud>) {
+  private async avisar(id: number, s: ReturnType<typeof leerSolicitud>, clase: ClaseSolicitud) {
     const [{ data: perfiles }, clientes] = await Promise.all([this.db.from('profiles').select('email, rol'), this.clientesPorRut([s.rut])]);
     const admins = [
       ...new Set(
@@ -91,8 +99,8 @@ export class SolicitudesAccesoService {
     const { error } = await this.db.from('notificaciones').insert(
       admins.map((user_email) => ({
         user_email,
-        tipo: TIPO_AVISO_SOLICITUD,
-        mensaje: mensajeSolicitud(s, clientes.has(s.rut)),
+        tipo: TIPOS_AVISO_SOLICITUD[clase],
+        mensaje: mensajeSolicitud(s, clientes.has(s.rut), clase),
         link: LINK_AVISO_SOLICITUD,
         metadata: { solicitud_id: id, rut: s.rut },
       })),
@@ -133,7 +141,7 @@ export class SolicitudesAccesoService {
     const solicitudes = filas
       .map(({ ip_address: _ip, user_agent: _ua, ...f }) => {
         const cliente = clientes.get(f.rut) || null;
-        return { ...f, cliente, acceso: accesos.get(f.rut) || null, correo_distinto: !!cliente && correoNoCoincide(f.contacto_email, cliente.email) };
+        return { ...f, clase: claseDe(f.clase), cliente, acceso: accesos.get(f.rut) || null, correo_distinto: !!cliente && correoNoCoincide(f.contacto_email, cliente.email) };
       })
       .sort((a, b) => Number(b.estado === 'pendiente') - Number(a.estado === 'pendiente'));
     return { listo: true, solicitudes };

@@ -61,7 +61,7 @@ import { celdaFecha, celdaMonto, descargarExcel, descargarReportePDF } from "../
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
 import { CUENTA_VACIA, calcularCuentas, dedupFacturas, estadoDeFactura, plazoDias } from "../lib/cuentasFacturas";
 import CampoFecha from "../components/ui/CampoFecha";
-import { RUTA_SOLICITAR_ACCESO } from "../lib/solicitudAccesoPortal";
+import { RUTA_SOLICITAR_ACCESO, RUTA_SOLICITAR_DEMO } from "../lib/solicitudAccesoPortal";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 const TOKEN_KEY = "portal_stock_token";
@@ -997,6 +997,10 @@ function PantallaLogin({ onLogin, setToast }) {
           <div style={styles.solicitarAcceso}>
             ¿Su empresa aún no tiene acceso?{" "}
             <a href={RUTA_SOLICITAR_ACCESO} style={styles.solicitarAccesoLink}>Solicitar acceso</a>
+            {/* (2026-12-29) Pedido de Ariel: botón de la demo, con su formulario. */}
+            <a href={RUTA_SOLICITAR_DEMO} style={styles.solicitarDemoBtn} className="login-demo-btn">
+              <CalendarPlus size={16} aria-hidden /> Solicitar demo gratis
+            </a>
           </div>
 
           {mostrarRecuperar && (
@@ -10870,6 +10874,20 @@ const styles = {
     color: "#475569",
     position: "relative",
   },
+  solicitarDemoBtn: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 12,
+    padding: "11px 16px",
+    border: `1.5px solid ${TEAL}`,
+    borderRadius: 10,
+    color: TEAL,
+    fontSize: 14,
+    fontWeight: 700,
+    textDecoration: "none",
+  },
   solicitarAccesoLink: { color: TEAL, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 3 },
   modalOverlay: {
     position: "fixed",
@@ -11272,6 +11290,10 @@ function Estilos() {
         transform: translateY(-1px);
         box-shadow: 0 6px 18px rgba(15,118,110,.30);
       }
+
+      .login-demo-btn { background: #fff; transition: background .15s ease; }
+      .login-demo-btn:hover { background: #f0fdfa; }
+      .login-demo-btn:focus-visible { outline: 3px solid rgba(15,118,110,.3); outline-offset: 2px; }
 
       .btn-guardar-shine {
         position: relative;
