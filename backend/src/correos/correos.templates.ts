@@ -1086,3 +1086,54 @@ export function plantillaQuiebreStock(datos: DatosQuiebreStock): PlantillaResult
     }),
   };
 }
+
+/* (2026-12-29) Portal del cliente → «Solicitar demo gratis». Pedido de Ariel:
+   lo que llega del formulario se reenvía por correo a quienes coordinan la demo. */
+export type DatosSolicitudDemo = {
+  rutFmt: string;
+  razonSocial: string;
+  tipo: string;
+  comuna: string;
+  region: string;
+  contactoNombre: string;
+  contactoCargo?: string | null;
+  contactoEmail: string;
+  contactoTelefono: string;
+  intereses: string[];
+  mensaje?: string | null;
+  /** null = no se pudo revisar. */
+  esCliente: boolean | null;
+  /** La misma persona volvió a enviar el formulario con otros datos. */
+  corregida?: boolean;
+  urlBandeja?: string;
+};
+
+export function plantillaSolicitudDemo(datos: DatosSolicitudDemo): PlantillaResultado {
+  const filas = [
+    filaDato('🏢', 'Empresa', datos.razonSocial),
+    filaDato('🪪', 'RUT', datos.rutFmt),
+    datos.esCliente === null ? '' : filaDato('📇', 'En Clientes', datos.esCliente ? 'Ya es cliente' : 'Todavía no'),
+    filaDato('🦷', 'Tipo', datos.tipo),
+    filaDato('📍', 'Ubicación', [datos.comuna, datos.region].filter(Boolean).join(', '), true),
+  ];
+  const contacto = [
+    filaDato('👤', 'Nombre', [datos.contactoNombre, datos.contactoCargo].filter(Boolean).join(' · ')),
+    filaDatoLink('✉️', 'Correo', datos.contactoEmail, `mailto:${datos.contactoEmail}`),
+    filaDatoLink('📞', 'Teléfono', datos.contactoTelefono, `tel:${datos.contactoTelefono.replace(/[^\d+]/g, '')}`, true),
+  ];
+  const contenido = `
+    ${insignia('🗓️')}
+    ${titulo(datos.corregida ? 'Solicitud de demo corregida' : 'Nueva solicitud de demo', `${datos.razonSocial} quiere conocer el portal del cliente.`)}
+    ${datos.corregida ? `<p style="margin:0 0 18px;color:${C.suave};">La misma persona volvió a enviar el formulario con otros datos. Estos son los vigentes.</p>` : ''}
+    ${tarjetaDatos('Contacto', contacto.join(''))}
+    ${tarjetaDatos('Empresa', filas.join(''))}
+    ${datos.intereses.length ? `${etiquetaSeccion('Le gustaría ver')}<p style="margin:4px 0 18px;">${datos.intereses.map(escapeHtml).join('<br/>')}</p>` : ''}
+    ${datos.mensaje ? `${etiquetaSeccion('Mensaje')}<p style="margin:4px 0 22px;">${escapeHtml(datos.mensaje).replace(/\n/g, '<br/>')}</p>` : ''}
+    ${botonCta('Ver en la plataforma', String(datos.urlBandeja || ''))}
+    ${nota(`Si respondes este correo, le llega a <strong>${escapeHtml(datos.contactoEmail)}</strong>. Después de contactar a la persona, usa «Marcar atendida» en Acceso Portal Clientes.`)}
+  `;
+  return {
+    asunto: `${datos.corregida ? 'Demo del portal (datos corregidos)' : 'Solicitud de demo del portal'}: ${datos.razonSocial}`,
+    html: envolver({ preheader: `${datos.contactoNombre} · ${datos.contactoTelefono} · ${datos.contactoEmail}`, contenido }),
+  };
+}

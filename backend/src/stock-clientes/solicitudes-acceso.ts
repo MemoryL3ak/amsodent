@@ -44,6 +44,14 @@ export const LINK_AVISO_SOLICITUD = '/portal-accesos?tab=solicitudes';
 export const MIGRACION_SOLICITUDES = 'Falta aplicar la migración 20261222_portal_solicitudes_acceso.sql en Supabase.';
 export const MIGRACION_DEMO = 'Falta aplicar la migración 20261229_portal_solicitudes_demo.sql en Supabase.';
 
+/* (2026-12-29) Pedido de Ariel: cada solicitud de demo se reenvía por correo a
+   estas dos personas. DEMO_PORTAL_CORREOS (separados por coma) las reemplaza;
+   vacía, no se envía ningún correo. */
+const CORREOS_DEMO = 'jer.consorcio@gmail.com,lriquelme@amsodentmedical.cl';
+export const correosDemo = (valor: string | undefined = process.env.DEMO_PORTAL_CORREOS): string[] => [
+  ...new Set((valor ?? CORREOS_DEMO).split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => RE_EMAIL.test(e))),
+];
+
 /** Envíos que se aceptan desde una misma conexión en 24 horas. */
 export const MAX_POR_IP_DIA = 10;
 
@@ -132,6 +140,13 @@ export function leerSolicitud(body: any): SolicitudAcceso {
     mensaje: parrafos(body?.mensaje, 1500) || null,
     autoriza_datos: true,
   };
+}
+
+export const rutVisual = (rut: string) => `${rut.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}-${rut.slice(-1).toUpperCase()}`;
+
+/** ¿La persona reenvió el formulario con algún dato distinto? (Dos clics seguidos no son un cambio.) */
+export function cambioSolicitud(previa: any, s: SolicitudAcceso): boolean {
+  return Object.entries(s).some(([campo, valor]) => JSON.stringify(valor ?? null) !== JSON.stringify(previa?.[campo] ?? null));
 }
 
 /** Texto del aviso de la campana. */

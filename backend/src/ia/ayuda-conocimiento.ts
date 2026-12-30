@@ -1271,7 +1271,10 @@ DEMOS (29-12-2026): el ingreso del portal tiene el botón «Solicitar demo grati
 que abre /portal-cliente/solicitar-demo, un formulario más corto (RUT, razón
 social, tipo, región, comuna, contacto, qué le gustaría ver y mensaje). Llega a
 la misma pestaña «Solicitudes y demos» con la etiqueta «Demo» y avisa en la
-campana de los administradores; no envía correos. Se contacta a la persona y se
+campana de los administradores. Además se reenvía por correo a
+jer.consorcio@gmail.com y lriquelme@amsodentmedical.cl con todos los datos;
+responder ese correo le escribe a quien pidió la demo. A la persona no se le
+envía ningún correo automático. Se contacta a la persona y se
 usa «Marcar atendida»; desde la misma fila también se crea el cliente o se
 habilita su acceso. El filtro «Solo demos» las separa y «Enlace de demo» copia
 la dirección del formulario. Requiere la migración

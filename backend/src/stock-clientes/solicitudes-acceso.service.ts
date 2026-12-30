@@ -1,28 +1,36 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { esRolAdmin } from '../auth/permisos';
+import { MailingsService } from '../mailings/mailings.service';
+import { plantillaSolicitudDemo } from '../correos/correos.templates';
 import {
   ESTADOS_SOLICITUD,
+  INTERESES,
   LINK_AVISO_SOLICITUD,
   MAX_POR_IP_DIA,
   MIGRACION_DEMO,
   MIGRACION_SOLICITUDES,
   TIPOS_AVISO_SOLICITUD,
+  TIPOS_ESTABLECIMIENTO,
+  cambioSolicitud,
   claseDe,
   correoNoCoincide,
+  correosDemo,
   esRobot,
   leerSolicitud,
   limpiarRut,
   mensajeSolicitud,
+  rutVisual,
   type ClaseSolicitud,
 } from './solicitudes-acceso';
 
 /* ── Solicitudes de acceso al portal del cliente (2026-12-22) ───────────────
    El formulario público deja la solicitud aquí y avisa en la campana de los
-   administradores (que son quienes habilitan accesos). No se envía ningún
-   correo: el de bienvenida sale cuando un administrador habilita el acceso.
-   A quien pide nunca se le dice si el RUT ya es cliente o ya tiene acceso.
-   (2026-12-29) También llegan aquí las de «Solicitar demo gratis» (clase «demo»). */
+   administradores (que son quienes habilitan accesos). A quien pide no se le
+   envía ningún correo: el de bienvenida sale cuando un administrador habilita
+   el acceso. Nunca se le dice si el RUT ya es cliente o ya tiene acceso.
+   (2026-12-29) También llegan aquí las de «Solicitar demo gratis» (clase
+   «demo»), que además se reenvían por correo a correosDemo(). */
 const TABLA = 'portal_solicitudes_acceso';
 const faltaTabla = (error: any) => !!error && (['42P01', 'PGRST205'].includes(String(error.code || '')) || /portal_solicitudes_acceso.*(does not exist|schema cache)/i.test(String(error.message || '')));
 /* La columna «clase» llegó después que la tabla (20261229_portal_solicitudes_demo). */
@@ -33,7 +41,10 @@ const RESPUESTA = { ok: true };
 export class SolicitudesAccesoService {
   private readonly log = new Logger('SolicitudesAccesoPortal');
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly mailings: MailingsService,
+  ) {}
 
   private get db() {
     return this.supabase.getClient();
@@ -64,14 +75,17 @@ export class SolicitudesAccesoService {
     if (previa.error) throw this.errorDe(previa.error);
     const ahora = new Date().toISOString();
     const origen = { ip_address: ip, user_agent: userAgent ? userAgent.slice(0, 400) : null };
-    const id = ((previa.data || []) as any[]).find((p) => claseDe(p.clase) === clase)?.id;
-    if (id) {
-      const { error } = await this.db.from(TABLA).update({ ...s, ...origen, updated_at: ahora }).eq('id', id);
+    const anterior = ((previa.data || []) as any[]).find((p) => claseDe(p.clase) === clase);
+    if (anterior) {
+      const corregida = cambioSolicitud(anterior, s); // antes de guardar: después ya no se nota
+      const { error } = await this.db.from(TABLA).update({ ...s, ...origen, updated_at: ahora }).eq('id', anterior.id);
       if (error) throw this.errorDe(error);
+      if (clase === 'demo' && corregida) void this.reenviarDemo(Number(anterior.id), s, true);
       return RESPUESTA;
     }
     const { data: nueva, error } = await this.db.from(TABLA).insert({ ...s, ...origen, ...(clase === 'demo' ? { clase } : {}) }).select('id').single();
     if (error) throw this.errorDe(error);
+    if (clase === 'demo') void this.reenviarDemo(Number(nueva.id), s, false);
     await this.avisar(Number(nueva.id), s, clase).catch((e) => this.log.warn(`Solicitud ${nueva.id}: no se pudo avisar en la campana (${e?.message || e}).`));
     return RESPUESTA;
   }
@@ -106,6 +120,37 @@ export class SolicitudesAccesoService {
       })),
     );
     if (error) throw new Error(error.message);
+  }
+
+  /* Correo a quienes coordinan las demos. Va aparte de la respuesta: la persona
+     no espera al servidor de correo y, si el envío falla, la solicitud igual
+     queda en la bandeja y en la campana (la falla se ve en Monitoreo). */
+  private async reenviarDemo(id: number, s: ReturnType<typeof leerSolicitud>, corregida: boolean) {
+    try {
+      const [para, ...cc] = correosDemo();
+      if (!para) return;
+      const esCliente = await this.clientesPorRut([s.rut]).then((m) => m.has(s.rut), () => null);
+      const base = String(process.env.APP_PUBLIC_URL || process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+      const { asunto, html } = plantillaSolicitudDemo({
+        rutFmt: rutVisual(s.rut),
+        razonSocial: s.razon_social,
+        tipo: TIPOS_ESTABLECIMIENTO[s.tipo] || s.tipo,
+        comuna: s.comuna || '',
+        region: s.region || '',
+        contactoNombre: s.contacto_nombre,
+        contactoCargo: s.contacto_cargo,
+        contactoEmail: s.contacto_email,
+        contactoTelefono: s.contacto_telefono,
+        intereses: s.intereses.map((i) => INTERESES[i] || i),
+        mensaje: s.mensaje,
+        esCliente,
+        corregida,
+        urlBandeja: base ? `${base}${LINK_AVISO_SOLICITUD}` : '',
+      });
+      await this.mailings.enviarUno({ para, cc, asunto, cuerpoHtml: html, replyTo: s.contacto_email });
+    } catch (e: any) {
+      this.log.warn(`Solicitud ${id}: no se pudo reenviar la demo por correo (${e?.message || e}).`);
+    }
   }
 
   /* El maestro guarda el RUT escrito de varias formas: se comparan normalizados. */
