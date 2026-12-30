@@ -34,7 +34,11 @@ import CampoFecha from "../components/ui/CampoFecha";
    solo no queda como lote elegible en las guías.
    Un producto que llega en varios lotes va en varias líneas:
    «Otro lote» en la fila, o agregarlo de nuevo desde el buscador. Las guías
-   de despacho ofrecen después esos lotes en un listbox por producto. */
+   de despacho ofrecen después esos lotes en un listbox por producto.
+
+   (2026-12-30) Filtro por rango de fechas («agregar filtro rango de fecha en
+   esta sección recepción de stock»): Desde / Hasta sobre el día en que se
+   registró la recepción, el mismo de la primera columna. */
 
 const POR_PAGINA = 12;
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
@@ -49,6 +53,12 @@ const quien = (email) => String(email || "").split("@")[0] || "—";
 const soloNumero = (v) => String(v ?? "").replace(/[^\d.,]/g, "");
 const aNumero = (v) => Number(String(v ?? "").replace(/\./g, "").replace(",", ".")) || 0;
 const mesDe = (iso) => String(iso || "").slice(0, 7);
+/* Día local (AAAA-MM-DD) de una fecha con hora: el filtro compara los días que se ven en la tabla. */
+const diaLocal = (iso) => {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 let ultimoUid = 0;
 const nuevoUid = () => `l${Date.now().toString(36)}${(ultimoUid += 1)}`;
 const hoyIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -640,6 +650,8 @@ export default function RecepcionStock() {
   const [nueva, setNueva] = useState(false);
   const [q, setQ] = useState("");
   const [tipo, setTipo] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
   const [pagina, setPagina] = useState(1);
   const [abierta, setAbierta] = useState(null);
   const [editandoDoc, setEditandoDoc] = useState(null); // (2026-12-08) recepción cuyo documento se corrige
@@ -673,12 +685,12 @@ export default function RecepcionStock() {
     }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
-  useEffect(() => { setPagina(1); setAbierta(null); }, [q, tipo]);
+  useEffect(() => { setPagina(1); setAbierta(null); }, [q, tipo, desde, hasta]);
 
   const texto = sinTildes(q.trim());
   const filtradas = useMemo(
-    () => (recepciones || []).filter((r) => (!tipo || r.tipo_documento === tipo) && (!texto || sinTildes(`#${r.id} ${r.tipo_nombre} ${r.documento_numero || ""} ${r.proveedor} ${r.sucursal} ${r.usuario_email} ${r.nota} ${r.lineas.map((l) => `${l.sku} ${l.nombre} ${l.lote || ""}`).join(" ")}`).includes(texto))),
-    [recepciones, tipo, texto],
+    () => (recepciones || []).filter((r) => (!tipo || r.tipo_documento === tipo) && (!desde || diaLocal(r.created_at) >= desde) && (!hasta || diaLocal(r.created_at) <= hasta) && (!texto || sinTildes(`#${r.id} ${r.tipo_nombre} ${r.documento_numero || ""} ${r.proveedor} ${r.sucursal} ${r.usuario_email} ${r.nota} ${r.lineas.map((l) => `${l.sku} ${l.nombre} ${l.lote || ""}`).join(" ")}`).includes(texto))),
+    [recepciones, tipo, desde, hasta, texto],
   );
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtradas.length / POR_PAGINA)));
   const visibles = filtradas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
@@ -838,8 +850,16 @@ export default function RecepcionStock() {
           <label className="filter-label">Documento</label>
           <DropdownSelect value={tipo} onChange={setTipo} minWidth={200} style={{ width: "100%" }} options={[{ value: "", label: "Todos" }, ...(contexto?.tipos || []).map((t) => ({ value: t.clave, label: t.nombre }))]} />
         </div>
+        <div className="filter-field" style={{ flex: "0 1 auto", minWidth: 0 }}>
+          <label className="filter-label">Recibidas entre</label>
+          <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ width: 142 }}><DateFilter value={desde} onChange={setDesde} placeholder="Desde" maxDate={hasta ? new Date(`${hasta}T00:00:00`) : undefined} className="input campo-desde-recepcion" /></span>
+            <span style={{ fontSize: 12, color: "var(--text-muted)" }}>y</span>
+            <span style={{ width: 142 }}><DateFilter value={hasta} onChange={setHasta} placeholder="Hasta" minDate={desde ? new Date(`${desde}T00:00:00`) : undefined} className="input campo-hasta-recepcion" /></span>
+          </span>
+        </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto" }}>
-          <BotonLimpiarFiltros hay={!!q.trim() || !!tipo} onLimpiar={() => { setQ(""); setTipo(""); }} />
+          <BotonLimpiarFiltros hay={!!q.trim() || !!tipo || !!desde || !!hasta} onLimpiar={() => { setQ(""); setTipo(""); setDesde(""); setHasta(""); }} />
         </div>
       </div>
 
@@ -860,7 +880,7 @@ export default function RecepcionStock() {
             {recepciones === null && <tr><td colSpan={7} style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted)" }}>Cargando…</td></tr>}
             {recepciones !== null && filtradas.length === 0 && (
               <tr><td colSpan={7} style={{ textAlign: "center", padding: "40px 16px", color: "var(--text-muted)" }}>
-                {recepciones.length ? "Ninguna recepción calza con los filtros." : "Todavía no hay recepciones. Registra la primera con «Nueva recepción»."}
+                {recepciones.length ? (desde && hasta && desde > hasta ? "El rango de fechas está al revés: «desde» es posterior a «hasta»." : "Ninguna recepción calza con los filtros.") : "Todavía no hay recepciones. Registra la primera con «Nueva recepción»."}
               </td></tr>
             )}
             {visibles.map((r) => {

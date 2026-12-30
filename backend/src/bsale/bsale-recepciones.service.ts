@@ -625,25 +625,41 @@ export class BsaleRecepcionesService {
     return { ok: true, recepcion: await this.porId(recepcionId), avisos };
   }
 
-  /* Recepciones (registradas y fallidas), de la más nueva a la más antigua, con sus líneas. */
-  async listar(limite = 300) {
-    const { data, error } = await this.db
-      .from('recepciones_stock')
-      .select('*')
-      .neq('estado', 'en_proceso')
-      .order('id', { ascending: false })
-      .limit(Math.max(1, Math.min(Number(limite) || 300, 1000)));
-    if (error) {
-      if (this.sinTabla(error)) return { listo: false, mensaje: MIGRACION, recepciones: [] };
-      throw new BadRequestException(error.message);
+  /* Recepciones (registradas y fallidas), de la más nueva a la más antigua, con sus líneas.
+     (2026-12-30) Antes traía solo las últimas 300: con más que eso, el filtro por
+     fechas y los totales de la pantalla dejarían fuera las antiguas sin avisar.
+     Supabase entrega de a 1.000 filas, así que se pide por páginas (también las líneas). */
+  async listar(limite = 5000) {
+    const tope = Math.max(1, Math.min(Number(limite) || 5000, 5000));
+    const filas: any[] = [];
+    while (filas.length < tope) {
+      const pide = Math.min(1000, tope - filas.length);
+      const { data, error } = await this.db
+        .from('recepciones_stock')
+        .select('*')
+        .neq('estado', 'en_proceso')
+        .order('id', { ascending: false })
+        .range(filas.length, filas.length + pide - 1);
+      if (error) {
+        if (this.sinTabla(error)) return { listo: false, mensaje: MIGRACION, recepciones: [] };
+        throw new BadRequestException(error.message);
+      }
+      filas.push(...((data || []) as any[]));
+      if ((data || []).length < pide) break;
     }
-    const filas = (data || []) as any[];
     const ids = filas.map((r) => Number(r.id));
     const porRecepcion = new Map<number, any[]>();
     for (let i = 0; i < ids.length; i += 150) {
-      const { data: lin, error: e2 } = await this.db.from('recepcion_stock_lineas').select('*').in('recepcion_id', ids.slice(i, i + 150)).order('id', { ascending: true }).range(0, 9999);
-      if (e2) throw new BadRequestException(e2.message);
-      for (const l of (lin || []) as any[]) porRecepcion.set(Number(l.recepcion_id), [...(porRecepcion.get(Number(l.recepcion_id)) || []), l]);
+      for (let d = 0; ; d += 1000) {
+        const { data: lin, error: e2 } = await this.db.from('recepcion_stock_lineas').select('*').in('recepcion_id', ids.slice(i, i + 150)).order('id', { ascending: true }).range(d, d + 999);
+        if (e2) throw new BadRequestException(e2.message);
+        for (const l of (lin || []) as any[]) {
+          const lista = porRecepcion.get(Number(l.recepcion_id));
+          if (lista) lista.push(l);
+          else porRecepcion.set(Number(l.recepcion_id), [l]);
+        }
+        if ((lin || []).length < 1000) break;
+      }
     }
     return { listo: true, recepciones: filas.map((r) => this.vista(r, porRecepcion.get(Number(r.id)) || [])) };
   }

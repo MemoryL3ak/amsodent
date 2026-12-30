@@ -674,6 +674,10 @@ detalle, filtros, tarjetas del mes y Excel. Para mover stock entre sucursales
 propias se sigue usando Inventario → Traslados. Requiere la migración
 20261106_recepciones_stock. (Es distinto de la pestaña «Recepción» del portal
 del cliente, que carga el inventario propio de la clínica.)
+FILTRO POR FECHAS (desde el 30-12-2026): «Recibidas entre», Desde y Hasta (ambos
+incluidos), sobre el día en que se registró la recepción (no la fecha del
+documento). Se combina con el texto y el tipo de documento, y el Excel baja lo
+filtrado. Las tarjetas siguen mostrando el mes en curso.
 COSTO MAYOR AL DEL PRODUCTO (17-11-2026): si el costo neto de una línea es
 mayor que el costo que el producto tiene en el catálogo, la simulación lo avisa
 (con el alza en %) y, al registrar, el costo del producto NO cambia: queda por
