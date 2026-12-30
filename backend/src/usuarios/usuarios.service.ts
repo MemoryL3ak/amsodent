@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { olvidarBloqueados } from '../auth/bloqueados';
 import { olvidarPerfil } from '../auth/perfil-requerido';
+import { esSoloCalendario } from '../auth/solo-calendario';
 
 @Injectable()
 export class UsuariosService {
@@ -9,13 +10,13 @@ export class UsuariosService {
 
   constructor(private supabase: SupabaseService) {}
 
-  async getProfiles() {
+  async getProfiles(todos = false) {
     const { data, error } = await this.supabase.getClient()
       .from('profiles')
       .select('*')
       .order('nombre', { ascending: true });
     if (error) throw new BadRequestException(error.message);
-    return data;
+    return todos ? data : (data || []).filter((p: any) => !esSoloCalendario(p?.rol));
   }
 
   // Resuelve perfiles por correo. Desde el 2026-09-10 también matchea el
@@ -80,6 +81,8 @@ export class UsuariosService {
       }
       patch.email_alterno = e || null;
     }
+    // (2026-12-30) «Solo calendario» no combina con un perfil de permisos.
+    if (esSoloCalendario(patch.rol)) patch.permission_profile_id = null;
 
     const client = this.supabase.getClient();
 
@@ -158,6 +161,9 @@ export class UsuariosService {
           : error.message,
       );
     }
+
+    // El rol se recuerda unos minutos en el AuthGuard: que el nuevo rija de inmediato.
+    if (patch.rol !== undefined) olvidarPerfil(id);
 
     if (emailAnterior && patch.email) {
       await this.revincularCorreo(emailAnterior, patch.email);

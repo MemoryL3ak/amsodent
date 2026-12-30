@@ -25,7 +25,7 @@ export const MENSAJE_SIN_PERFIL =
 const TTL_CON_PERFIL_MS = 5 * 60_000;
 const TTL_SIN_PERFIL_MS = 15_000;
 const MAX_RECORDADOS = 5000;
-const conPerfil = new Map<string, number>();
+const conPerfil = new Map<string, { ts: number; rol: string }>();
 const sinPerfil = new Map<string, number>();
 
 /** El error que recibe quien entra con una cuenta que no es del equipo. */
@@ -38,7 +38,7 @@ export function errorSinPerfil() {
   });
 }
 
-/** Olvida lo recordado de una cuenta (al crearla o eliminarla). */
+/** Olvida lo recordado de una cuenta (al crearla, eliminarla o cambiarle el rol). */
 export function olvidarPerfil(userId?: string | null) {
   const id = String(userId || '').trim();
   if (!id) {
@@ -51,31 +51,35 @@ export function olvidarPerfil(userId?: string | null) {
 }
 
 /**
- * ¿Tiene perfil esta cuenta? Si la consulta falla (base caída o lenta) responde
- * que sí: el pedido seguirá su curso y fallará por lo que tenga que fallar, en
- * vez de dejar a todo el equipo afuera con un mensaje que no corresponde.
+ * ¿Tiene perfil esta cuenta, y con qué rol? Si la consulta falla (base caída o
+ * lenta) responde que sí, con el último rol que se le conoció: el pedido seguirá
+ * su curso y fallará por lo que tenga que fallar, en vez de dejar a todo el
+ * equipo afuera con un mensaje que no corresponde.
+ * (2026-12-30) El rol se usa para los usuarios «solo calendario»: al cambiarlo
+ * hay que llamar a olvidarPerfil, para que rija de inmediato.
  */
-export async function tienePerfil(client: any, userId: string): Promise<boolean> {
+export async function perfilDe(client: any, userId: string): Promise<{ existe: boolean; rol: string }> {
   const id = String(userId || '').trim();
-  if (!id) return false;
+  if (!id) return { existe: false, rol: '' };
   const ahora = Date.now();
 
   const visto = conPerfil.get(id);
-  if (visto && ahora - visto < TTL_CON_PERFIL_MS) return true;
+  if (visto && ahora - visto.ts < TTL_CON_PERFIL_MS) return { existe: true, rol: visto.rol };
   const negado = sinPerfil.get(id);
-  if (negado && ahora - negado < TTL_SIN_PERFIL_MS) return false;
+  if (negado && ahora - negado < TTL_SIN_PERFIL_MS) return { existe: false, rol: '' };
 
-  const { data, error } = await client.from('profiles').select('id').eq('id', id).maybeSingle();
-  if (error) return true;
+  const { data, error } = await client.from('profiles').select('id, rol').eq('id', id).maybeSingle();
+  if (error) return { existe: true, rol: visto?.rol || '' };
 
   if (data?.id) {
     sinPerfil.delete(id);
     if (conPerfil.size >= MAX_RECORDADOS) conPerfil.clear();
-    conPerfil.set(id, ahora);
-    return true;
+    const rol = String(data.rol || '').trim().toLowerCase();
+    conPerfil.set(id, { ts: ahora, rol });
+    return { existe: true, rol };
   }
   conPerfil.delete(id);
   if (sinPerfil.size >= MAX_RECORDADOS) sinPerfil.clear();
   sinPerfil.set(id, ahora);
-  return false;
+  return { existe: false, rol: '' };
 }

@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
+import { esSoloCalendario } from '../auth/solo-calendario';
 import { planFichasDesdeUsuarios } from './fichas-desde-usuarios';
 
 /* ============================================================================
@@ -228,7 +229,8 @@ export class RrhhService {
     if (usuarios.error) this.error(usuarios.error);
     if (fichas.error) this.error(fichas.error);
 
-    const plan = planFichasDesdeUsuarios(usuarios.data || [], (fichas.data || []) as any[]);
+    // (2026-12-30) Los usuarios «solo calendario» pueden ser externos: su ficha, si corresponde, se crea a mano.
+    const plan = planFichasDesdeUsuarios((usuarios.data || []).filter((u: any) => !esSoloCalendario(u?.rol)), (fichas.data || []) as any[]);
     const resumen = {
       usuarios: plan.length,
       crear: plan.filter((f) => f.accion === 'crear').length,

@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException, Optional } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
+import { esSoloCalendario } from '../auth/solo-calendario';
 import { BsaleClientesService, normalizarGiros, ResultadoGirosBsale } from '../bsale/bsale-clientes.service';
 
 /* (2026-10-16) Pedido de Ariel: "la condición de pago 30 días solamente la
@@ -202,6 +203,9 @@ export class ClientesService {
       if (!p) throw new BadRequestException(`No existe un usuario con el correo ${vendedor}.`);
       if (p.bloqueado === true) {
         throw new BadRequestException(`${p.nombre || vendedor} está bloqueado: no se le puede asignar cartera.`);
+      }
+      if (esSoloCalendario(p.rol)) {
+        throw new BadRequestException(`${p.nombre || vendedor} solo entra al calendario audiovisual: no se le puede asignar cartera.`);
       }
       nombre = String(p.nombre || '').trim() || vendedor;
     }

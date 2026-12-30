@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import { ROLES } from "../constants/roles";
+import { esSoloCalendario } from "../lib/soloCalendario";
 import Avatar from "./Avatar";
 import DropdownSelect from "./ui/DropdownSelect";
-
-const ROLES = [
-  { value: "admin",                label: "Administrador" },
-  { value: "jefe_ventas",          label: "Jefe de Ventas" },
-  { value: "jefe_ventas_especial", label: "Jefe de Ventas Especial" },
-  { value: "ventas",               label: "Ventas" },
-  { value: "ventas_especial",      label: "Ventas Especial" },
-  { value: "contabilidad",         label: "Contabilidad" },
-];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -34,6 +27,7 @@ export default function ModalEditarUsuario({ user, perfiles = [], close, onToast
   const [saving, setSaving] = useState(false);
   const [error,  setError]  = useState("");
 
+  const soloCalendario = esSoloCalendario(rol); // (2026-12-30) sin perfil de permisos ni marcaje
   const emailNuevo  = email.trim().toLowerCase();
   const cambiaEmail = emailNuevo !== emailOriginal;
   const alternoEfectivo = useMemo(() => {
@@ -113,7 +107,7 @@ export default function ModalEditarUsuario({ user, perfiles = [], close, onToast
       await api.put(`/usuarios/profiles/${user.id}`, {
         nombre: nombre.trim(),
         rol,
-        permission_profile_id: perfilId || null,
+        permission_profile_id: soloCalendario ? null : perfilId || null,
         email_alterno: alternoEfectivo || null,
         ...(cambiaEmail ? { email: emailNuevo } : {}),
       });
@@ -275,6 +269,11 @@ export default function ModalEditarUsuario({ user, perfiles = [], close, onToast
             </div>
           )}
 
+          {soloCalendario ? (
+            <div className="field-hint" style={{ margin: 0 }}>
+              Al iniciar sesión llega directo al calendario Audiovisual/RRSS. No ve el menú ni ningún otro módulo, así que no lleva perfil de permisos ni oficinas de marcaje.
+            </div>
+          ) : (<>
           <div className="field">
             <label className="field-label">Perfil de permisos</label>
             <DropdownSelect
@@ -327,6 +326,7 @@ export default function ModalEditarUsuario({ user, perfiles = [], close, onToast
               correos se conecta desde <strong>Mi Correo</strong>, no aquí.
             </div>
           </div>
+          </>)}
 
           {error && (
             <div style={{

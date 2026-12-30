@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import { Check, ChevronLeft, ChevronRight, Image, ListChecks, Plus, StickyNote } from "lucide-react";
 import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import DiaAudiovisual from "../components/audiovisual/DiaAudiovisual";
 import VentanaActividad from "../components/audiovisual/VentanaActividad";
+import { DERECHOS_COMPLETOS } from "../lib/soloCalendario";
 import { DIAS, TIPOS, esFecha, estadoDe, fechaLarga, horario, hoyLocal, nombreMes, rangoTexto, repartirSemana, semanasDelMes, sumarMeses, tipoDe } from "../lib/audiovisual";
 
 /* ── Audiovisual/RRSS (2026-12-22) ───────────────────────────────────────────
@@ -16,10 +17,14 @@ import { DIAS, TIPOS, esFecha, estadoDe, fechaLarga, horario, hoyLocal, nombreMe
    El calendario del mes, con una barra por actividad (las de varios días cruzan
    todos los suyos). Un clic en un día lo abre (?dia=AAAA-MM-DD, el enlace se
    puede compartir); un clic en una barra abre esa actividad. Al pie de cada día
-   se ve qué tiene anotado: pauta, observaciones e imágenes. */
+   se ve qué tiene anotado: pauta, observaciones e imágenes.
+
+   (2026-12-30) Quien entra «solo al calendario» (MarcoCalendario) puede tener
+   permiso solo para ver, o para ver y editar; ninguno de los dos elimina. */
 const FILAS = 3;
 
 export default function Audiovisual() {
+  const { editar, borrar } = useOutletContext()?.derechos || DERECHOS_COMPLETOS;
   const [params, setParams] = useSearchParams();
   const diaAbierto = esFecha(params.get("dia")) ? params.get("dia") : null;
   const hoy = hoyLocal();
@@ -80,13 +85,15 @@ export default function Audiovisual() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Audiovisual y RRSS</h1>
-          <p className="page-subtitle">Calendario de grabaciones, eventos y publicaciones. Abre un día para ver o anotar su pauta, observaciones e imágenes.</p>
+          <p className="page-subtitle">Calendario de grabaciones, eventos y publicaciones. Abre un día para {editar ? "ver o anotar" : "ver"} su pauta, observaciones e imágenes.</p>
         </div>
-        <div className="page-actions">
-          <button type="button" className="btn btn-primary" onClick={() => setVentana({ fecha: hoy.slice(0, 7) === mes ? hoy : `${mes}-01` })} disabled={!!bloqueo}>
-            <Plus size={15} /> Nueva actividad
-          </button>
-        </div>
+        {editar && (
+          <div className="page-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setVentana({ fecha: hoy.slice(0, 7) === mes ? hoy : `${mes}-01` })} disabled={!!bloqueo}>
+              <Plus size={15} /> Nueva actividad
+            </button>
+          </div>
+        )}
       </div>
 
       {bloqueo && <div className="av-aviso" role="alert">{bloqueo}</div>}
@@ -111,7 +118,7 @@ export default function Audiovisual() {
 
         <div className="av-nombres" aria-hidden="true">{DIAS.map((d) => <span key={d}><b>{d.slice(0, 3)}</b><em>{d.slice(3)}</em></span>)}</div>
         {semanas.map((semana) => (
-          <Semana key={semana[0]} semana={semana} mes={mes} hoy={hoy} actividades={visibles} dias={datos?.dias || {}} onDia={abrirDia} onActividad={(actividad) => setVentana({ actividad })} />
+          <Semana key={semana[0]} semana={semana} mes={mes} hoy={hoy} actividades={visibles} dias={datos?.dias || {}} onDia={abrirDia} onActividad={(actividad, fecha) => (editar ? setVentana({ actividad }) : abrirDia(fecha))} />
         ))}
       </section>
 
@@ -132,6 +139,8 @@ export default function Audiovisual() {
           fecha={diaAbierto}
           version={version}
           equipo={equipo}
+          editar={editar}
+          borrar={borrar}
           onIrA={abrirDia}
           onCerrar={() => abrirDia(null)}
           onCambio={cargar}
@@ -144,6 +153,7 @@ export default function Audiovisual() {
           actividad={ventana.actividad}
           fecha={ventana.fecha}
           equipo={equipo}
+          borrar={borrar}
           onCerrar={() => setVentana(null)}
           onGuardada={guardada}
           onCambio={() => { cargar(); setVersion((v) => v + 1); }}
@@ -192,7 +202,7 @@ function Semana({ semana, mes, hoy, actividades, dias, onDia, onActividad }) {
             className={`av-barra-act ${a.estado}${sigueAntes ? " antes" : ""}${sigueDespues ? " despues" : ""}`}
             style={{ gridColumn: `${col + 1} / span ${span}`, gridRow: fila + 2, "--av-color": t.color, "--av-fondo": t.fondo }}
             title={`${a.titulo}\n${t.label} · ${estadoDe(a.estado).label}\n${rangoTexto(a)} · ${horario(a)}${a.lugar ? `\n${a.lugar}` : ""}`}
-            onClick={() => onActividad(a)}
+            onClick={() => onActividad(a, semana[col])}
           >
             {a.estado === "realizada" && <Check size={12} aria-label="Realizada" />}
             {a.hora_inicio && !sigueAntes && <em>{a.hora_inicio}</em>}

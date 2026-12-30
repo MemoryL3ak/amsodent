@@ -13,9 +13,11 @@ import { AdminGuard } from '../auth/admin.guard';
 export class UsuariosController {
   constructor(private usuariosService: UsuariosService) {}
 
+  // (2026-12-30) Sin los usuarios «solo calendario», que no son vendedores ni se
+  // les asigna nada. `?todos=1` los incluye (Usuarios y Monitoreo de Usuarios).
   @Get('profiles')
-  getProfiles() {
-    return this.usuariosService.getProfiles();
+  getProfiles(@Query('todos') todos?: string) {
+    return this.usuariosService.getProfiles(todos === '1');
   }
 
   @Post('profiles/by-emails')

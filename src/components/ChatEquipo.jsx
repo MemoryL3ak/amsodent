@@ -35,6 +35,7 @@ import { supabase } from "../lib/supabase";
 import { api } from "../lib/api";
 import { replicarEnWhatsApp } from "../lib/chatWhatsapp";
 import useAuth from "../hooks/useAuth";
+import { esSoloCalendario } from "../lib/soloCalendario";
 
 /* ── Paleta profesional ──────────────────────────────────────────────── */
 const TEAL = "#0f766e";
@@ -430,7 +431,7 @@ export default function ChatEquipo({ onLicitacionRegistrada }) {
       setMiembrosPorSala(mapaMiembros);
       setLeidoHastaPorSala(mapaLeido);
       setNoLeidasPorSala(mapaNoLeidas);
-      setPerfiles(pf || []);
+      setPerfiles((pf || []).filter((p) => !esSoloCalendario(p.rol))); // (2026-12-30) esos no entran al chat
       const general = salasData.find((s) => s.es_general) || salasData[0];
       setSalaActivaId(general?.id || null);
       setCargandoSalas(false);

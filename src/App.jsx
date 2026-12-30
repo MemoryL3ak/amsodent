@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
-import SidebarLayout from "./components/SidebarLayout";
+import MarcoPlataforma from "./components/MarcoPlataforma";
 import { UnsavedChangesProvider } from "./context/UnsavedChangesContext";
 
 // AUTH
@@ -161,7 +161,7 @@ export default function App() {
           element={
             <ProtectedRoute>
               <UnsavedChangesProvider>
-                <SidebarLayout />
+                <MarcoPlataforma />
               </UnsavedChangesProvider>
             </ProtectedRoute>
           }

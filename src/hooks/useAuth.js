@@ -47,6 +47,18 @@ function borrarCache(uid) {
   } catch { /* */ }
 }
 
+/* (2026-12-30) Rol del usuario guardado en este navegador, sin esperar al
+   servidor. Si hay más de uno guardado no se adivina: null. Sirve para elegir el
+   marco de la plataforma (MarcoPlataforma); los permisos siempre los da el servidor. */
+export function rolGuardado() {
+  try {
+    const claves = Object.keys(localStorage).filter((k) => k.startsWith("amsodent.perfil."));
+    return claves.length === 1 ? JSON.parse(localStorage.getItem(claves[0]))?.rol || null : null;
+  } catch {
+    return null;
+  }
+}
+
 /* (2026-11-12) Solo el equipo interno. Si el servidor dice que la cuenta no
    tiene usuario (una cuenta de Google que no es del equipo, o un usuario que
    administración eliminó), se cierra la sesión y se vuelve al login con el

@@ -1,14 +1,8 @@
 import { useState } from "react";
 import { api } from "../lib/api";
-
-const ROLES = [
-  { value: "admin",                label: "Administrador" },
-  { value: "jefe_ventas",          label: "Jefe de Ventas" },
-  { value: "jefe_ventas_especial", label: "Jefe de Ventas Especial" },
-  { value: "ventas",               label: "Ventas" },
-  { value: "ventas_especial",      label: "Ventas Especial" },
-  { value: "contabilidad",         label: "Contabilidad" },
-];
+import { ROLES } from "../constants/roles";
+import { esSoloCalendario } from "../lib/soloCalendario";
+import DropdownSelect from "./ui/DropdownSelect";
 
 export default function ModalCrearUsuario({ abierto, cerrar, onSuccess, onToast }) {
   const [email,        setEmail]       = useState("");
@@ -99,8 +93,8 @@ export default function ModalCrearUsuario({ abierto, cerrar, onSuccess, onToast 
                 Usuario creado
               </h2>
               <p style={{ fontSize: "13.5px", color: "var(--text-muted)", margin: "0 0 24px", lineHeight: 1.5 }}>
-                Comparte estas credenciales con <strong style={{ color: "var(--text)" }}>{nombre}</strong>.<br />
-                Al iniciar sesión por primera vez se le pedirá cambiar la contraseña.
+                Comparte estas credenciales con <strong style={{ color: "var(--text)" }}>{nombre}</strong>.
+                {esSoloCalendario(rol) && <><br />Entra por el mismo inicio de sesión de la plataforma y llega directo al calendario audiovisual.</>}
               </p>
 
               {/* Credenciales */}
@@ -208,16 +202,8 @@ export default function ModalCrearUsuario({ abierto, cerrar, onSuccess, onToast 
 
               <div className="field">
                 <label className="field-label">Rol</label>
-                <select
-                  className="input"
-                  value={rol}
-                  onChange={(e) => setRol(e.target.value)}
-                  disabled={saving}
-                >
-                  {ROLES.map((r) => (
-                    <option key={r.value} value={r.value}>{r.label}</option>
-                  ))}
-                </select>
+                <DropdownSelect value={rol} onChange={setRol} options={ROLES} disabled={saving} minWidth={200} style={{ width: "100%" }} title="Rol" />
+                {esSoloCalendario(rol) && <div className="field-hint">Al iniciar sesión llega directo al calendario Audiovisual/RRSS. No ve el menú ni ningún otro módulo.</div>}
               </div>
 
               {error && (

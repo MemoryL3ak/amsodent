@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { esRolAdmin, permisosDeUsuario } from '../auth/permisos';
+import { esSoloCalendario } from '../auth/solo-calendario';
 import { variantesRutFicha } from '../bsale/bsale-giros';
 import { vendedorDeCartera } from '../stock-clientes/destinatarios-pedido';
 import { PedidosFlujoService } from '../stock-clientes/pedidos-flujo.service';
@@ -202,7 +203,7 @@ export class PostventaService {
     const { data: equipo } = await this.db.from('profiles').select('email, nombre, rol, bloqueado').order('nombre', { ascending: true }).limit(500);
     if (equipo?.length) {
       vendedores = (equipo as any[])
-        .filter((p) => p?.bloqueado !== true && correoValido(p?.email))
+        .filter((p) => p?.bloqueado !== true && correoValido(p?.email) && !esSoloCalendario(p?.rol))
         .map((p) => ({ email: correoValido(p.email) as string, nombre: String(p.nombre || '').trim() || String(p.email), rol: String(p.rol || '') }));
     }
     return {

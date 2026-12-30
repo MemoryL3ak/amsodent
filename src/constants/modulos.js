@@ -1,3 +1,5 @@
+import { esSoloCalendario } from "../lib/soloCalendario";
+
 // Catálogo de módulos permisionables (clave → etiqueta + grupo) para la UI de
 // perfiles, y un fallback de permisos por rol por si el backend no entrega
 // `permisos` (compatibilidad). El backend es la fuente principal.
@@ -139,6 +141,7 @@ export function esAdminRol(rol) {
 
 export function permisosFallback(rol) {
   if (esAdminRol(rol)) return [...MODULO_KEYS];
+  if (esSoloCalendario(rol)) return ["audiovisual"]; // (2026-12-30)
   const r = String(rol || "").trim().toLowerCase();
   // (2026-10-16) El inventario lo ven todos (igual que permisosEfectivos en el backend).
   return [...new Set([...(ROLE_DEFAULTS[r] || BASE), "inventario"])];

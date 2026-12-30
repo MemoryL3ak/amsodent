@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
+import { esSoloCalendario } from '../auth/solo-calendario';
 
 /* ── Alerta de actualización de precio de producto (2026-11-05) ──────────────
    Pedido de Ariel: "agregar alerta de actualización de precio producto".
@@ -133,8 +134,8 @@ export class PreciosCambiosService {
     const nuevos = [...porProducto.values()];
     if (!nuevos.length) return;
 
-    const { data: perfiles } = await this.db.from('profiles').select('email');
-    const destinatarios = [...new Set(((perfiles || []) as any[]).map((p) => String(p?.email || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+$/.test(e) && e !== usuario))];
+    const { data: perfiles } = await this.db.from('profiles').select('email, rol');
+    const destinatarios = [...new Set(((perfiles || []) as any[]).filter((p) => !esSoloCalendario(p?.rol)).map((p) => String(p?.email || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+$/.test(e) && e !== usuario))];
     if (!destinatarios.length) return;
 
     // Avisos sin leer de las últimas horas: se actualizan en vez de sumar otro.

@@ -13,11 +13,14 @@ import { ACEPTA_ARCHIVOS, MAX_ARCHIVO_MB, diasEntre, estadoDe, fechaLarga, formu
    pauta de grabación, observaciones, imágenes, etc.».
 
    Todo se guarda al momento, salvo las observaciones, que tienen su botón: si
-   quedan sin guardar, al cerrar o cambiar de día se pregunta. */
+   quedan sin guardar, al cerrar o cambiar de día se pregunta.
+
+   (2026-12-30) Sin `editar` el día se muestra solo para leer (se pueden abrir y
+   descargar los archivos); sin `borrar` no aparecen los botones de eliminar. */
 const puntoVacio = { hora: "", titulo: "", detalle: "" };
 const ordenar = (lista) => [...lista].sort((a, b) => String(a.hora || "99").localeCompare(String(b.hora || "99")) || a.id - b.id);
 
-export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar, onCambio, onNueva, onEditar }) {
+export default function DiaAudiovisual({ fecha, version, equipo, editar = true, borrar: puedeBorrar = true, onIrA, onCerrar, onCambio, onNueva, onEditar }) {
   const [dia, setDia] = useState(null);
   const [error, setError] = useState("");
   const [obs, setObs] = useState("");
@@ -185,9 +188,9 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
         role="dialog"
         aria-modal="true"
         aria-label={fechaLarga(fecha)}
-        onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setEncima(true); } }}
+        onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setEncima(editar); } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEncima(false); }}
-        onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setEncima(false); if (dia) subir(e.dataTransfer.files); }}
+        onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setEncima(false); if (dia && editar) subir(e.dataTransfer.files); }}
       >
         <header className="av-panel-cabeza">
           <button type="button" className="btn btn-secondary btn-sm av-icono" onClick={() => salir(() => onIrA(sumarDias(fecha, -1)))} aria-label="Día anterior"><ChevronLeft size={16} /></button>
@@ -205,7 +208,7 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
               <section className="av-seccion">
                 <div className="av-seccion-cabeza">
                   <h3>Actividades</h3>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={onNueva}><Plus size={14} /> Agregar actividad</button>
+                  {editar && <button type="button" className="btn btn-secondary btn-sm" onClick={onNueva}><Plus size={14} /> Agregar actividad</button>}
                 </div>
                 {dia.actividades.length === 0 && <p className="av-vacio">Sin actividades este día.</p>}
                 {dia.actividades.map((a) => {
@@ -225,7 +228,7 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
                         {a.detalle && <p className="av-texto">{a.detalle}</p>}
                       </div>
                       <span className={`badge ${estadoDe(a.estado).clase}`}>{estadoDe(a.estado).label}</span>
-                      <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => onEditar(a)} title="Editar la actividad" aria-label={`Editar ${a.titulo}`}><Pencil size={14} /></button>
+                      {editar && <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => onEditar(a)} title="Editar la actividad" aria-label={`Editar ${a.titulo}`}><Pencil size={14} /></button>}
                     </article>
                   );
                 })}
@@ -245,41 +248,45 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
                         </li>
                       ) : (
                         <li key={p.id} className={p.listo ? "listo" : ""}>
-                          <button type="button" role="checkbox" aria-checked={p.listo} className="av-check" onClick={() => marcar(p)} disabled={ocupado} aria-label={`${p.titulo}: marcar como ${p.listo ? "pendiente" : "listo"}`}>{p.listo && <Check size={13} strokeWidth={3} />}</button>
+                          {editar
+                            ? <button type="button" role="checkbox" aria-checked={p.listo} className="av-check" onClick={() => marcar(p)} disabled={ocupado} aria-label={`${p.titulo}: marcar como ${p.listo ? "pendiente" : "listo"}`}>{p.listo && <Check size={13} strokeWidth={3} />}</button>
+                            : <span role="checkbox" aria-checked={p.listo} aria-readonly="true" className="av-check" aria-label={p.listo ? "Listo" : "Pendiente"} title={p.listo ? "Listo" : "Pendiente"}>{p.listo && <Check size={13} strokeWidth={3} />}</span>}
                           <time>{p.hora || ""}</time>
                           <div>
                             <span className="av-punto">{p.titulo}</span>
                             {p.detalle && <p className="av-texto">{p.detalle}</p>}
                           </div>
-                          <span className="av-acciones">
+                          {editar && <span className="av-acciones">
                             <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setEditando({ id: p.id, hora: p.hora || "", titulo: p.titulo, detalle: p.detalle || "" })} disabled={ocupado} title="Editar" aria-label={`Editar ${p.titulo}`}><Pencil size={13} /></button>
-                            <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setBorrar({ que: "punto", item: p })} disabled={ocupado} title="Eliminar" aria-label={`Eliminar ${p.titulo}`}><Trash2 size={13} /></button>
-                          </span>
+                            {puedeBorrar && <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setBorrar({ que: "punto", item: p })} disabled={ocupado} title="Eliminar" aria-label={`Eliminar ${p.titulo}`}><Trash2 size={13} /></button>}
+                          </span>}
                         </li>
                       ),
                     )}
                   </ol>
                 )}
-                <FormPunto punto={nuevo} onPunto={setNuevo} onGuardar={agregarPunto} ocupado={ocupado} texto="Agregar" />
+                {editar && <FormPunto punto={nuevo} onPunto={setNuevo} onGuardar={agregarPunto} ocupado={ocupado} texto="Agregar" />}
+                {!editar && dia.pauta.length === 0 && <p className="av-vacio">Sin pauta este día.</p>}
               </section>
 
               <section className="av-seccion">
                 <div className="av-seccion-cabeza"><h3>Observaciones</h3></div>
-                <textarea className="input av-obs" rows={4} maxLength={8000} value={obs} onChange={(e) => setObs(e.target.value)} aria-label="Observaciones del día" />
+                {!editar && (dia.observaciones ? <p className="av-texto">{dia.observaciones}</p> : <p className="av-vacio">Sin observaciones este día.</p>)}
+                {editar && <textarea className="input av-obs" rows={4} maxLength={8000} value={obs} onChange={(e) => setObs(e.target.value)} aria-label="Observaciones del día" />}
                 <div className="av-obs-pie">
                   <span>{obsPendiente ? "Sin guardar" : dia.observaciones && dia.observaciones_por ? `Última edición: ${nombreDe(dia.observaciones_por)}` : ""}</span>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={guardarObs} disabled={!obsPendiente || guardandoObs}>{guardandoObs ? "Guardando…" : "Guardar observaciones"}</button>
+                  {editar && <button type="button" className="btn btn-primary btn-sm" onClick={guardarObs} disabled={!obsPendiente || guardandoObs}>{guardandoObs ? "Guardando…" : "Guardar observaciones"}</button>}
                 </div>
               </section>
 
               <section className={`av-seccion av-archivos${encima ? " encima" : ""}`}>
                 <div className="av-seccion-cabeza">
                   <h3>Imágenes, archivos y enlaces</h3>
-                  <div>
+                  {editar && <div>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEnlace(enlace ? null : { url: "", nombre: "" })} aria-expanded={!!enlace}><Link2 size={14} /> Agregar enlace</button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => inputRef.current?.click()} disabled={!!subida}><ImagePlus size={14} /> {subida ? `Subiendo ${Math.min(subida.hechos + 1, subida.total)} de ${subida.total}…` : "Subir imágenes o archivos"}</button>
                     <input ref={inputRef} type="file" multiple hidden accept={ACEPTA_ARCHIVOS} onChange={(e) => { const l = [...e.target.files]; e.target.value = ""; subir(l); }} />
-                  </div>
+                  </div>}
                 </div>
                 {enlace && (
                   <form className="av-enlace" onSubmit={agregarEnlace}>
@@ -288,8 +295,9 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
                     <button type="submit" className="btn btn-primary" disabled={!enlace.url.trim() || ocupado}>Agregar</button>
                   </form>
                 )}
-                {dia.archivos.length === 0 && !enlace && <p className="av-vacio">También puedes arrastrar los archivos hasta esta ventana. Hasta {MAX_ARCHIVO_MB} MB cada uno; un video más largo va como enlace.</p>}
-                <ListaArchivos archivos={dia.archivos} ocupado={ocupado} onVer={setViendo} onDescargar={descargar} onQuitar={(item) => setBorrar({ que: "archivo", item })} />
+                {dia.archivos.length === 0 && !editar && <p className="av-vacio">Sin imágenes ni archivos este día.</p>}
+                {dia.archivos.length === 0 && !enlace && editar && <p className="av-vacio">También puedes arrastrar los archivos hasta esta ventana. Hasta {MAX_ARCHIVO_MB} MB cada uno; un video más largo va como enlace.</p>}
+                <ListaArchivos archivos={dia.archivos} ocupado={ocupado} borrar={puedeBorrar} onVer={setViendo} onDescargar={descargar} onQuitar={(item) => setBorrar({ que: "archivo", item })} />
               </section>
             </>
           )}

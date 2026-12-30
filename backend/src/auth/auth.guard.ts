@@ -8,7 +8,8 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { estaBloqueado } from './bloqueados';
-import { errorSinPerfil, tienePerfil } from './perfil-requerido';
+import { errorSinPerfil, perfilDe } from './perfil-requerido';
+import { exigirRutaDelCalendario } from './solo-calendario';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -61,10 +62,15 @@ export class AuthGuard implements CanActivate {
 
     /* (2026-11-12) Solo el equipo interno: una cuenta sin perfil (p. ej. una
        cuenta de Google cualquiera que Supabase dejó entrar) no pasa. */
-    if (!(await tienePerfil(this.supabase.getClient(), user.id))) {
+    const perfil = await perfilDe(this.supabase.getClient(), user.id);
+    if (!perfil.existe) {
       this.logger.warn(`Cuenta sin perfil rechazada: ${user.email || user.id}`);
       throw errorSinPerfil();
     }
+
+    /* (2026-12-30) Un usuario «solo calendario» pasa únicamente a las rutas
+       abiertas para él (auth/solo-calendario.ts). */
+    exigirRutaDelCalendario(perfil.rol, context.getHandler());
 
     request.user = user;
     request.accessToken = token;

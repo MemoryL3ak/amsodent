@@ -4508,6 +4508,18 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .sol-acceso-detalle { margin: 10px 0 2px 24px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 18px; }
 .sol-acceso-paginas { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px; font-size: 12.5px; color: var(--text-soft, #475569); border-top: 1px solid var(--border); }
 
+/* ── Marco de quien entra solo al calendario audiovisual (2026-12-30) ── */
+.marco-cal { display: flex; flex-direction: column; min-height: 100vh; }
+.marco-cal .content { min-height: 0; padding-top: 0; } /* sin menú no hay botón que esquivar en el teléfono */
+.marco-cal-barra { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 10px 32px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.marco-cal-barra img { height: 34px; width: auto; }
+.marco-cal-barra span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; text-align: right; }
+.marco-cal-barra .btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; }
+/* Mismos márgenes laterales que .page, para que el logo calce con el calendario. */
+@media (max-width: 1440px) { .marco-cal-barra { padding-left: 24px; padding-right: 24px; } }
+@media (max-width: 1280px) { .marco-cal-barra { padding-left: 20px; padding-right: 20px; } }
+@media (max-width: 700px) { .marco-cal-barra { padding: 8px 14px; gap: 10px; } .marco-cal-barra img { height: 28px; } }
+
 /* ── Audiovisual/RRSS (2026-12-22): calendario del mes y ventana de cada día ── */
 .av-pagina .btn, .av-panel .btn, .av-ventana .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .av-pagina .btn:disabled, .av-panel .btn:disabled, .av-ventana .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -4599,6 +4611,7 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .av-pauta li.editando { background: var(--bg); padding: 10px; }
 .av-pauta li.editando form { flex: 1; }
 .av-check { flex-shrink: 0; display: grid; place-items: center; width: 19px; height: 19px; margin-top: 1px; padding: 0; border: 1.5px solid #94a3b8; border-radius: 5px; background: var(--surface); color: #fff; cursor: pointer; }
+span.av-check { cursor: default; }
 .av-check[aria-checked="true"] { border-color: var(--success); background: var(--success); }
 .av-acciones { display: inline-flex; gap: 4px; margin-top: -3px; }
 .av-acciones .av-icono.btn { width: 26px; height: 26px; }

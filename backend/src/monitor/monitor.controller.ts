@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { AbiertoASoloCalendario } from '../auth/solo-calendario';
 import { AdminGuard } from '../auth/admin.guard';
 import { MonitorService } from './monitor.service';
 import { CredencialesService } from './credenciales.service';
@@ -74,6 +75,7 @@ export class MonitorController {
   // Errores JS capturados en el navegador / app móvil. Requiere sesión para
   // que nadie externo pueda inundar la tabla.
   @Post('frontend')
+  @AbiertoASoloCalendario()
   @UseGuards(AuthGuard)
   frontend(
     @Req() req: any,

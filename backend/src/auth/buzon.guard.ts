@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { errorSinPerfil } from './perfil-requerido';
+import { exigirRutaDelCalendario } from './solo-calendario';
 
 // Valida token de "Mi Correo" (el buzón). El buzón está habilitado para TODOS
 // los roles: cada usuario conecta y ve su propia casilla. Solo se exige estar
@@ -49,6 +50,7 @@ export class BuzonGuard implements CanActivate {
     if (!perfil) throw errorSinPerfil();
 
     const rol = String(perfil?.rol || '').trim().toLowerCase();
+    exigirRutaDelCalendario(rol, context.getHandler()); // (2026-12-30) el correo no es para «solo calendario»
 
     request.user = user;
     request.userRol = rol;

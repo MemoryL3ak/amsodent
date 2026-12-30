@@ -1,3 +1,5 @@
+import { esSoloCalendario } from './solo-calendario';
+
 // Catálogo de módulos permisionables y los permisos por rol por defecto.
 // Si un usuario tiene un perfil de permisos asignado, se usan sus `permisos`;
 // si no, se derivan del rol con ROLE_DEFAULTS (comportamiento retrocompatible).
@@ -124,6 +126,10 @@ export const MODULOS: string[] = [
   'audiovisual',
 ];
 
+/* (2026-12-30) Lo único que tiene un usuario «solo calendario», sea cual sea el
+   perfil de permisos que le quede asignado (ver auth/solo-calendario.ts). */
+export const PERMISOS_SOLO_CALENDARIO = ['audiovisual'];
+
 // Módulos visibles para todos los roles autenticados (base comercial + comunicación).
 const BASE = [
   'cotizaciones',
@@ -183,6 +189,7 @@ export function cajaUsuario(): string {
    caja si es el usuario de la tienda. */
 export function permisosDeUsuario(rol: string | undefined, permisosPerfil: any, email?: string | null): string[] {
   const permisos = permisosEfectivos(rol, permisosPerfil);
+  if (esSoloCalendario(rol)) return permisos;
   const correo = String(email || '').trim().toLowerCase();
   return correo && correo === cajaUsuario() && !permisos.includes('caja') ? [...permisos, 'caja'] : permisos;
 }
@@ -199,6 +206,7 @@ export function soloVeProductos(rol: string | undefined, permisos: string[]): bo
 // Permisos efectivos de un usuario: perfil asignado o, en su defecto, por rol.
 export function permisosEfectivos(rol: string | undefined, permisosPerfil?: any): string[] {
   if (esRolAdmin(rol)) return [...MODULOS]; // admin ve todo
+  if (esSoloCalendario(rol)) return [...PERMISOS_SOLO_CALENDARIO];
   const propios = Array.isArray(permisosPerfil)
     ? permisosPerfil.filter((m) => typeof m === 'string')
     : ROLE_DEFAULTS[normRol(rol)] || [...BASE];

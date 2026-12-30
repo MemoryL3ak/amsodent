@@ -182,7 +182,7 @@ export default function MonitoreoUsuarios() {
     async function cargarProfiles() {
       setLoading(true);
       try {
-        const data = await api.get("/usuarios/profiles");
+        const data = await api.get("/usuarios/profiles?todos=1");
         if (mounted) setProfiles(data || []);
       } catch (e) {
         console.error("Error cargando profiles:", e);
