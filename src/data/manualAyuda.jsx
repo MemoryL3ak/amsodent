@@ -1131,7 +1131,7 @@ export const GRUPOS_MANUAL = [
         quien: "Administradores y quienes tengan «Audiovisual/RRSS» en su perfil de permisos",
         resumen: "Calendario de grabaciones, eventos y publicaciones, con la pauta, las observaciones y las imágenes de cada día.",
         pasos: [
-          { t: "Agrega la actividad", d: "«Nueva actividad»: título, tipo (grabación, evento, sesión de fotos, publicación en redes u otro) y fechas. Para varios días, cambia «Hasta». La hora, el lugar, el responsable y los participantes son opcionales. Ahí mismo puedes agregar imágenes, archivos y enlaces." },
+          { t: "Agrega la actividad", d: "«Nueva actividad»: título, tipo (grabación, Grabación Rebeca, evento, sesión de fotos, publicación en redes u otro) y fechas. Para varios días, cambia «Hasta». La hora, el lugar, el responsable y los participantes son opcionales. Ahí mismo puedes agregar imágenes, archivos y enlaces." },
           { t: "Abre el día", d: "Haz clic en el día del calendario. Se abre con sus actividades y todo lo anotado; con las flechas pasas al día anterior o al siguiente." },
           { t: "Arma la pauta de grabación", d: "Agrega cada punto con su hora (opcional), qué se graba y el detalle. Durante la grabación se van marcando como listos." },
           { t: "Anota y adjunta", d: "Escribe las observaciones y guárdalas con su botón. Sube imágenes y archivos (hasta 20 MB cada uno) o agrega enlaces, por ejemplo a un video en Drive." },

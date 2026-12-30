@@ -5,6 +5,7 @@
 
 export const TIPOS = [
   { value: "grabacion", label: "Grabación", color: "#0f766e", fondo: "#e0f5f3" },
+  { value: "grabacion_rebeca", label: "Grabación Rebeca", color: "#4d7c0f", fondo: "#edf6d9" },
   { value: "evento", label: "Evento", color: "#4338ca", fondo: "#e9e9fd" },
   { value: "fotos", label: "Sesión de fotos", color: "#a84a08", fondo: "#fdeedd" },
   { value: "publicacion", label: "Publicación en redes", color: "#be185d", fondo: "#fce7f1" },

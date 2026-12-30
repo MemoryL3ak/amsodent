@@ -11,8 +11,9 @@
 ============================================================================ */
 
 export const MIGRACION_AUDIOVISUAL = 'Falta aplicar la migración 20261222_audiovisual.sql en Supabase (módulo Audiovisual/RRSS).';
+export const MIGRACION_TIPOS = 'Falta aplicar la migración 20261230_audiovisual_tipo_grabacion_rebeca.sql en Supabase: sin ella no se puede guardar el tipo «Grabación Rebeca».';
 
-export const TIPOS = ['grabacion', 'evento', 'fotos', 'publicacion', 'otro'];
+export const TIPOS = ['grabacion', 'grabacion_rebeca', 'evento', 'fotos', 'publicacion', 'otro'];
 export const ESTADOS = ['planificada', 'realizada', 'cancelada'];
 
 /* Tope de un rango: evita el error de tipeo de un año por otro. */
@@ -47,6 +48,11 @@ export const esImagenVisible = (nombre: any): boolean => IMAGENES_VISIBLES.inclu
 
 export function sinTabla(error: any): boolean {
   return /(schema cache|does not exist|not find|PGRST205|PGRST204|42P01|42703)/i.test(`${error?.code} ${error?.message}`);
+}
+
+/* La base todavía no acepta un tipo que el servidor ya conoce. */
+export function tipoSinMigrar(error: any): boolean {
+  return /audiovisual_actividades_tipo_check/.test(String(error?.message || ''));
 }
 
 /* ── Fechas: siempre «AAAA-MM-DD», sin horas ni zona ──────────────────────── */

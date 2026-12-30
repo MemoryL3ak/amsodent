@@ -1504,8 +1504,8 @@ confirmación de asistencia.
 Calendario de grabaciones, eventos y publicaciones. Lo ven los administradores
 y quienes tengan «Audiovisual/RRSS» en su perfil de permisos (Usuarios →
 Perfiles); quien entra puede agregar, corregir y eliminar.
-ACTIVIDADES: «Nueva actividad» pide título, tipo (grabación, evento, sesión de
-fotos, publicación en redes, otro) y fechas «Desde» y «Hasta» (un día o un
+ACTIVIDADES: «Nueva actividad» pide título, tipo (grabación, Grabación Rebeca
+—desde el 30-12-2026—, evento, sesión de fotos, publicación en redes, otro) y fechas «Desde» y «Hasta» (un día o un
 rango, hasta 92 días). Opcionales: hora, lugar, responsable, participantes y
 descripción. Estado: planificada, realizada o cancelada. En el calendario, una
 de varios días es una barra que cruza todos los suyos; un clic en la barra la
