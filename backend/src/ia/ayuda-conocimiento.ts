@@ -1499,6 +1499,11 @@ rango, hasta 92 días). Opcionales: hora, lugar, responsable, participantes y
 descripción. Estado: planificada, realizada o cancelada. En el calendario, una
 de varios días es una barra que cruza todos los suyos; un clic en la barra la
 abre para editarla. Los botones de tipo filtran.
+ARCHIVOS DESDE LA ACTIVIDAD (desde el 29-12-2026): «Nueva actividad» y «Editar
+actividad» tienen al final «Imágenes, archivos y enlaces», con botones o
+arrastrando. Se suben al guardar («Cancelar» los descarta) y quedan en el día de
+la actividad; si dura varios días se elige en cuál («Día en que quedan»). Al
+editar se ven también los que ya tiene ese día y se pueden eliminar.
 ABRIR EL DÍA: clic en el día. Muestra sus actividades, la pauta de grabación
 (puntos con hora opcional, qué se graba y detalle, que se marcan como listos),
 las observaciones (se guardan con su botón) y las imágenes, archivos y enlaces.

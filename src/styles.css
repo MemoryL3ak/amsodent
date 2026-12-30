@@ -4633,6 +4633,12 @@ a.ayuda-ruta-chip:hover { background: var(--primary-mid); }
 .av-mover { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border: 1px solid var(--primary-mid); border-radius: 8px; background: var(--primary-light); font-size: 13px; cursor: pointer; }
 .av-mover input { margin-top: 3px; } .av-mover small { font-size: 12.5px; color: #475569; }
 
+.av-adjuntos { padding-top: 14px; border-top: 1px solid var(--border); }
+.av-adjuntos .av-imagenes, .av-adjuntos .av-otros { margin-bottom: 10px; }
+.av-adjuntos-dia { width: 220px; max-width: 100%; margin-bottom: 12px; }
+.av-imagenes li.pendiente > button:first-child { cursor: default; border-style: dashed; border-color: var(--primary); }
+.av-por-subir { position: absolute; left: 5px; bottom: 5px; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, .72); color: #fff; font-size: 11.5px; pointer-events: none; }
+.av-otro-pendiente { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text); }
 .av-visor { position: fixed; inset: 0; z-index: 12500; display: flex; align-items: center; justify-content: center; padding: 58px 64px 24px; background: rgba(8, 13, 24, .9); }
 .av-visor > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
 .av-visor header { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 10px 14px 10px 20px; font-size: 13.5px; color: #e2e8f0; }

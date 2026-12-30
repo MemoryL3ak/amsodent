@@ -104,6 +104,14 @@ export function revisarArchivo(f) {
 
 export const pesoTexto = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toLocaleString("es-CL", { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`);
 
+/* Lo que recibe POST /audiovisual/dias/:fecha/archivos: un archivo por petición. */
+export function formularioArchivo(file, miniatura) {
+  const fd = new FormData();
+  fd.append("archivo", file);
+  if (miniatura) fd.append("miniatura", miniatura, "miniatura.jpg");
+  return fd;
+}
+
 /* Versión liviana de una foto para la grilla (las del teléfono pesan varios MB).
    Si el navegador no puede leerla, se sube sin miniatura. */
 export async function hacerMiniatura(file, lado = 480) {

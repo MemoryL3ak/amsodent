@@ -1130,7 +1130,7 @@ export const GRUPOS_MANUAL = [
         quien: "Administradores y quienes tengan «Audiovisual/RRSS» en su perfil de permisos",
         resumen: "Calendario de grabaciones, eventos y publicaciones, con la pauta, las observaciones y las imágenes de cada día.",
         pasos: [
-          { t: "Agrega la actividad", d: "«Nueva actividad»: título, tipo (grabación, evento, sesión de fotos, publicación en redes u otro) y fechas. Para varios días, cambia «Hasta». La hora, el lugar, el responsable y los participantes son opcionales." },
+          { t: "Agrega la actividad", d: "«Nueva actividad»: título, tipo (grabación, evento, sesión de fotos, publicación en redes u otro) y fechas. Para varios días, cambia «Hasta». La hora, el lugar, el responsable y los participantes son opcionales. Ahí mismo puedes agregar imágenes, archivos y enlaces." },
           { t: "Abre el día", d: "Haz clic en el día del calendario. Se abre con sus actividades y todo lo anotado; con las flechas pasas al día anterior o al siguiente." },
           { t: "Arma la pauta de grabación", d: "Agrega cada punto con su hora (opcional), qué se graba y el detalle. Durante la grabación se van marcando como listos." },
           { t: "Anota y adjunta", d: "Escribe las observaciones y guárdalas con su botón. Sube imágenes y archivos (hasta 20 MB cada uno) o agrega enlaces, por ejemplo a un video en Drive." },
@@ -1139,6 +1139,7 @@ export const GRUPOS_MANUAL = [
           "En el calendario, una actividad de varios días es una barra que cruza todos los suyos. Al pie de cada día se ve lo anotado: puntos listos de la pauta, si tiene observaciones y cuántas imágenes, archivos o enlaces. Los botones de tipo filtran lo que se muestra.",
           "La pauta, las observaciones y las imágenes son del día, no de la actividad: dos actividades del mismo día las comparten, y eliminar una actividad no las borra.",
           "Al cambiar la fecha de una actividad, la casilla «Mover también la pauta, las observaciones y las imágenes» lleva lo anotado a la fecha nueva. Lo de un día que comparte con otra actividad se queda donde está y se avisa.",
+          "Imágenes, archivos y enlaces también desde la actividad (desde el 29-12-2026): al crearla o editarla se agregan con los botones o arrastrándolos, y se suben al guardar; «Cancelar» los descarta. Quedan en el día de la actividad, junto con los que se suben al abrir ese día; si dura varios días, se elige en cuál.",
           "Cada actividad tiene su estado: planificada, realizada o cancelada.",
           "Si dos personas escriben observaciones en el mismo día, la segunda recibe un aviso en vez de borrar lo de la primera.",
         ],
