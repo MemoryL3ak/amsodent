@@ -593,12 +593,17 @@ cotizaciones») entra y ve SOLO la pestaña «Cotizaciones» con las cotizacione
 en que es el vendedor; no ve compras, proveedores, consolidado ni quiebres. Cotizaciones ADJUDICADAS
 desde el 16-10-2026: por producto, lo cotizado, lo despachado en sus guías (de
 Bsale), lo que falta despachar y cuánto cubre el stock del inventario. El stock
-se reparte primero según lo que el usuario decidió con «Repartir stock» y, lo
-que nadie ha decidido, por orden de adjudicación (la más antigua primero). KPIs: cotizaciones
-por despachar (completas / parciales / sin stock), cobertura en % de unidades
+lo ASIGNA QUIEN COMPRA (desde el 30-12-2026): al desplegar una cotización, la
+columna «Asignado» se escribe (hasta lo que tiene por despachar y lo que queda
+de stock libre) y se guarda sola; «Stock» muestra lo libre y baja a la vez en
+todas las cotizaciones con ese producto. La plataforma ya no reparte nada por
+orden de adjudicación: el stock que llega queda libre hasta asignarlo, y lo que
+se despacha después descuenta de lo asignado. Los vendedores lo ven sin poder
+cambiarlo. KPIs: cotizaciones
+por despachar (completas / parciales / por asignar / sin stock), cobertura en % de unidades
 (anillo), unidades por comprar y valor estimado a costo neto. Pestaña
 «Cotizaciones»: una fila por cotización (cliente, vendedor, neto, fecha, con
-stock, faltan, barra de cobertura, estado con semáforo verde/ámbar/rojo) y al
+stock, faltan, barra de cobertura, estado con semáforo verde/ámbar/azul «Por asignar» —hay stock libre— /rojo) y al
 hacer clic el detalle por producto (cotizado, despachado, por despachar, stock,
 asignado, falta, costo neto —el del producto en el catálogo—, %); el número
 de la cotización abre su detalle en una pestaña nueva y el nombre de un
@@ -606,8 +611,8 @@ producto del catálogo abre Editar Producto en otra pestaña (el cruce con el
 catálogo es por SKU y, sin SKU, por nombre: un transitorio del catálogo también
 enlaza y trae su costo; solo lo que no está en el catálogo queda como texto y
 «sin costo»); «Expandir todo» y «Ver en Por comprar». Filtros: búsqueda,
-stock (por despachar, con faltantes, completo, parcial, sin stock, despachadas,
-todas), vendedor, orden y «Adjudicadas desde» (nunca antes del 16-10-2026).
+stock (por despachar, con faltantes, completo, parcial, por asignar, sin stock,
+despachadas, todas), vendedor, orden y «Adjudicadas desde» (nunca antes del 16-10-2026).
 Pestaña «Por comprar»: por SKU, falta, stock, costo, valor estimado, en qué
 cotizaciones, con totales al pie; los transitorios sin SKU y lo que no está en
 el catálogo siempre por comprar. «Exportar» baja la pestaña visible en CSV.
@@ -645,16 +650,24 @@ NOVEDADES nov 2026:
   con …») hasta gestionarlo con alguno; al cerrar una fila con pedidos
   compartidos pregunta si cerrarlos todos o solo los que son únicamente de
   ese proveedor. Avisa cuántos productos por comprar siguen sin proveedor.
-- «REPARTIR STOCK» (desde el 17-12-2026): en «Por comprar», si un producto
+  EDITAR EL CONSOLIDADO (desde el 30-12-2026): en el detalle de cada fila,
+  «Falta comprar» se puede SUBIR para pedir de más (debajo queda cuánto
+  faltaba; en los pendientes no baja de lo que falta) y el basurero ELIMINA la
+  línea: sale de la solicitud y del PDF, la cotización no cambia, y se recupera
+  con «Eliminadas» → «Restaurar». También en pedidos ya gestionados.
+  SIGUE A LA COTIZACIÓN (desde el 30-12-2026): si en la cotización cambian una
+  cantidad, eliminan una línea o deja de estar adjudicada, el Consolidado
+  pendiente se actualiza. Un pedido ya gestionado no cambia solo (ya se pidió):
+  la línea dice «Ya no está en la cotización» para decidir si se elimina.
+- «REPARTIR STOCK» (desde el 17-12-2026): lo mismo que «Asignado», de una vez
+  para todas las cotizaciones de un producto. En «Por comprar», si un producto
   tiene stock y más de una cotización lo necesita, la columna «Cotizaciones»
-  trae el botón «Repartir stock». Se indica cuántas unidades van a cada
-  cotización (nunca más de lo que tiene por despachar ni más que el stock) y
-  la ventana muestra antes de guardar cuánto recibe y cuánto le faltará a
-  cada una. Lo decidido se entrega primero; lo que quede sin decidir y el
-  stock que llegue después sigue por orden de adjudicación. Con decisión el
-  botón dice «Stock repartido»; «Volver al orden de adjudicación» la borra.
-  Si alguien dice que el stock «se va a la primera cotización», la respuesta
-  es usar «Repartir stock».
+  trae el botón: se indica cuántas unidades van a cada una (nunca más de lo que
+  tiene por despachar ni más que el stock) y la ventana muestra cuánto le
+  faltará. «Completar» le da lo que necesita; «Quitar asignaciones» deja libre
+  todo el stock del producto. Con algo asignado el botón dice «Stock repartido».
+  Si alguien dice que una cotización sale sin stock habiendo unidades, falta
+  asignárselas (estado «Por asignar»).
 - «DECLARAR QUIEBRE DE STOCK» (botón arriba): se elige un producto con despacho
   pendiente y, opcionalmente, motivo, fecha estimada de reposición y un
   documento de respaldo. Al declarar, el vendedor de cada cotización afectada

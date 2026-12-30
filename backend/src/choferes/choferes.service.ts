@@ -699,16 +699,22 @@ export class ChoferesService {
     if (numeros && !numeros.length) return { listo: true, pedidos: new Map() };
     const TOPE = 3000;
     // Los filtros van antes del orden y el rango (después ya no se pueden encadenar).
-    let q = this.client
-      .from('gestion_compras_pedidos_gestionados')
-      .select('licitacion_id, clave, sku, producto, cantidad, proveedor_id, gestionado_at, numero_pedido')
-      .eq('estado', 'gestionado')
-      .not('numero_pedido', 'is', null);
-    if (numeros) q = q.in('numero_pedido', numeros);
-    const { data, error } = await q
-      .order('numero_pedido', { ascending: false })
-      .order('id', { ascending: true })
-      .range(0, TOPE - 1);
+    const leer = (columnas: string) => {
+      let q = this.client
+        .from('gestion_compras_pedidos_gestionados')
+        .select(columnas)
+        .eq('estado', 'gestionado')
+        .not('numero_pedido', 'is', null);
+      if (numeros) q = q.in('numero_pedido', numeros);
+      return q
+        .order('numero_pedido', { ascending: false })
+        .order('id', { ascending: true })
+        .range(0, TOPE - 1);
+    };
+    const BASE = 'licitacion_id, clave, sku, producto, cantidad, proveedor_id, gestionado_at, numero_pedido';
+    // (2026-12-30) Con la cantidad editada en el Consolidado y sin las líneas eliminadas.
+    let { data, error } = await leer(`${BASE}, cantidad_compra, eliminado_at`);
+    if (error && /cantidad_compra|eliminado_at/i.test(String(error.message))) ({ data, error } = await leer(BASE));
     if (error) {
       if (faltaEsquema(error)) return { listo: false, pedidos: new Map() };
       throw new BadRequestException(error.message);

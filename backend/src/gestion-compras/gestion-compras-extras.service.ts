@@ -3,7 +3,8 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService } from '../mailings/mailings.service';
 import { plantillaQuiebreStock } from '../correos/correos.templates';
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
-import { Decisiones } from './reparto-stock';
+import { DecisionesGuardadas } from './reparto-stock';
+import type { EnCotizacion } from './consolidado';
 
 /* ============================================================================
    Gestión de compras: proveedores por producto y quiebres de stock (2026-11-06)
@@ -85,7 +86,18 @@ export type PedidoRegistrado = {
   created_at: string | null;
   gestionado_at: string | null;
   numero_pedido: number | null; // (2026-12-17) N° correlativo del cierre («Pedido Gestionado»)
+  // (2026-12-30) Edición de la línea en el Consolidado (migración 20261230_gestion_compras_edicion).
+  cantidad_compra: number | null; // lo que se decidió comprar; null = lo que falta (`cantidad`)
+  cantidad_compra_por: string | null;
+  cantidad_compra_at: string | null;
+  eliminado_at: string | null; // se quitó del Consolidado; null = vigente
+  eliminado_por: string | null;
+  // Cómo está hoy en su cotización (consolidado.ts); lo pone el resumen.
+  en_cotizacion?: EnCotizacion;
 };
+const SIN_EDICION = { cantidad_compra: null, cantidad_compra_por: null, cantidad_compra_at: null, eliminado_at: null, eliminado_por: null };
+const COLUMNAS_EDICION = 'cantidad_compra, cantidad_compra_por, cantidad_compra_at, eliminado_at, eliminado_por';
+const MIGRACION_EDICION = 'Falta aplicar la migración 20261230_gestion_compras_edicion.sql en Supabase (editar y eliminar líneas del Consolidado).';
 export type PedidoVivo = { licitacion_id: number; clave: string; sku: string; producto: string; cantidad: number; proveedor_ids: number[] };
 
 export type CotizacionAfectada = {
@@ -197,11 +209,19 @@ export class GestionComprasExtrasService {
      solo con «Pedido Gestionado». Sin ella, el consolidado sigue en vivo. */
   /* (2026-12-17) `numerado: true` = la migración 20261217_gestion_compras_numero_pedido
      está aplicada: cada cierre lleva su N° correlativo de pedido. */
-  async pedidosGestionados(): Promise<{ listo: boolean; registro: boolean; numerado: boolean; pedidos: PedidoRegistrado[] }> {
+  /* (2026-12-30) `edicion: true` = la migración 20261230_gestion_compras_edicion
+     está aplicada: la cantidad de una línea se edita y la línea se elimina. */
+  async pedidosGestionados(): Promise<{ listo: boolean; registro: boolean; numerado: boolean; edicion: boolean; pedidos: PedidoRegistrado[] }> {
     const leer = (columnas: string) => this.db.from('gestion_compras_pedidos_gestionados').select(columnas).order('id', { ascending: true }).range(0, 9999);
     let registro = true;
     let numerado = true;
-    let { data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at, numero_pedido');
+    let edicion = true;
+    const BASE = 'licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at, numero_pedido';
+    let { data, error } = await leer(`${BASE}, ${COLUMNAS_EDICION}`);
+    if (error && /cantidad_compra|eliminado_/i.test(String(error.message))) {
+      edicion = false;
+      ({ data, error } = await leer(BASE));
+    }
     if (error && /numero_pedido/i.test(String(error.message))) {
       numerado = false;
       ({ data, error } = await leer('licitacion_id, clave, sku, producto, cantidad, proveedor_id, proveedor_ids, estado, usuario_email, created_at, gestionado_at'));
@@ -213,12 +233,13 @@ export class GestionComprasExtrasService {
     }
     if (error) {
       if (!this.sinTabla(error)) this.logger.warn(`Gestión de compras: no se pudieron leer los pedidos gestionados: ${error.message}`);
-      return { listo: false, registro: false, numerado: false, pedidos: [] };
+      return { listo: false, registro: false, numerado: false, edicion: false, pedidos: [] };
     }
     return {
       listo: true,
       registro,
       numerado,
+      edicion: edicion && registro,
       pedidos: ((data || []) as any[]).map((f) => ({
         licitacion_id: Number(f.licitacion_id),
         clave: String(f.clave || ''),
@@ -232,13 +253,20 @@ export class GestionComprasExtrasService {
         created_at: f.created_at || null,
         gestionado_at: f.gestionado_at || (f.estado === 'pendiente' ? null : f.created_at || null),
         numero_pedido: f.numero_pedido != null ? Number(f.numero_pedido) : null,
+        cantidad_compra: f.cantidad_compra != null ? Number(f.cantidad_compra) : null,
+        cantidad_compra_por: f.cantidad_compra_por || null,
+        cantidad_compra_at: f.cantidad_compra_at || null,
+        eliminado_at: f.eliminado_at || null,
+        eliminado_por: f.eliminado_por || null,
       })),
     };
   }
 
   /* (2026-12-14) Registra los pedidos que hoy están en el consolidado: los
      nuevos quedan «pendiente»; de los pendientes se actualizan la cantidad
-     (la última que faltaba) y los proveedores. Los gestionados no se tocan. */
+     (la última que faltaba) y los proveedores. Los gestionados no se tocan.
+     (2026-12-30) Si lo que falta alcanza la cantidad editada a mano, la edición
+     ya no agrega nada y se quita: vuelve a mandar lo que falta. */
   async registrarPedidos(vivos: PedidoVivo[], existentes: PedidoRegistrado[]): Promise<PedidoRegistrado[]> {
     const porClave = new Map(existentes.map((p) => [`${p.licitacion_id}|${p.clave}`, p]));
     const nuevos: any[] = [];
@@ -251,15 +279,17 @@ export class GestionComprasExtrasService {
       }
       if (previo.estado !== 'pendiente') continue;
       const mismosProv = [...v.proveedor_ids].sort().join(',') === [...previo.proveedor_ids].sort().join(',');
-      if (previo.cantidad === v.cantidad && mismosProv) continue;
+      const edicionAlcanzada = previo.cantidad_compra != null && v.cantidad >= previo.cantidad_compra;
+      if (previo.cantidad === v.cantidad && mismosProv && !edicionAlcanzada) continue;
+      const sinEdicion = edicionAlcanzada ? { cantidad_compra: null, cantidad_compra_por: null, cantidad_compra_at: null } : {};
       const { error } = await this.db
         .from('gestion_compras_pedidos_gestionados')
-        .update({ cantidad: v.cantidad, proveedor_ids: v.proveedor_ids, actualizado_at: ahora })
+        .update({ cantidad: v.cantidad, proveedor_ids: v.proveedor_ids, ...sinEdicion, actualizado_at: ahora })
         .eq('licitacion_id', v.licitacion_id)
         .eq('clave', v.clave)
         .eq('estado', 'pendiente');
       if (error) this.logger.warn(`Gestión de compras: no se pudo actualizar el pedido ${v.licitacion_id}/${v.clave}: ${error.message}`);
-      else Object.assign(previo, { cantidad: v.cantidad, proveedor_ids: v.proveedor_ids });
+      else Object.assign(previo, { cantidad: v.cantidad, proveedor_ids: v.proveedor_ids, ...sinEdicion });
     }
     if (!nuevos.length) return existentes;
     // ignoreDuplicates: si dos pantallas registran a la vez, gana la primera y nada se pisa.
@@ -275,9 +305,86 @@ export class GestionComprasExtrasService {
       licitacion_id: Number(f.licitacion_id), clave: String(f.clave), sku: f.sku || null, producto: f.producto || null,
       cantidad: f.cantidad != null ? Number(f.cantidad) : null, proveedor_id: null,
       proveedor_ids: Array.isArray(f.proveedor_ids) ? f.proveedor_ids.map(Number) : [], estado: 'pendiente',
-      usuario_email: null, created_at: f.created_at || ahora, gestionado_at: null, numero_pedido: null,
+      usuario_email: null, created_at: f.created_at || ahora, gestionado_at: null, numero_pedido: null, ...SIN_EDICION,
     }));
     return [...existentes, ...agregados];
+  }
+
+  /* (2026-12-30) Un producto cotizado sin SKU que después lo recibió cambia de
+     clave (ver consolidado.ts): los proveedores elegidos y las líneas ya
+     registradas pasan a la clave nueva. Devuelven si se guardó; si no, todo
+     sigue como estaba y se reintenta en la próxima carga. */
+  async cambiarClaveProveedores(de: string, a: { clave: string; sku: string }): Promise<boolean> {
+    const { error } = await this.db.from('gestion_compras_proveedores').update({ clave: a.clave, sku: texto(a.sku, 80) || null }).eq('clave', de);
+    if (error) this.logger.warn(`Gestión de compras: los proveedores de ${de} no pasaron a ${a.clave}: ${error.message}`);
+    return !error;
+  }
+  async cambiarClaveLinea(licitacionId: number, de: string, a: { clave: string; sku: string }): Promise<boolean> {
+    const { error } = await this.db.from('gestion_compras_pedidos_gestionados').update({ clave: a.clave, sku: texto(a.sku, 80) || null }).eq('licitacion_id', licitacionId).eq('clave', de);
+    if (error) this.logger.warn(`Gestión de compras: la línea ${licitacionId}/${de} no pasó a ${a.clave}: ${error.message}`);
+    return !error;
+  }
+
+  /* La cotización ahora pide menos que lo registrado en una línea pendiente. */
+  async bajarCantidadLinea(licitacionId: number, clave: string, cantidad: number): Promise<boolean> {
+    const { error } = await this.db.from('gestion_compras_pedidos_gestionados').update({ cantidad, actualizado_at: new Date().toISOString() }).eq('licitacion_id', licitacionId).eq('clave', clave).eq('estado', 'pendiente');
+    if (error) this.logger.warn(`Gestión de compras: no se pudo ajustar la cantidad de ${licitacionId}/${clave}: ${error.message}`);
+    return !error;
+  }
+
+  /* Estado de unas cotizaciones (para las líneas cuya cotización no viene en el resumen). */
+  async estadosDeCotizaciones(ids: number[]): Promise<Map<number, string>> {
+    const estados = new Map<number, string>();
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data, error } = await this.db.from('licitaciones').select('id, estado').in('id', ids.slice(i, i + 150));
+      if (error) { this.logger.warn(`Gestión de compras: no se pudo leer el estado de las cotizaciones: ${error.message}`); break; }
+      for (const l of (data || []) as any[]) estados.set(Number(l.id), String(l.estado || ''));
+    }
+    return estados;
+  }
+
+  /* (2026-12-30) Pedido de Ariel: en el Consolidado, «editar la columna "Falta
+     comprar" para aumentar el valor y además eliminar una línea de producto».
+     Vale para las líneas pendientes y para las de un pedido ya gestionado.
+       · { cantidad }: lo que se va a comprar. En una pendiente no puede ser
+         menos de lo que falta; en una gestionada se corrige libremente (el
+         pedido al proveedor ya se hizo). `cantidad: null` vuelve a lo que falta.
+       · { eliminado: true | false }: quita la línea o la restaura. No cambia la
+         cotización: si el producto sigue faltando, sigue en «Por comprar».
+     `registro` = los datos de la línea, por si todavía no está registrada (se
+     le acaba de elegir proveedor y el resumen no se ha vuelto a pedir). */
+  async ajustarLinea(body: any, email: string) {
+    const licId = Number(body?.licitacion_id);
+    const clave = texto(body?.clave, 300);
+    if (!Number.isInteger(licId) || licId <= 0 || !clave) throw new BadRequestException('Falta la línea (cotización y producto).');
+    const { listo, edicion, pedidos: guardados } = await this.pedidosGestionados();
+    if (!listo || !edicion) throw new BadRequestException(MIGRACION_EDICION);
+    const esta = (p: PedidoRegistrado) => p.licitacion_id === licId && p.clave === clave;
+    let linea = guardados.find(esta);
+    if (!linea && Number(body?.registro?.cantidad) > 0) {
+      const proveedores = (Array.isArray(body.registro.proveedor_ids) ? body.registro.proveedor_ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+      linea = (await this.registrarPedidos([{ licitacion_id: licId, clave, sku: texto(body.registro.sku, 80), producto: texto(body.registro.producto, 300), cantidad: Number(body.registro.cantidad), proveedor_ids: proveedores }], guardados)).find(esta);
+    }
+    if (!linea) throw new BadRequestException('Esa línea ya no está en el Consolidado: actualiza la página.');
+    const ahora = new Date().toISOString();
+    let cambios: Partial<PedidoRegistrado>;
+    if (typeof body?.eliminado === 'boolean') {
+      cambios = body.eliminado ? { eliminado_at: ahora, eliminado_por: email || null } : { eliminado_at: null, eliminado_por: null };
+    } else {
+      if (linea.eliminado_at) throw new BadRequestException('Esa línea fue eliminada del Consolidado: restáurala antes de cambiar su cantidad.');
+      const falta = Number(linea.cantidad) || 0;
+      let cantidad: number | null = null;
+      if (body?.cantidad != null && body.cantidad !== '') {
+        cantidad = Number(body.cantidad);
+        if (!Number.isFinite(cantidad) || cantidad <= 0 || cantidad > 1_000_000) throw new BadRequestException('Escribe una cantidad mayor que cero.');
+        if (linea.estado === 'pendiente' && cantidad < falta) throw new BadRequestException(`A la cotización #${licId} le faltan ${falta.toLocaleString('es-CL')} de este producto: la cantidad a comprar no puede ser menor.`);
+        if (linea.estado === 'pendiente' && cantidad === falta) cantidad = null;
+      }
+      cambios = { cantidad_compra: cantidad, cantidad_compra_por: cantidad == null ? null : email || null, cantidad_compra_at: cantidad == null ? null : ahora };
+    }
+    const { error } = await this.db.from('gestion_compras_pedidos_gestionados').update({ ...cambios, actualizado_at: ahora }).eq('licitacion_id', licId).eq('clave', clave);
+    if (error) throw new BadRequestException(String(error.message || 'No se pudo guardar el cambio.'));
+    return { licitacion_id: licId, clave, ...cambios };
   }
 
   /* Marca (o desmarca) un pedido como gestionado. */
@@ -351,9 +458,12 @@ export class GestionComprasExtrasService {
       if (this.sinTabla(error)) throw new BadRequestException('Falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql en Supabase.');
       throw new BadRequestException(String(error?.message || 'No se pudo guardar.'));
     };
-    const { registro, numerado } = await this.pedidosGestionados();
+    const { registro, numerado, edicion, pedidos: guardados } = await this.pedidosGestionados();
     const ahora = new Date().toISOString();
     if (!gestionado) {
+      // (2026-12-30) Las líneas eliminadas de ese mismo cierre también vuelven a
+      // pendientes (siguen eliminadas): si se restauran, no reviven un pedido deshecho.
+      const cierres = [...new Set(guardados.filter((g) => g.estado === 'gestionado' && g.gestionado_at && vistos.has(`${g.licitacion_id}|${g.clave}`)).map((g) => String(g.gestionado_at)))];
       for (let i = 0; i < pedidos.length; i += 10) {
         const resultados = await Promise.all(
           pedidos.slice(i, i + 10).map((p) => {
@@ -365,6 +475,14 @@ export class GestionComprasExtrasService {
         );
         const fallo = resultados.find((r: any) => r?.error);
         if (fallo) sinMigracion((fallo as any).error);
+      }
+      if (edicion && cierres.length) {
+        const { error } = await this.db
+          .from('gestion_compras_pedidos_gestionados')
+          .update({ estado: 'pendiente', gestionado_at: null, usuario_email: null, proveedor_id: null, actualizado_at: ahora, ...(numerado ? { numero_pedido: null } : {}) })
+          .in('gestionado_at', cierres)
+          .not('eliminado_at', 'is', null);
+        if (error) this.logger.warn(`Gestión de compras: las líneas eliminadas del pedido deshecho no quedaron pendientes: ${error.message}`);
       }
       return { gestionado: false, pedidos: pedidos.length };
     }
@@ -437,11 +555,14 @@ export class GestionComprasExtrasService {
      por el usuario», no a la primera cotización que llega. Aquí se guardan y
      se leen esas decisiones (producto → cotización → unidades); cómo se
      aplican está en reparto-stock.ts. `listo: false` = falta la migración
-     20261217_gestion_compras_reparto_stock.sql (todo sigue por orden de
-     adjudicación). */
-  async repartos(): Promise<{ listo: boolean; porClave: Decisiones }> {
-    const porClave: Decisiones = new Map();
-    const { data, error } = await this.db.from('gestion_compras_reparto_stock').select('clave, licitacion_id, cantidad').order('id', { ascending: true }).range(0, 9999);
+     20261217_gestion_compras_reparto_stock.sql (no se puede asignar).
+     (2026-12-30) `despachado_base` = lo que llevaba despachado al asignar; sin
+     la migración 20261230_gestion_compras_edicion.sql no se conoce. */
+  async repartos(): Promise<{ listo: boolean; porClave: DecisionesGuardadas }> {
+    const porClave: DecisionesGuardadas = new Map();
+    const leer = (columnas: string) => this.db.from('gestion_compras_reparto_stock').select(columnas).order('id', { ascending: true }).range(0, 9999);
+    let { data, error } = await leer('clave, licitacion_id, cantidad, despachado_base');
+    if (error && /despachado_base/i.test(String(error.message))) ({ data, error } = await leer('clave, licitacion_id, cantidad'));
     if (error) {
       if (!this.sinTabla(error)) this.logger.warn(`Gestión de compras: no se pudo leer el reparto de stock: ${error.message}`);
       return { listo: false, porClave };
@@ -451,13 +572,14 @@ export class GestionComprasExtrasService {
       const licId = Number(f.licitacion_id);
       if (!clave || !licId) continue;
       if (!porClave.has(clave)) porClave.set(clave, new Map());
-      (porClave.get(clave) as Map<number, number>).set(licId, Math.max(0, Number(f.cantidad) || 0));
+      porClave.get(clave)!.set(licId, { cantidad: Math.max(0, Number(f.cantidad) || 0), base: f.despachado_base != null ? Number(f.despachado_base) : null });
     }
     return { listo: true, porClave };
   }
 
-  /* Guarda el reparto de UN producto. `automatico: true` borra la decisión y
-     el producto vuelve al orden de adjudicación. Solo se escriben las
+  /* Guarda las asignaciones de UN producto: las de todas sus cotizaciones
+     («Repartir stock») o la de una sola (columna «Asignado» de Cotizaciones,
+     2026-12-30). `automatico: true` las borra todas. Solo se escriben las
      cotizaciones que vienen: las que no están en pantalla (por el filtro de
      fecha) conservan lo que tenían. */
   async guardarReparto(body: any, email: string) {
@@ -473,18 +595,21 @@ export class GestionComprasExtrasService {
       return { clave, automatico: true, asignaciones: [] };
     }
     const ahora = new Date().toISOString();
-    const porLic = new Map<number, number>();
+    const porLic = new Map<number, { cantidad: number; base: number | null }>();
     for (const a of Array.isArray(body?.asignaciones) ? body.asignaciones : []) {
       const licId = Number(a?.licitacion_id);
       const cantidad = Number(a?.cantidad);
       if (!Number.isInteger(licId) || licId <= 0) continue;
       if (!Number.isFinite(cantidad) || cantidad < 0) throw new BadRequestException(`La cantidad para la cotización #${licId} no es válida.`);
-      porLic.set(licId, cantidad);
+      const base = Number(a?.despachado);
+      porLic.set(licId, { cantidad, base: a?.despachado != null && Number.isFinite(base) && base >= 0 ? base : null });
     }
     if (!porLic.size) throw new BadRequestException('Indica cuántas unidades van a cada cotización.');
     if (porLic.size > 500) throw new BadRequestException('Son demasiadas cotizaciones para un solo reparto (máximo 500).');
-    const filas = [...porLic].map(([licitacion_id, cantidad]) => ({ clave, licitacion_id, cantidad, usuario_email: email || null, updated_at: ahora }));
-    const { error } = await this.db.from('gestion_compras_reparto_stock').upsert(filas, { onConflict: 'clave,licitacion_id' });
+    const filas = [...porLic].map(([licitacion_id, a]) => ({ clave, licitacion_id, cantidad: a.cantidad, despachado_base: a.base, usuario_email: email || null, updated_at: ahora }));
+    const guardar = (f: any[]) => this.db.from('gestion_compras_reparto_stock').upsert(f, { onConflict: 'clave,licitacion_id' });
+    let { error } = await guardar(filas);
+    if (error && /despachado_base/i.test(String(error.message))) ({ error } = await guardar(filas.map(({ despachado_base: _sin, ...f }) => f)));
     if (error) sinMigracion(error);
     return { clave, automatico: false, asignaciones: filas.map((f) => ({ licitacion_id: f.licitacion_id, cantidad: f.cantidad })) };
   }

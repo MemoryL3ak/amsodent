@@ -1,12 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle, ArrowLeftRight, Boxes, Building2, CalendarDays, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
-  ClipboardList, Download, ExternalLink, Eye, FileDown, MessageSquareWarning, PackageCheck, PackageX, Paperclip, Plus, RefreshCw, Search, ShoppingCart, Trash2, Truck, Wallet, X,
+  ClipboardList, Download, ExternalLink, Eye, FileDown, MessageSquareWarning, PackageCheck, PackageX, Paperclip, Plus, RefreshCw, RotateCcw, Search, ShoppingCart, Trash2, Truck, Wallet, X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
+import { aplicarAsignacion, maximoAsignable, porComprarDe } from "../lib/asignacionStock";
 import { descargarCSV } from "../lib/reporteStock";
 import { armarPdfCotizaciones, armarPdfPorComprar, armarPdfSolicitudCompra, descargarPdfProductos } from "../lib/pdfProductosCompras";
 import useAuth from "../hooks/useAuth";
@@ -25,7 +26,7 @@ import CampoFecha from "../components/ui/CampoFecha";
    Pedido de Ariel: las cotizaciones adjudicadas desde ahora en adelante, con
    lo que falta despachar de cada producto contra el stock del inventario y el
    porcentaje (por unidades) que tenemos para despacharlas al 100 %. El stock
-   se reparte por orden de adjudicación (la más antigua primero) y lo que no
+   se asigna a mano (2026-12-30; antes, por orden de adjudicación) y lo que no
    alcanza va a «Por comprar». El cálculo vive en el backend
    (gestion-compras.service.ts); esta página solo filtra, ordena y muestra.
 
@@ -67,7 +68,21 @@ import CampoFecha from "../components/ui/CampoFecha";
    · «Tener la opción de levantar un ticket a PostVenta»: botón «Ticket de
      postventa» en el detalle de cada cotización; abre la ventana de Postventa
      con el cliente y la cotización ya elegidos. Quien tiene Gestión de compras
-     puede crear el ticket y seguirlo en /postventa (el servidor lo permite). */
+     puede crear el ticket y seguirlo en /postventa (el servidor lo permite).
+
+   2026-12-30 (Ariel):
+   · «La columna "Asignado" debe ser ingresada manualmente (…) el stock en cada
+     producto debe ir mutando en base a la asignación que yo haga»: en el
+     detalle de cada cotización «Asignado» se escribe y «Stock» es lo que queda
+     sin asignar; cambia al instante en todas (lib/asignacionStock.js). Nada se
+     asigna solo. «Por comprar» sigue descontando el stock libre: no se compra
+     lo que está en bodega.
+   · Consolidado: «editar la columna "Falta comprar" para aumentar el valor y
+     además eliminar una línea de producto». Lo eliminado se recupera en
+     «Eliminadas».
+   · «Cuando se actualiza una fila o se elimina una de la cotización, esta debe
+     actualizarse en gestión de compra»: lo hace el servidor al cargar
+     (consolidado.ts) y la página se pone al día sola al volver a ella. */
 
 const POR_PAGINA = 20;
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
@@ -93,18 +108,26 @@ const diasEntre = (desde, hasta) => {
 };
 const haceDias = (d) => (d == null ? "" : d <= 0 ? "hoy" : d === 1 ? "ayer" : `hace ${d} días`);
 const quien = (email) => String(email || "").split("@")[0] || "—";
+// (2026-12-30) Lo escrito en un campo de cantidad: «1.200» o «2,5». Vacío = null.
+const aCantidad = (t) => {
+  const limpio = String(t ?? "").replace(/[^\d,]/g, "").replace(",", ".");
+  const n = Number(limpio);
+  return limpio === "" || !Number.isFinite(n) ? null : n;
+};
 // Semáforo de cobertura: verde con todo el stock, ámbar con la mitad o más, rojo bajo eso.
 const tono = (cobertura) => (cobertura >= 100 ? "ok" : cobertura >= 50 ? "medio" : "bajo");
 
 const ESTADOS = {
   lista: { texto: "Stock completo", tono: "ok" },
   parcial: { texto: "Stock parcial", tono: "medio" },
+  // (2026-12-30) Hay stock libre de alguno de sus productos y todavía no se le asigna nada.
+  por_asignar: { texto: "Por asignar", tono: "info" },
   sin_stock: { texto: "Sin stock", tono: "bajo" },
   despachada: { texto: "Despachada", tono: "neutro" },
   cerrada: { texto: "Cierre forzado", tono: "neutro" },
   sin_items: { texto: "Sin productos", tono: "neutro" },
 };
-// Por defecto de la adjudicación más antigua a la más nueva (pedido de Ariel 2026-10-22): es el orden en que se reparte el stock.
+// Por defecto de la adjudicación más antigua a la más nueva (pedido de Ariel 2026-10-22).
 const ORDENES = [
   { value: "antigua", label: "Adjudicación más antigua" },
   { value: "reciente", label: "Adjudicación más reciente" },
@@ -190,6 +213,41 @@ function Costo({ p }) {
   // (2026-12-10) Enlace con Actualización de precios: el costo que falta se pone allá (pestaña nueva).
   if (p.en_catalogo && p.sku) return <Link to={`/productos/actualizacion-precios?q=${encodeURIComponent(p.sku)}`} target="_blank" rel="noopener noreferrer" className="gc-sin-dato" title="El producto no tiene costo: ponlo en Actualización de precios (se abre en otra pestaña)">sin costo · poner</Link>;
   return <span className="gc-sin-dato" title={p.en_catalogo ? "El producto no tiene costo en el catálogo" : "El producto no está en el catálogo"}>sin costo</span>;
+}
+
+/* (2026-12-30) Cantidad que se escribe en la misma tabla («Asignado» y «Falta
+   comprar»). Enter guarda y pasa al campo siguiente, salir guarda y Esc deja el
+   valor como estaba. `onGuardar` recibe el número, o null si se dejó vacío. */
+function CampoCantidad({ valor, maximo = null, etiqueta, title, onGuardar }) {
+  const [texto, setTexto] = useState(null); // null = no se está escribiendo
+  const cancelado = useRef(false);
+  const pasado = texto != null && maximo != null && (aCantidad(texto) || 0) > maximo;
+  function salir() {
+    const escrito = texto;
+    setTexto(null);
+    if (cancelado.current) { cancelado.current = false; return; }
+    if (escrito == null) return;
+    const n = aCantidad(escrito);
+    if (n !== valor) onGuardar(n);
+  }
+  function tecla(e) {
+    if (e.key === "Escape") { cancelado.current = true; e.currentTarget.blur(); }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const campos = [...(e.currentTarget.closest("table")?.querySelectorAll("input.gc-campo-num") || [])];
+    const siguiente = campos[campos.indexOf(e.currentTarget) + 1];
+    if (siguiente) siguiente.focus();
+    else e.currentTarget.blur();
+  }
+  return (
+    <input
+      className={`input gc-campo-num ${pasado ? "gc-campo-pasado" : ""}`} type="text" inputMode="decimal" autoComplete="off"
+      value={texto ?? num(valor)} aria-label={etiqueta} title={title}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setTexto(e.target.value.replace(/[^\d.,]/g, "").slice(0, 9))}
+      onKeyDown={tecla} onBlur={salir} onClick={(e) => e.stopPropagation()}
+    />
+  );
 }
 
 function ChipsCotizaciones({ ids }) {
@@ -337,7 +395,7 @@ function ModalQuiebre({ productos, onCerrar, onDeclarado }) {
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "block", fontWeight: 600, overflowWrap: "anywhere" }}>{p.producto || "—"}</span>
                       <span style={{ display: "block", fontSize: 11.5, color: "var(--text-muted)" }}>
-                        {p.sku || "Sin SKU"} · {num(p.pendiente)} por despachar en {p.cotizaciones.length} cotización{p.cotizaciones.length === 1 ? "" : "es"}{p.falta > 0 ? ` · faltan ${num(p.falta)}` : ""}{p.quiebre ? " · ya declarado" : ""}
+                        {p.sku || "Sin SKU"} · {num(p.pendiente)} por despachar en {p.cotizaciones.length} cotización{p.cotizaciones.length === 1 ? "" : "es"}{p.falta > 0 ? ` · ${num(p.falta)} por comprar` : ""}{p.quiebre ? " · ya declarado" : ""}
                       </span>
                     </span>
                   </button>
@@ -397,37 +455,32 @@ function ModalQuiebre({ productos, onCerrar, onDeclarado }) {
    se asigna por lo visto al primer pedido que llega. Esto no debe ser así, el
    stock se debe asignar según lo decidido por el usuario». Ventana «Repartir
    stock» de un producto: cuántas unidades del stock van a cada cotización que
-   lo tiene por despachar. Parte con el reparto vigente y muestra, mientras se
-   escribe, cómo queda cada cotización (la misma regla del servidor: primero lo
-   decidido; lo que quede sin decidir, por orden de adjudicación).
+   lo tiene por despachar. Es la misma asignación de la columna «Asignado» de
+   Cotizaciones, vista por producto.
    `lineas` viene en orden de adjudicación (la más antigua primero). */
 function ModalReparto({ producto, lineas, onCerrar, onGuardado }) {
-  const stock = Number(producto.stock) || 0;
+  // Lo repartible: el stock libre más lo que ya tienen estas cotizaciones (con el filtro de fecha puede haber otras con asignación).
+  const stock = lineas[0]?.libre != null ? lineas[0].libre + lineas.reduce((a, l) => a + l.asignado, 0) : Number(producto.stock) || 0;
   const [valores, setValores] = useState(() => Object.fromEntries(lineas.map((l) => [l.id, String(l.asignado)])));
   const [guardando, setGuardando] = useState("");
   const [error, setError] = useState("");
-  const hayDecision = lineas.some((l) => l.manual);
+  const hayAsignado = lineas.some((l) => l.asignado > 0);
   const valor = (id) => Math.max(0, Number(String(valores[id] ?? "").replace(",", ".")) || 0);
-  const decidido = lineas.reduce((a, l) => a + valor(l.id), 0);
-  const sobra = stock - decidido;
+  const asignadas = lineas.reduce((a, l) => a + valor(l.id), 0);
+  const sobra = stock - asignadas;
   const pasadas = lineas.filter((l) => valor(l.id) > l.pendiente);
-  const previa = lineas.reduce((acc, l) => {
-    const base = Math.min(valor(l.id), l.pendiente);
-    const extra = Math.min(l.pendiente - base, acc.libre);
-    return { libre: acc.libre - extra, filas: [...acc.filas, { ...l, base, extra, falta: l.pendiente - base - extra }] };
-  }, { libre: Math.max(0, sobra), filas: [] }).filas;
   const ok = !guardando && sobra >= 0 && pasadas.length === 0;
   const completar = (l) => setValores((prev) => ({ ...prev, [l.id]: String(Math.min(l.pendiente, valor(l.id) + Math.max(0, sobra))) }));
 
-  async function guardar(automatico) {
-    if (guardando || (!automatico && !ok)) return;
-    setGuardando(automatico ? "automatico" : "guardar");
+  async function guardar(quitar) {
+    if (guardando || (!quitar && !ok)) return;
+    setGuardando(quitar ? "quitar" : "guardar");
     setError("");
     try {
-      await api.put("/gestion-compras/reparto-stock", automatico
+      await api.put("/gestion-compras/reparto-stock", quitar
         ? { clave: producto.clave, automatico: true }
-        : { clave: producto.clave, asignaciones: lineas.map((l) => ({ licitacion_id: l.id, cantidad: valor(l.id) })) });
-      onGuardado(automatico);
+        : { clave: producto.clave, asignaciones: lineas.map((l) => ({ licitacion_id: l.id, cantidad: valor(l.id), despachado: l.despachado })) });
+      onGuardado(quitar ? null : Object.fromEntries(lineas.map((l) => [l.id, valor(l.id)])));
     } catch (e) {
       setError(e?.message || "No se pudo guardar el reparto.");
       setGuardando("");
@@ -448,12 +501,12 @@ function ModalReparto({ producto, lineas, onCerrar, onGuardado }) {
         <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", minHeight: 0 }}>
           <div>
             <div style={{ fontWeight: 700, overflowWrap: "anywhere" }}>{producto.producto}</div>
-            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{producto.sku || "Sin SKU"} · {hayDecision ? "reparto decidido por un usuario" : "hoy repartido por orden de adjudicación"}</div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{producto.sku || "Sin SKU"} · {hayAsignado ? "parte con lo que ya está asignado" : "todavía no se asigna a ninguna cotización"}</div>
           </div>
           <div className="gc-minis">
             <span className="gc-mini"><b>{num(stock)}</b> en stock</span>
-            <span className={`gc-mini ${sobra < 0 ? "gc-tono-bajo" : "gc-tono-ok"}`}><b>{num(decidido)}</b> decididas</span>
-            <span className={`gc-mini ${sobra < 0 ? "gc-tono-bajo" : ""}`}><b>{num(Math.abs(sobra))}</b> {sobra < 0 ? "más de las que hay" : "sin decidir"}</span>
+            <span className={`gc-mini ${sobra < 0 ? "gc-tono-bajo" : "gc-tono-ok"}`}><b>{num(asignadas)}</b> asignadas</span>
+            <span className={`gc-mini ${sobra < 0 ? "gc-tono-bajo" : ""}`}><b>{num(Math.abs(sobra))}</b> {sobra < 0 ? "más de las que hay" : "sin asignar"}</span>
           </div>
           <div className="gc-scroll" style={{ border: "1px solid var(--border)", borderRadius: 10 }}>
             <table className="data-table tabla-compacta cabecera-flexible tabla-texto gc-tabla gc-tabla-productos gc-tabla-reparto">
@@ -461,13 +514,12 @@ function ModalReparto({ producto, lineas, onCerrar, onGuardado }) {
                 <tr>
                   <th>Cotización</th>
                   <th className="gc-num">Por despachar</th>
-                  <th className="gc-num" title="Unidades del stock que decides para esta cotización">Asignar</th>
-                  <th className="gc-num" title="Lo que recibirá con este reparto: lo decidido más lo que le toque de las unidades sin decidir">Recibe</th>
-                  <th className="gc-num" title="Lo que habrá que comprar para esta cotización">Le faltará</th>
+                  <th className="gc-num" title="Unidades del stock que van a esta cotización">Asignar</th>
+                  <th className="gc-num" title="Lo que tiene por despachar y queda sin stock asignado">Le faltará</th>
                 </tr>
               </thead>
               <tbody>
-                {previa.map((l) => (
+                {lineas.map((l) => (
                   <tr key={l.id}>
                     <td>
                       <span className="gc-fuerte">#{l.id}</span>{l.particular && <span className="gc-etiqueta" style={{ marginLeft: 6 }}>Particular</span>}
@@ -486,30 +538,26 @@ function ModalReparto({ producto, lineas, onCerrar, onGuardado }) {
                           onChange={(e) => setValores((prev) => ({ ...prev, [l.id]: e.target.value }))}
                           style={valor(l.id) > l.pendiente ? { borderColor: "#dc2626" } : undefined}
                         />
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => completar(l)} disabled={!!guardando || sobra <= 0 || valor(l.id) >= l.pendiente} title="Darle lo que le falta con las unidades sin decidir">Completar</button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => completar(l)} disabled={!!guardando || sobra <= 0 || valor(l.id) >= l.pendiente} title="Darle lo que le falta con las unidades sin asignar">Completar</button>
                       </div>
                     </td>
-                    <td className="gc-num gc-fuerte">
-                      {num(l.base + l.extra)}
-                      {l.extra > 0 && <div className="gc-sub gc-nowrap" title="Unidades sin decidir que le tocan por orden de adjudicación">{num(l.extra)} por adjudicación</div>}
-                    </td>
-                    <td className="gc-num">{l.falta > 0 ? <span className="gc-falta">{num(l.falta)}</span> : <span className="gc-sin-dato">—</span>}</td>
+                    <td className="gc-num">{l.pendiente > valor(l.id) ? <span className="gc-falta">{num(l.pendiente - valor(l.id))}</span> : <span className="gc-sin-dato">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <div style={{ fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5 }}>
-            Las unidades que dejes sin decidir, y el stock que llegue después, se reparten por orden de adjudicación entre las cotizaciones a las que todavía les falte.
+            Es lo mismo que escribir «Asignado» en cada cotización. Las unidades que dejes sin asignar, y el stock que llegue después, quedan libres hasta que las asignes.
           </div>
           {sobra < 0 && <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 600 }}>Asignaste {num(-sobra)} unidad{-sobra === 1 ? "" : "es"} más de las que hay en stock.</div>}
           {pasadas.length > 0 && <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 600 }}>La cotización #{pasadas[0].id} no puede recibir más de lo que tiene por despachar ({num(pasadas[0].pendiente)}).</div>}
           {error && <div style={{ fontSize: 12.5, color: "#dc2626", fontWeight: 600 }}>{error}</div>}
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap", padding: "11px 18px", borderTop: "1px solid var(--border)", background: "var(--bg)" }}>
-          {hayDecision && (
-            <button type="button" className="btn btn-ghost" onClick={() => guardar(true)} disabled={!!guardando} title="Borra la decisión: el stock de este producto vuelve a repartirse por orden de adjudicación" style={{ marginRight: "auto" }}>
-              {guardando === "automatico" ? "Quitando…" : "Volver al orden de adjudicación"}
+          {hayAsignado && (
+            <button type="button" className="btn btn-ghost" onClick={() => guardar(true)} disabled={!!guardando} title="Deja todo el stock de este producto sin asignar" style={{ marginRight: "auto" }}>
+              {guardando === "quitar" ? "Quitando…" : "Quitar asignaciones"}
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={onCerrar} disabled={!!guardando}>Cancelar</button>
@@ -528,7 +576,7 @@ export default function GestionCompras() {
      Cotizaciones y solo las cotizaciones del usuario». Quien no tiene el
      permiso completo entra en modo «propias»: el servidor le manda solo sus
      cotizaciones y ni proveedores, ni compras, ni quiebres. */
-  const { puede, rol } = useAuth();
+  const { puede, rol, perfil, user } = useAuth();
   const soloPropias = !esAdminRol(rol) && !puede("gestion_compras");
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
@@ -556,22 +604,68 @@ export default function GestionCompras() {
   const [ticket, setTicket] = useState(null);
   const [abriendoTicket, setAbriendoTicket] = useState(null);
 
-  const cargar = useCallback(async () => {
-    setCargando(true);
-    setError("");
+  /* (2026-12-30) `silenciosa` = ponerse al día sin tapar la pantalla: después de
+     asignar stock o corregir el Consolidado, y al volver a la pestaña del
+     navegador (la cotización pudo cambiar en otra). Una respuesta pedida antes
+     de la última edición no la pisa: se descarta y se vuelve a pedir. */
+  const cargaVigente = useRef(0);
+  const cargaVisible = useRef(false);
+  const ultimaCarga = useRef(0);
+  const ediciones = useRef(0);
+  const cargar = useCallback(async (silenciosa = false) => {
+    if (silenciosa && cargaVisible.current) return;
+    const esta = ++cargaVigente.current;
+    const edicion = ediciones.current;
+    if (!silenciosa) {
+      cargaVisible.current = true;
+      setCargando(true);
+      setError("");
+    }
     try {
       const r = await api.get(`/gestion-compras${/^\d{4}-\d{2}-\d{2}$/.test(desde) ? `?desde=${desde}` : ""}`);
+      if (esta !== cargaVigente.current || (silenciosa && edicion !== ediciones.current)) return;
+      ultimaCarga.current = Date.now();
       setDatos(r);
       // Si pedí una fecha anterior al inicio del módulo el servidor la sube al inicio: el campo refleja lo que se calculó.
       if (desde && r?.desde && r.desde !== desde) setDesde(r.desde === r.inicio ? "" : r.desde);
     } catch (e) {
-      setError(e?.message || "No se pudo cargar la gestión de compras.");
+      if (!silenciosa && esta === cargaVigente.current) setError(e?.message || "No se pudo cargar la gestión de compras.");
     } finally {
-      setCargando(false);
+      if (!silenciosa && esta === cargaVigente.current) {
+        cargaVisible.current = false;
+        setCargando(false);
+      }
     }
   }, [desde, setDesde]);
   useEffect(() => { cargar(); }, [cargar]);
-  useEffect(() => { setPagina(1); setAbiertas([]); }, [q, estado, vendedor, filtroOc, orden, pestana]);
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState === "visible" && ultimaCarga.current && Date.now() - ultimaCarga.current > 30000) cargar(true);
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
+  }, [cargar]);
+  // Lo que se edita en la tabla se guarda de a uno y en orden; al terminar, un resumen fresco.
+  const cola = useRef(Promise.resolve());
+  const relojRecarga = useRef(null);
+  const ultimoCargar = useRef(cargar);
+  useEffect(() => { ultimoCargar.current = cargar; }, [cargar]);
+  useEffect(() => () => clearTimeout(relojRecarga.current), []);
+  const guardarEnCola = (pedir, siFalla) => {
+    ediciones.current += 1;
+    cola.current = cola.current.then(pedir).catch((err) => {
+      ediciones.current += 1;
+      siFalla(err);
+    }).then(() => {
+      clearTimeout(relojRecarga.current);
+      relojRecarga.current = setTimeout(() => ultimoCargar.current(true), 2500);
+    });
+  };
+  /* (2026-12-30) Cotizaciones a las que se les acaba de asignar stock: para el
+     filtro y el orden cuentan como estaban, así la fila no se va ni salta de
+     lugar mientras se escribe. Se olvida al cambiar los filtros o actualizar. */
+  const [tocadas, setTocadas] = useState({});
+  useEffect(() => { setPagina(1); setAbiertas([]); setTocadas({}); }, [q, estado, vendedor, filtroOc, orden, pestana]);
   /* (2026-12-18) Pedido de Ariel: en el Consolidado, «agregar un filtro de rango
      de fechas». En los pendientes es el día en que el producto entró al
      Consolidado; en «Ver gestionados», el día en que se marcó «Pedido Gestionado». */
@@ -593,11 +687,14 @@ export default function GestionCompras() {
      reparto del stock y «Por comprar» no cambian. */
   const cotizacionesPublicas = useMemo(() => (datos?.cotizaciones || []).filter((c) => !c.particular), [datos]);
   const cotizaciones = useMemo(() => {
+    const como = (c) => tocadas[c.id] || { estado: c.estado, cobertura: c.cobertura, faltan: c.unidades.faltan, por_asignar: c.por_asignar || 0 };
     const lista = cotizacionesPublicas.filter((c) => {
+      const { estado: suyo, por_asignar: porAsignar } = como(c);
       if (filtroOc && (filtroOc === "con") !== tieneOc(c)) return false;
-      if (estado === "pendientes" && (c.estado === "despachada" || c.estado === "sin_items" || c.estado === "cerrada")) return false;
-      if (estado === "faltantes" && c.estado !== "parcial" && c.estado !== "sin_stock") return false;
-      if (!["pendientes", "faltantes", "todas"].includes(estado) && c.estado !== estado) return false;
+      if (estado === "pendientes" && (suyo === "despachada" || suyo === "sin_items" || suyo === "cerrada")) return false;
+      if (estado === "faltantes" && !["parcial", "por_asignar", "sin_stock"].includes(suyo)) return false;
+      if (estado === "por_asignar" && !(porAsignar > 0)) return false;
+      if (!["pendientes", "faltantes", "por_asignar", "todas"].includes(estado) && suyo !== estado) return false;
       if (vendedor && c.vendedor !== vendedor) return false;
       if (texto && !sinTildes(`#${c.id} ${c.codigo || ""} ${c.oc || ""} ${c.cliente} ${c.rut} ${c.vendedor} ${c.productos.map((p) => `${p.sku} ${p.producto}`).join(" ")}`).includes(texto)) return false;
       return true;
@@ -605,13 +702,13 @@ export default function GestionCompras() {
     const cmp = {
       reciente: (a, b) => b.fecha_adjudicada.localeCompare(a.fecha_adjudicada) || b.id - a.id,
       antigua: (a, b) => a.fecha_adjudicada.localeCompare(b.fecha_adjudicada) || a.id - b.id,
-      cobertura: (a, b) => a.cobertura - b.cobertura || b.unidades.faltan - a.unidades.faltan,
-      falta: (a, b) => b.unidades.faltan - a.unidades.faltan || a.cobertura - b.cobertura,
+      cobertura: (a, b) => como(a).cobertura - como(b).cobertura || como(b).faltan - como(a).faltan,
+      falta: (a, b) => como(b).faltan - como(a).faltan || como(a).cobertura - como(b).cobertura,
       neto: (a, b) => b.neto - a.neto,
       cliente: (a, b) => String(a.cliente).localeCompare(String(b.cliente), "es") || b.id - a.id,
     }[orden] || (() => 0);
     return [...lista].sort(cmp);
-  }, [cotizacionesPublicas, estado, vendedor, filtroOc, texto, orden]);
+  }, [cotizacionesPublicas, estado, vendedor, filtroOc, texto, orden, tocadas]);
 
   /* «Por comprar». (2026-12-10) Pedido de Ariel: «todo lo que existe en Por
      comprar de tipo Entidad = Particular se debe eliminar». El backend ya no
@@ -623,11 +720,11 @@ export default function GestionCompras() {
     [comprasEntidad, texto, nombreProveedor],
   );
   /* (2026-12-17) «Repartir stock»: por producto del catálogo, las cotizaciones
-     que lo tienen por despachar (también las de particulares: toman stock
+     que lo tienen por despachar (también las de particulares: necesitan stock
      aunque no entren en «Por comprar»), en orden de adjudicación. */
   const demandaPorClave = useMemo(() => {
     const m = new Map();
-    // El resumen viene con la más reciente arriba: al revés queda el orden del reparto.
+    // El resumen viene con la más reciente arriba: al revés queda el orden de adjudicación.
     for (const c of [...(datos?.cotizaciones || [])].reverse()) {
       if (c.cerrada) continue;
       for (const p of c.productos) {
@@ -637,9 +734,12 @@ export default function GestionCompras() {
         if (previa) {
           previa.pendiente += p.por_despachar;
           previa.asignado += p.asignado;
-          previa.manual = previa.manual || !!p.reparto_manual;
         } else {
-          l.push({ id: c.id, cliente: c.cliente, oc: c.oc, fecha_adjudicada: c.fecha_adjudicada, particular: !!c.particular, pendiente: p.por_despachar, asignado: p.asignado, manual: !!p.reparto_manual });
+          l.push({
+            id: c.id, cliente: c.cliente, oc: c.oc, fecha_adjudicada: c.fecha_adjudicada, particular: !!c.particular, pendiente: p.por_despachar, asignado: p.asignado, libre: p.stock_libre ?? null,
+            // Lo ya despachado al asignar: lo que salga después descuenta de la asignación.
+            despachado: c.productos.reduce((a, x) => a + (x.clave === p.clave ? Number(x.despachado) || 0 : 0), 0),
+          });
         }
         m.set(p.clave, l);
       }
@@ -682,6 +782,8 @@ export default function GestionCompras() {
         ? registrados.filter((g) => g.estado === "gestionado").map((g) => [`${g.licitacion_id}|${g.clave}`, { ...g, created_at: g.gestionado_at || g.created_at }])
         : (datos?.pedidos_gestionados || []).map((g) => [`${g.licitacion_id}|${g.clave}`, g]),
     );
+    // (2026-12-30) El registro de cada línea: lleva la cantidad editada y si se eliminó.
+    const registroDe = new Map(registrados.map((r) => [`${r.licitacion_id}|${r.clave}`, r]));
     // (2026-12-18) Día en que cada pedido entró al Consolidado (para el filtro por fechas).
     const ingreso = new Map(registrados.map((r) => [`${r.licitacion_id}|${r.clave}`, diaChile(r.created_at)]));
     const cotPorId = new Map((datos?.cotizaciones || []).map((c) => [c.id, c]));
@@ -694,14 +796,13 @@ export default function GestionCompras() {
       const provs = validos(e.proveedores);
       if (!provs.length) continue;
       for (const cid of e.cotizaciones || []) {
-        const p = (cotPorId.get(cid)?.productos || []).find((x) => x.clave === e.clave);
-        const faltaVivo = Number(p?.falta) || 0;
-        if (faltaVivo > 0) pedidos.set(`${cid}|${e.clave}`, { cid, e, faltaVivo, cantidad: faltaVivo, provs });
+        const faltaVivo = porComprarDe((cotPorId.get(cid)?.productos || []).find((x) => x.clave === e.clave));
+        if (faltaVivo > 0 && !registroDe.get(`${cid}|${e.clave}`)?.eliminado_at) pedidos.set(`${cid}|${e.clave}`, { cid, e, faltaVivo, cantidad: faltaVivo, provs });
       }
     }
     for (const r of registrados) {
       const k = `${r.licitacion_id}|${r.clave}`;
-      if (pedidos.has(k)) continue;
+      if (pedidos.has(k) || r.eliminado_at) continue;
       const p = (cotPorId.get(r.licitacion_id)?.productos || []).find((x) => x.clave === r.clave);
       const viva = compraPorClave.get(r.clave);
       const e = viva || {
@@ -710,21 +811,30 @@ export default function GestionCompras() {
       };
       const provs = validos(viva?.proveedores).length ? validos(viva.proveedores) : validos(r.proveedor_ids).length ? validos(r.proveedor_ids) : validos([r.proveedor_id]);
       if (!provs.length) continue;
-      const faltaVivo = Number(p?.falta) || 0;
+      const faltaVivo = porComprarDe(p);
       pedidos.set(k, { cid: r.licitacion_id, e, faltaVivo, cantidad: faltaVivo > 0 ? faltaVivo : Number(r.cantidad) || 0, provs });
     }
     const items = [...pedidos].map(([k, x]) => {
       const gestionado = gestionados.get(k) || null;
       const conCual = gestionado ? validos([gestionado.proveedor_id]) : [];
+      /* (2026-12-30) `base` = lo que falta hoy; en un pedido ya gestionado, lo
+         que se pidió al cerrarlo (antes cambiaba con el stock de cada día). La
+         cantidad escrita a mano manda; en una pendiente nunca baja de lo que falta. */
+      const registrada = registroDe.get(k) || null;
+      const base = (gestionado && Number(registrada?.cantidad)) || x.cantidad;
+      const escrita = registrada?.cantidad_compra ?? null;
+      const cantidad = escrita == null ? base : gestionado ? escrita : Math.max(base, escrita);
       return {
         id: k,
         provs: conCual.length ? conCual : x.provs,
         cot: cotPorId.get(x.cid) || { id: x.cid, cliente: "", oc: "", productos: [] },
         e: x.e,
-        falta: x.cantidad,
+        falta: cantidad,
+        base,
+        registrada,
         faltaVivo: x.faltaVivo,
         sinFaltante: !(x.faltaVivo > 0),
-        valor: x.e.costo ? Math.round(x.e.costo * x.cantidad) : null,
+        valor: x.e.costo ? Math.round(x.e.costo * cantidad) : null,
         gestionado,
         // Sin registro (migración 20261214 sin aplicar) queda la fecha de adjudicación de la cotización.
         ingreso: ingreso.get(k) || diaChile(cotPorId.get(x.cid)?.fecha_adjudicada),
@@ -773,12 +883,22 @@ export default function GestionCompras() {
       .sort((a, b) => (verGestionados ? b.cuando.localeCompare(a.cuando) : 0) || nombre(a).localeCompare(nombre(b), "es"));
     return {
       lista,
-      total: items.length,
+      total: items.length + registrados.filter((r) => r.eliminado_at).length,
       abiertas: filas.filter((g) => !g.cerrada).length,
       cerradas: filas.filter((g) => g.cerrada).length,
       sinProveedor: comprasEntidad.filter((e) => !(e.proveedores || []).some((id) => nombreProveedor.has(id))).length,
     };
   }, [comprasEntidad, proveedores, nombreProveedor, texto, datos, verGestionados, consDesde, consHasta]);
+
+  /* (2026-12-30) Líneas quitadas del Consolidado, la última primero, para restaurarlas. */
+  const eliminadas = useMemo(() => {
+    const cotPorId = new Map((datos?.cotizaciones || []).map((c) => [c.id, c]));
+    return (datos?.pedidos || []).filter((p) => p.eliminado_at).map((p) => ({
+      ...p,
+      cliente: cotPorId.get(p.licitacion_id)?.cliente || "",
+      proveedoresTexto: (p.estado === "gestionado" ? [p.proveedor_id] : p.proveedor_ids || []).map((id) => nombreProveedor.get(id)).filter(Boolean).join(", "),
+    })).sort((a, b) => String(b.eliminado_at).localeCompare(String(a.eliminado_at)));
+  }, [datos, nombreProveedor]);
 
   const quiebres = useMemo(
     () => (datos?.quiebres || []).filter((x) => !texto || sinTildes(`${x.sku} ${x.producto} ${x.motivo} ${x.cotizaciones.map((c) => `#${c.id} ${c.cliente} ${c.vendedor}`).join(" ")}`).includes(texto)),
@@ -794,7 +914,7 @@ export default function GestionCompras() {
         if (!(p.por_despachar > 0) || !p.clave) continue;
         const e = m.get(p.clave) || { clave: p.clave, sku: p.sku, producto: p.producto, pendiente: 0, falta: 0, quiebre: false, cotizaciones: [] };
         e.pendiente += p.por_despachar;
-        e.falta += p.falta;
+        e.falta += porComprarDe(p);
         e.quiebre = e.quiebre || !!p.quiebre;
         const previa = e.cotizaciones.find((x) => x.id === c.id);
         if (previa) previa.pendiente += p.por_despachar;
@@ -814,7 +934,7 @@ export default function GestionCompras() {
   // Desglose por estado para el KPI de cotizaciones (sobre lo que está en gestión, no sobre lo filtrado).
   const desglose = useMemo(() => {
     const en = cotizacionesPublicas.filter((c) => c.estado !== "despachada" && c.estado !== "sin_items" && c.estado !== "cerrada");
-    return { total: en.length, lista: en.filter((c) => c.estado === "lista").length, parcial: en.filter((c) => c.estado === "parcial").length, sin_stock: en.filter((c) => c.estado === "sin_stock").length };
+    return { total: en.length, lista: en.filter((c) => c.estado === "lista").length, parcial: en.filter((c) => c.estado === "parcial").length, por_asignar: en.filter((c) => c.estado === "por_asignar").length, sin_stock: en.filter((c) => c.estado === "sin_stock").length };
   }, [cotizacionesPublicas]);
 
   const todasAbiertas = visibles.length > 0 && visibles.every((c) => abiertas.includes(c.id));
@@ -917,29 +1037,31 @@ export default function GestionCompras() {
     if (marcandoPedido || !pedidosFila.length) return;
     setMarcandoPedido(g.id);
     try {
+      await cola.current; // una cantidad recién escrita se guarda antes de cerrar
       const proveedorId = gestionado ? g.proveedor.id : null;
       const r = await api.put("/gestion-compras/pedidos-gestionados/lote", {
         proveedor_id: proveedorId,
         gestionado,
         // Ya sin faltante: no se manda cantidad y queda la registrada.
-        pedidos: pedidosFila.map((x) => ({ licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, ...(x.faltaVivo > 0 ? { cantidad: x.falta } : {}) })),
+        pedidos: pedidosFila.map((x) => ({ licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, ...(x.faltaVivo > 0 ? { cantidad: gestionado ? x.faltaVivo : x.base } : {}) })),
       });
       const cuando = r?.gestionado_at || new Date().toISOString();
       const usuario = r?.usuario_email || null;
       const numero = gestionado ? r?.numero_pedido ?? null : null; // (2026-12-17) N° correlativo del cierre
       const llave = (p) => `${p.licitacion_id}|${p.clave}`;
       const tocados = new Set(pedidosFila.map((x) => `${x.cot.id}|${x.e.clave}`));
+      ediciones.current += 1;
       setDatos((prev) => {
         if (!prev) return prev;
         const resto = (prev.pedidos_gestionados || []).filter((p) => !tocados.has(llave(p)));
         const marcas = gestionado ? pedidosFila.map((x) => ({ licitacion_id: x.cot.id, clave: x.e.clave, proveedor_id: proveedorId, usuario_email: usuario, created_at: cuando, numero_pedido: numero })) : [];
         // Con el registro (2026-12-14) el pedido cambia de estado y sigue en la lista de registrados.
         const registrados = new Set((prev.pedidos || []).map(llave));
-        const pedidos = (prev.pedidos || []).map((p) => (tocados.has(llave(p)) ? { ...p, estado: gestionado ? "gestionado" : "pendiente", proveedor_id: proveedorId, usuario_email: gestionado ? usuario : null, gestionado_at: gestionado ? cuando : null, numero_pedido: numero } : p));
+        const pedidos = (prev.pedidos || []).map((p) => (tocados.has(llave(p)) ? { ...p, ...(gestionado ? { cantidad: pedidosFila.find((x) => x.id === llave(p))?.base ?? p.cantidad } : {}), estado: gestionado ? "gestionado" : "pendiente", proveedor_id: proveedorId, usuario_email: gestionado ? usuario : null, gestionado_at: gestionado ? cuando : null, numero_pedido: numero } : p));
         if (gestionado) {
           for (const x of pedidosFila) {
             if (registrados.has(`${x.cot.id}|${x.e.clave}`)) continue;
-            pedidos.push({ licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, cantidad: x.falta, proveedor_id: proveedorId, proveedor_ids: x.provs, estado: "gestionado", usuario_email: usuario, created_at: cuando, gestionado_at: cuando, numero_pedido: numero });
+            pedidos.push({ licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, cantidad: x.base, proveedor_id: proveedorId, proveedor_ids: x.provs, estado: "gestionado", usuario_email: usuario, created_at: cuando, gestionado_at: cuando, numero_pedido: numero });
           }
         }
         return { ...prev, pedidos, pedidos_gestionados: [...resto, ...marcas] };
@@ -959,6 +1081,70 @@ export default function GestionCompras() {
     }
   }
   const alternarDetalle = (id) => setDesplegadas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  /* (2026-12-30) «Asignado» de una cotización. Si trae el mismo producto en dos
+     filas, la asignación se guarda sumada (el servidor la guarda por cotización
+     y producto). */
+  function asignar(c, p, escrito) {
+    const maximo = maximoAsignable(p);
+    const cantidad = Math.min(escrito ?? 0, maximo);
+    if (escrito > maximo) {
+      setToast({ type: "warning", message: maximo < p.por_despachar ? `De «${p.producto}» solo se pueden asignar ${num(maximo)}: es lo que queda en stock.` : `A la cotización #${c.id} le quedan ${num(maximo)} por despachar de «${p.producto}»: se asignó eso.` });
+    }
+    if (cantidad === p.asignado) return;
+    const suyas = c.productos.filter((x) => x.clave === p.clave);
+    const antes = suyas.reduce((a, x) => a + (Number(x.asignado) || 0), 0);
+    const total = antes - p.asignado + cantidad;
+    const despachado = suyas.reduce((a, x) => a + (Number(x.despachado) || 0), 0);
+    setTocadas((prev) => (prev[c.id] ? prev : { ...prev, [c.id]: { estado: c.estado, cobertura: c.cobertura, faltan: c.unidades.faltan, por_asignar: c.por_asignar || 0 } }));
+    setDatos((prev) => aplicarAsignacion(prev, p.clave, { [c.id]: total }));
+    guardarEnCola(
+      () => api.put("/gestion-compras/reparto-stock", { clave: p.clave, asignaciones: [{ licitacion_id: c.id, cantidad: total, despachado }] }),
+      (err) => {
+        setDatos((prev) => aplicarAsignacion(prev, p.clave, { [c.id]: antes }));
+        setToast({ type: "error", message: err?.message || `No se pudo guardar lo asignado a la cotización #${c.id}.` });
+      },
+    );
+  }
+
+  /* (2026-12-30) Consolidado: cambiar la cantidad a comprar de una línea,
+     quitarla o restaurarla. `linea` = la registrada o, si se le acaba de elegir
+     proveedor y aún no se registra, sus datos. */
+  const [aEliminar, setAEliminar] = useState(null); // { x, g } a la espera de confirmación
+  const [verEliminadas, setVerEliminadas] = useState(false);
+  function guardarLinea(linea, body, cambios, alGuardar) {
+    const esta = (p) => p.licitacion_id === linea.licitacion_id && p.clave === linea.clave;
+    const poner = (campos) => setDatos((prev) => (prev ? { ...prev, pedidos: (prev.pedidos || []).some(esta) ? prev.pedidos.map((p) => (esta(p) ? { ...p, ...campos } : p)) : [...(prev.pedidos || []), { ...linea, ...campos }] } : prev));
+    const antes = Object.fromEntries(Object.keys(cambios).map((c) => [c, linea[c] ?? null]));
+    poner(cambios);
+    guardarEnCola(
+      async () => {
+        await api.put("/gestion-compras/pedidos-gestionados/linea", { licitacion_id: linea.licitacion_id, clave: linea.clave, ...body, registro: { sku: linea.sku, producto: linea.producto, cantidad: linea.cantidad, proveedor_ids: linea.proveedor_ids } });
+        alGuardar?.();
+      },
+      (err) => {
+        poner(antes);
+        setToast({ type: "error", message: err?.message || "No se pudo guardar el cambio en el Consolidado." });
+      },
+    );
+  }
+  const lineaDe = (x) => x.registrada || { licitacion_id: x.cot.id, clave: x.e.clave, sku: x.e.sku, producto: x.e.producto, cantidad: x.base, proveedor_id: null, proveedor_ids: x.provs, estado: "pendiente", created_at: new Date().toISOString() };
+  function cambiarCantidad(x, escrita) {
+    if (escrita === 0) { setToast({ type: "warning", message: "La cantidad debe ser mayor que cero. Para no comprar el producto, elimina la línea con el basurero." }); return; }
+    if (!x.gestionado && escrita != null && escrita < x.base) { setToast({ type: "warning", message: `A la cotización #${x.cot.id} ${x.sinFaltante ? "le faltaban" : "le faltan"} ${num(x.base)}: la cantidad a comprar puede subir, no bajar de eso.` }); return; }
+    const cantidad = escrita === x.base ? null : escrita; // vacío, o lo mismo que falta = sin edición
+    if (cantidad === (x.registrada?.cantidad_compra ?? null)) return;
+    guardarLinea(lineaDe(x), { cantidad }, { cantidad_compra: cantidad, cantidad_compra_por: cantidad == null ? null : perfil?.email || user?.email || null, cantidad_compra_at: cantidad == null ? null : new Date().toISOString() });
+  }
+  function eliminarLinea() {
+    const { x } = aEliminar;
+    setAEliminar(null);
+    guardarLinea(lineaDe(x), { eliminado: true }, { eliminado_at: new Date().toISOString(), eliminado_por: perfil?.email || user?.email || null }, () => setToast({ type: "success", message: `«${x.e.producto}» (cotización #${x.cot.id}) salió del Consolidado. Puedes recuperarlo en «Eliminadas».` }));
+  }
+  function restaurarLinea(p) {
+    if (eliminadas.length === 1) setVerEliminadas(false);
+    guardarLinea(p, { eliminado: false }, { eliminado_at: null, eliminado_por: null }, () => setToast({ type: "success", message: `«${p.producto || p.clave}» (cotización #${p.licitacion_id}) volvió ${p.estado === "gestionado" && p.numero_pedido != null ? `al Pedido N° ${p.numero_pedido}` : "al Consolidado"}.` }));
+  }
 
   /* Proveedores de un producto: se guarda al marcar; si el servidor rechaza, vuelve a como estaba. */
   const ponerProveedores = (clave, ids) => setDatos((prev) => (prev ? { ...prev, compras: prev.compras.map((x) => (x.clave === clave ? { ...x, proveedores: ids } : x)) } : prev));
@@ -1025,8 +1211,8 @@ export default function GestionCompras() {
     }
     descargarCSV(
       `cotizaciones-vs-stock-${hoy}.csv`,
-      ["Cotización", "Código", "OC", "Entidad", "Cliente", "RUT", "Vendedor", "Adjudicada", "Estado", "Cobertura %", "SKU", "Producto", "Cotizado", "Despachado", "Por despachar", "Stock", "Asignado", "Falta", "Costo neto"],
-      cotizaciones.flatMap((c) => c.productos.map((p) => [c.id, c.codigo || "", c.oc || "", c.particular ? "Particular" : "Pública", c.cliente, c.rut, c.vendedor, fechaCL(c.fecha_adjudicada), (ESTADOS[c.estado] || ESTADOS.sin_items).texto, c.cobertura, p.sku || "Sin SKU", p.producto, p.cotizado, p.despachado, p.por_despachar, p.stock ?? "", p.asignado, p.falta, p.costo ?? ""])),
+      ["Cotización", "Código", "OC", "Entidad", "Cliente", "RUT", "Vendedor", "Adjudicada", "Estado", "Cobertura %", "SKU", "Producto", "Cotizado", "Despachado", "Por despachar", "Stock total", "Stock sin asignar", "Asignado", "Falta", "Costo neto"],
+      cotizaciones.flatMap((c) => c.productos.map((p) => [c.id, c.codigo || "", c.oc || "", c.particular ? "Particular" : "Pública", c.cliente, c.rut, c.vendedor, fechaCL(c.fecha_adjudicada), (ESTADOS[c.estado] || ESTADOS.sin_items).texto, c.cobertura, p.sku || "Sin SKU", p.producto, p.cotizado, p.despachado, p.por_despachar, p.stock ?? "", p.stock_libre ?? "", p.asignado, p.falta, p.costo ?? ""])),
     );
   };
 
@@ -1078,7 +1264,7 @@ export default function GestionCompras() {
                 return (
                   <button key={c.id} type="button" className="btn btn-secondary" disabled={abriendoTicket !== null} onClick={() => { const e = ticketProducto.producto; setTicketProducto(null); abrirTicket(c, e); }} style={{ justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "8px 12px", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
                     <span style={{ fontWeight: 700 }}>#{c.id} · {c.cliente || "Sin cliente"}</span>
-                    <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 400 }}>{[c.oc ? `OC ${c.oc}` : null, p ? `falta ${num(p.falta)} de ${num(p.por_despachar)} por despachar` : null, c.creado_por ? `creada por ${c.creado_por}` : c.vendedor ? `vendedor ${c.vendedor}` : null].filter(Boolean).join(" · ")}</span>
+                    <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 400 }}>{[c.oc ? `OC ${c.oc}` : null, p ? `${num(porComprarDe(p))} por comprar de ${num(p.por_despachar)} por despachar` : null, c.creado_por ? `creada por ${c.creado_por}` : c.vendedor ? `vendedor ${c.vendedor}` : null].filter(Boolean).join(" · ")}</span>
                   </button>
                 );
               })}
@@ -1134,15 +1320,52 @@ export default function GestionCompras() {
         onConfirm={quitarQuiebre}
         onCancel={() => setQuiebreAQuitar(null)}
       />
+      <ConfirmModal
+        open={aEliminar !== null}
+        title="¿Eliminar esta línea del Consolidado?"
+        message={aEliminar ? `«${aEliminar.x.e.producto}» de la cotización #${aEliminar.x.cot.id} saldrá ${aEliminar.g.cerrada ? `del pedido${aEliminar.g.numero != null ? ` N° ${aEliminar.g.numero}` : ""} ya gestionado y de su PDF` : aEliminar.x.otros.length ? `de esta fila y de la de ${aEliminar.x.otros.map((p) => p.razon_social || `Proveedor ${p.id}`).join(", ").replace(/\.$/, "")}` : "del Consolidado"}. La cotización no cambia: si el producto le sigue faltando, seguirá en «Por comprar». Lo puedes recuperar en «Eliminadas».` : ""}
+        confirmText="Eliminar"
+        confirmTone="danger"
+        onConfirm={eliminarLinea}
+        onCancel={() => setAEliminar(null)}
+      />
+      {verEliminadas && (
+        <div className="gc-eliminadas-fondo" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setVerEliminadas(false); }} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.55)", zIndex: 10500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div role="dialog" aria-modal="true" aria-label="Líneas eliminadas del Consolidado" style={{ background: "var(--surface, #fff)", borderRadius: 14, width: "min(620px, 100%)", maxHeight: "80vh", overflowY: "auto", padding: 18, boxShadow: "0 20px 50px rgba(15,23,42,.3)" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+              <Trash2 size={18} style={{ color: "var(--gc-bajo)", flexShrink: 0, marginTop: 2 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700 }}>Líneas eliminadas del Consolidado</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>No van en las solicitudes de compra. «Restaurar» devuelve la línea a la fila de su proveedor.</div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVerEliminadas(false)} aria-label="Cerrar"><X size={14} /></button>
+            </div>
+            <div className="gc-compartidos" style={{ maxHeight: "58vh" }}>
+              {eliminadas.map((p) => (
+                <div key={`${p.licitacion_id}|${p.clave}`} className="gc-compartido gc-eliminada">
+                  <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                    <div><span className="gc-fuerte">{num(p.cantidad_compra ?? p.cantidad)}</span> · {p.producto || p.clave}{p.estado === "gestionado" && p.numero_pedido != null && <span className="gc-num-pedido" style={{ marginLeft: 6, marginRight: 0 }}>Pedido N° {num(p.numero_pedido)}</span>}</div>
+                    <span className="gc-prov-rut">#{p.licitacion_id}{p.cliente ? ` · ${p.cliente}` : ""}{p.proveedoresTexto ? ` · ${p.proveedoresTexto}` : ""}</span>
+                    <span className="gc-prov-rut">Eliminada el {fechaCL(diaChile(p.eliminado_at))}{p.eliminado_por ? ` por ${quien(p.eliminado_por)}` : ""}</span>
+                  </div>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => restaurarLinea(p)}><RotateCcw size={13} /> Restaurar</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {reparto && (
         <ModalReparto
           producto={reparto}
           lineas={demandaPorClave.get(reparto.clave) || []}
           onCerrar={() => setReparto(null)}
-          onGuardado={(automatico) => {
-            setToast({ type: "success", message: automatico ? `«${reparto.producto}» vuelve a repartirse por orden de adjudicación.` : `Reparto de «${reparto.producto}» guardado.` });
+          onGuardado={(asignaciones) => {
+            setToast({ type: "success", message: asignaciones ? `Reparto de «${reparto.producto}» guardado.` : `El stock de «${reparto.producto}» quedó sin asignar.` });
             setReparto(null);
-            cargar();
+            ediciones.current += 1;
+            setDatos((prev) => aplicarAsignacion(prev, reparto.clave, asignaciones));
+            cargar(true);
           }}
         />
       )}
@@ -1174,9 +1397,9 @@ export default function GestionCompras() {
           <h1 className="page-title">Gestión de compras</h1>
           <p className="page-subtitle">
             {soloPropias
-              ? <>Tus cotizaciones adjudicadas desde el {fechaCL(datos?.inicio || "2026-10-16")}: lo que falta despachar de cada producto y cuánto cubre el stock (se reparte por orden de adjudicación, la más antigua primero).</>
+              ? <>Tus cotizaciones adjudicadas desde el {fechaCL(datos?.inicio || "2026-10-16")}: lo que falta despachar de cada producto y cuánto stock tiene asignado.</>
               : <>Cotizaciones adjudicadas desde el {fechaCL(datos?.inicio || "2026-10-16")}: lo que falta despachar de cada producto frente al stock del inventario.
-            El stock se reparte por orden de adjudicación (la más antigua primero); lo que no alcanza queda en «Por comprar».</>}
+            El stock lo asignas tú en cada cotización; lo que no alcanza a cubrir queda en «Por comprar».</>}
           </p>
         </div>
         <div className="page-actions gc-acciones">
@@ -1189,7 +1412,7 @@ export default function GestionCompras() {
           <button type="button" className="btn btn-secondary" onClick={exportar} disabled={!lista.length} title={tituloExportar}>
             <Download size={14} /> Exportar
           </button>
-          <button type="button" className="btn btn-secondary" onClick={cargar} disabled={cargando}>
+          <button type="button" className="btn btn-secondary" onClick={() => { setTocadas({}); cargar(); }} disabled={cargando}>
             <RefreshCw size={14} className={cargando ? "spin" : ""} /> Actualizar
           </button>
         </div>
@@ -1205,6 +1428,7 @@ export default function GestionCompras() {
           <div className="gc-kpi-chips">
             <span className="gc-chip gc-tono-ok">{num(desglose.lista)} completas</span>
             <span className="gc-chip gc-tono-medio">{num(desglose.parcial)} parciales</span>
+            {desglose.por_asignar > 0 && <span className="gc-chip gc-tono-info" title="Hay stock libre de sus productos y todavía no se les asigna nada">{num(desglose.por_asignar)} por asignar</span>}
             <span className="gc-chip gc-tono-bajo">{num(desglose.sin_stock)} sin stock</span>
           </div>
         </button>
@@ -1214,14 +1438,14 @@ export default function GestionCompras() {
             <Anillo valor={k?.cobertura ?? 100} />
             <div className="gc-kpi-fila-texto">
               <div className={`gc-kpi-valor gc-tono-${tono(k?.cobertura ?? 100)}`}>{k ? pct(k.cobertura) : "—"}</div>
-              <div className="gc-kpi-sub">{num((k?.unidades_por_despachar ?? 0) - (k?.unidades_faltan ?? 0))} de {num(k?.unidades_por_despachar ?? 0)} unidades con stock</div>
+              <div className="gc-kpi-sub">{num((k?.unidades_por_despachar ?? 0) - (k?.unidades_faltan ?? 0))} de {num(k?.unidades_por_despachar ?? 0)} unidades con stock asignado</div>
             </div>
           </div>
         </div>
         {!soloPropias && <>
         <button type="button" className="gc-kpi gc-kpi-rojo" onClick={() => setPestana("compras")} title="Ver lo que hay que comprar">
           <div className="gc-kpi-label"><PackageX size={14} /> Unidades por comprar</div>
-          <div className={`gc-kpi-valor ${k?.unidades_faltan ? "gc-tono-bajo" : ""}`}>{num(k?.unidades_faltan ?? 0)}</div>
+          <div className={`gc-kpi-valor ${k?.unidades_por_comprar ?? k?.unidades_faltan ? "gc-tono-bajo" : ""}`}>{num(k?.unidades_por_comprar ?? k?.unidades_faltan ?? 0)}</div>
           <div className="gc-kpi-sub">en {num(k?.skus_por_comprar ?? 0)} producto{k?.skus_por_comprar === 1 ? "" : "s"} distinto{k?.skus_por_comprar === 1 ? "" : "s"}</div>
         </button>
         <div className="gc-kpi gc-kpi-ambar">
@@ -1294,7 +1518,8 @@ export default function GestionCompras() {
                 value={estado} onChange={setEstado} minWidth={180} style={{ width: "100%" }}
                 options={[
                   { value: "pendientes", label: "Por despachar" },
-                  { value: "faltantes", label: "Con faltantes", detalle: "Parciales y sin stock" },
+                  { value: "faltantes", label: "Con faltantes", detalle: "Todas las que no están completas" },
+                  { value: "por_asignar", label: "Por asignar", color: "#2563eb", detalle: "Queda stock libre de algún producto que les falta" },
                   { value: "lista", label: "Stock completo", color: "#16a34a" },
                   { value: "parcial", label: "Stock parcial", color: "#ca8a04" },
                   { value: "sin_stock", label: "Sin stock", color: "#dc2626" },
@@ -1344,6 +1569,12 @@ export default function GestionCompras() {
               <PackageCheck size={14} /> {verGestionados ? `Volver a pendientes (${num(consolidado.abiertas)})` : `Ver gestionados (${num(consolidado.cerradas)})`}
             </button>
           )}
+          {/* (2026-12-30) Líneas quitadas con el basurero: se ven y se restauran aquí. */}
+          {pestana === "consolidado" && eliminadas.length > 0 && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVerEliminadas(true)} title="Ver las líneas eliminadas del Consolidado y restaurarlas">
+              <Trash2 size={14} /> Eliminadas ({num(eliminadas.length)})
+            </button>
+          )}
           {pestana === "consolidado" && visibles.length > 0 && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDesplegadas(todasDesplegadas ? desplegadas.filter((id) => !visibles.some((g) => g.id === id)) : [...new Set([...desplegadas, ...visibles.map((g) => g.id)])])} title={todasDesplegadas ? "Contraer el detalle de todas las filas de esta página" : "Desplegar el detalle de todas las filas de esta página"}>
               {todasDesplegadas ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />} {todasDesplegadas ? "Contraer todo" : "Expandir todo"}
@@ -1363,7 +1594,12 @@ export default function GestionCompras() {
           <span className="gc-leyenda-item gc-tono-ok"><i /> Stock completo (100 %)</span>
           <span className="gc-leyenda-item gc-tono-medio"><i /> Stock parcial (50–99 %)</span>
           <span className="gc-leyenda-item gc-tono-bajo"><i /> Sin stock o bajo 50 %</span>
-          <span className="gc-leyenda-nota">La cobertura se mide en unidades por despachar.</span>
+          <span className="gc-leyenda-item gc-tono-info"><i /> Por asignar</span>
+          <span className="gc-leyenda-nota">
+            {soloPropias ? "La cobertura se mide en unidades por despachar con stock asignado." : datos?.reparto_listo === false
+              ? "Para asignar stock falta aplicar la migración 20261217_gestion_compras_reparto_stock.sql."
+              : "Despliega una cotización y escribe en «Asignado» cuántas unidades del stock le das: el stock libre baja al instante en todas las que llevan ese producto."}
+          </span>
         </div>
       )}
       {pestana === "compras" && (
@@ -1371,14 +1607,15 @@ export default function GestionCompras() {
           <span className="gc-leyenda-nota">
             {sinProveedoresListo
               ? "Para elegir proveedores falta aplicar la migración 20261106_gestion_compras_proveedores_quiebres.sql."
-              : "En «Proveedores» elige a quién se le va a comprar cada producto (puede ser más de uno): se guarda al marcar y arma la pestaña «Consolidado Compras». Cuando el stock no alcanza para todas las cotizaciones, «Repartir stock» (columna Cotizaciones) deja decidir a cuál va; sin decisión va a la adjudicada primero."}
+              : "En «Proveedores» elige a quién se le va a comprar cada producto (puede ser más de uno): se guarda al marcar y arma la pestaña «Consolidado Compras». «Falta comprar» ya descuenta el stock que hay, esté asignado o no. «Repartir stock» (columna Cotizaciones) asigna el de un producto entre todas sus cotizaciones."}
           </span>
         </div>
       )}
       {pestana === "consolidado" && (
         <div className="gc-leyenda">
           <span className="gc-leyenda-nota">
-            Una fila por proveedor con el detalle de lo que falta comprar de cada producto para cada cotización. «Pedido Gestionado» cierra la fila completa y le da un número correlativo de pedido; lo que entre después para ese proveedor forma una fila nueva. Un producto con varios proveedores aparece en la fila de cada uno hasta que se gestiona con alguno.
+            Una fila por proveedor con el detalle de lo que falta comprar de cada producto para cada cotización. «Pedido Gestionado» cierra la fila completa y le da un número correlativo de pedido; lo que entre después para ese proveedor forma una fila nueva. Un producto con varios proveedores aparece en la fila de cada uno hasta que se gestiona con alguno. En el detalle puedes subir «Falta comprar» y eliminar líneas.
+            {datos?.pedidos_registro !== false && datos?.pedidos_edicion === false && " Para editar y eliminar líneas falta aplicar la migración 20261230_gestion_compras_edicion.sql."}
             {datos?.pedidos_gestionados_listo === false && " Para marcar pedidos gestionados falta aplicar la migración 20261210_gestion_compras_pedidos_gestionados.sql."}
             {datos?.pedidos_gestionados_listo !== false && datos?.pedidos_registro === false && " Para que los pedidos no salgan solos de la lista falta aplicar la migración 20261214_gestion_compras_pedidos_registro.sql."}
             {consolidado.sinProveedor > 0 && <> <button type="button" className="gc-enlace" onClick={() => setPestana("compras")}>{num(consolidado.sinProveedor)} producto{consolidado.sinProveedor === 1 ? "" : "s"} por comprar todavía no tiene{consolidado.sinProveedor === 1 ? "" : "n"} proveedor</button>.</>}
@@ -1423,7 +1660,7 @@ export default function GestionCompras() {
                     </label>
                   </th>
                   <th className="gc-num" title="Unidades que falta despachar sumando todas las cotizaciones">Por despachar</th>
-                  <th className="gc-num" title="Stock actual del inventario. Si no alcanza para todas las cotizaciones, «Repartir stock» deja decidir a cuál va">Stock</th>
+                  <th className="gc-num" title="Stock actual del inventario, esté asignado o no. «Repartir stock» lo asigna entre las cotizaciones que lo necesitan">Stock</th>
                   <th className="gc-num" title="Unidades que el stock no alcanza a cubrir">Falta comprar</th>
                   <th className="gc-num">Costo neto</th>
                   <th className="gc-num" title="Falta comprar × costo neto">Valor estimado</th>
@@ -1455,7 +1692,7 @@ export default function GestionCompras() {
                       <ChipsCotizaciones ids={e.cotizaciones} />
                       {/* (2026-12-17) El usuario decide a qué cotización va el stock cuando no alcanza para todas. */}
                       {e.stock > 0 && (demandaPorClave.get(e.clave)?.length || 0) > 1 && (
-                        <button type="button" className={`btn btn-secondary btn-sm gc-btn-ticket-producto gc-btn-repartir ${e.reparto_manual ? "gc-btn-repartir-decidido" : ""}`} onClick={() => setReparto(e)} disabled={datos?.reparto_listo === false} title={datos?.reparto_listo === false ? "Falta aplicar la migración 20261217_gestion_compras_reparto_stock.sql" : e.reparto_manual ? "Un usuario decidió a qué cotizaciones va este stock: ver o cambiar el reparto" : "Nadie lo ha decidido: el stock va a la cotización adjudicada primero. Decidir cuántas unidades van a cada cotización"}>
+                        <button type="button" className={`btn btn-secondary btn-sm gc-btn-ticket-producto gc-btn-repartir ${e.reparto_manual ? "gc-btn-repartir-decidido" : ""}`} onClick={() => setReparto(e)} disabled={datos?.reparto_listo === false} title={datos?.reparto_listo === false ? "Falta aplicar la migración 20261217_gestion_compras_reparto_stock.sql" : e.reparto_manual ? "Ya hay stock de este producto asignado a cotizaciones: ver o cambiar el reparto" : "Este stock todavía no se asigna: decidir cuántas unidades van a cada cotización"}>
                           <ArrowLeftRight size={13} /> {e.reparto_manual ? "Stock repartido" : "Repartir stock"}
                         </button>
                       )}
@@ -1560,9 +1797,10 @@ export default function GestionCompras() {
                                     <tr>
                                       <th>Cotización</th>
                                       <th>Producto</th>
-                                      <th className="gc-num" title="Unidades que falta comprar para esta cotización">Falta comprar</th>
+                                      <th className="gc-num" title={g.cerrada ? "Unidades pedidas a este proveedor para esta cotización. Se pueden corregir" : "Unidades que falta comprar para esta cotización. Se puede escribir una cantidad mayor"}>Falta comprar</th>
                                       <th className="gc-num">Costo neto</th>
                                       <th className="gc-num" title="Falta comprar × costo neto del catálogo">Valor estimado</th>
+                                      <th className="gc-col-quitar" aria-label="Eliminar la línea" />
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -1581,13 +1819,29 @@ export default function GestionCompras() {
                                           {x.otros.length > 0 && <div className="gc-sub" title="Este producto tiene más de un proveedor elegido en «Por comprar»: aparece en la fila de cada uno hasta que se gestiona con alguno">También con {x.otros.map((p) => p.razon_social || `Proveedor ${p.id}`).join(", ")}</div>}
                                         </td>
                                         <td className="gc-num">
-                                          <span className="gc-falta">{num(x.falta)}</span>
+                                          {/* (2026-12-30) Pedido de Ariel: la cantidad se edita aquí mismo. */}
+                                          {datos?.pedidos_edicion
+                                            ? <CampoCantidad valor={x.falta} etiqueta={`Cantidad a comprar de ${x.e.producto} para la cotización ${x.cot.id}`} title={g.cerrada ? "Corregir la cantidad pedida" : "Escribir una cantidad mayor a la que falta; vacío vuelve a lo que falta"} onGuardar={(n) => cambiarCantidad(x, n)} />
+                                            : <span className="gc-falta">{num(x.falta)}</span>}
+                                          {x.falta !== x.base && (
+                                            <div className="gc-sub gc-nowrap" title={`Cantidad editada${x.registrada?.cantidad_compra_por ? ` por ${quien(x.registrada.cantidad_compra_por)}` : ""}${x.registrada?.cantidad_compra_at ? ` el ${fechaCL(diaChile(x.registrada.cantidad_compra_at))}` : ""}`}>{g.cerrada ? "antes" : x.sinFaltante ? "faltaban" : "faltan"} {num(x.base)}</div>
+                                          )}
+                                          {/* (2026-12-30) Un pedido ya gestionado no cambia solo: avisa si la cotización cambió. */}
+                                          {g.cerrada && x.registrada?.en_cotizacion && x.registrada.en_cotizacion !== "si" && (
+                                            <div><span className="gc-etiqueta gc-etiqueta-aviso" title="Este pedido ya se gestionó con el proveedor, por eso la línea se conserva. Si no se va a comprar, elimínala con el basurero.">{x.registrada.en_cotizacion === "sin_linea" ? "Ya no está en la cotización" : "Cotización no adjudicada"}</span></div>
+                                          )}
+                                          {g.cerrada && x.faltaVivo > x.falta && (
+                                            <div><span className="gc-etiqueta gc-etiqueta-aviso" title="A la cotización hoy le falta más de lo que se pidió en este pedido">Hoy faltan {num(x.faltaVivo)}</span></div>
+                                          )}
                                           {x.sinFaltante && !x.gestionado && (
                                             <div><span className="gc-etiqueta gc-etiqueta-aviso gc-sin-faltante" title="Hoy a esta cotización ya no le falta este producto (llegó stock, se despachó o cambió el reparto). Se muestra la última cantidad que faltaba: sigue aquí hasta marcar «Pedido Gestionado».">Ya sin faltante</span></div>
                                           )}
                                         </td>
                                         <td className="gc-num gc-nowrap"><Costo p={x.e} /></td>
                                         <td className="gc-num gc-nowrap gc-fuerte">{x.valor ? clp(x.valor) : "—"}</td>
+                                        <td className="gc-col-quitar">
+                                          <button type="button" className="btn btn-ghost btn-sm gc-btn-quitar" onClick={() => setAEliminar({ x, g })} disabled={!datos?.pedidos_edicion} title={datos?.pedidos_edicion ? "Eliminar esta línea del Consolidado" : "Falta aplicar la migración 20261230_gestion_compras_edicion.sql"} aria-label={`Eliminar ${x.e.producto} de la cotización ${x.cot.id}`}><Trash2 size={14} /></button>
+                                        </td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -1670,8 +1924,8 @@ export default function GestionCompras() {
                   </th>
                   <th className="gc-col-oc" title="Orden de compra cargada en la cotización">OC</th>
                   <th className="gc-col-fecha">Adjudicada</th>
-                  <th className="gc-num" title="Productos y unidades por despachar que el stock cubre">Con stock</th>
-                  <th className="gc-num" title="Unidades que falta comprar para despachar al 100 %">Faltan</th>
+                  <th className="gc-num" title="Productos y unidades por despachar que ya tienen stock asignado">Asignado</th>
+                  <th className="gc-num" title="Unidades por despachar que todavía no tienen stock asignado">Faltan</th>
                   <th className="gc-col-cobertura">Cobertura</th>
                   <th>Estado</th>
                 </tr>
@@ -1682,6 +1936,7 @@ export default function GestionCompras() {
                   const cerrada = c.estado === "cerrada";
                   const dias = diasEntre(c.fecha_adjudicada, datos?.hoy);
                   const faltantes = c.productos.filter((p) => p.falta > 0).length;
+                  const porComprar = c.particular ? 0 : c.productos.reduce((a, p) => a + porComprarDe(p), 0);
                   return (
                     <Fragment key={c.id}>
                       <tr className={`gc-fila ${abierta ? "gc-fila-abierta" : ""}`} onClick={() => alternar(c.id)} aria-expanded={abierta}>
@@ -1766,11 +2021,11 @@ export default function GestionCompras() {
                                     <span className="gc-mini gc-tono-neutro">Cierre forzado: no toma stock ni entra en Por comprar</span>
                                   </> : <>
                                     <span className="gc-mini"><b>{num(c.unidades.por_despachar)}</b> por despachar</span>
-                                    <span className="gc-mini gc-tono-ok"><b>{num(c.unidades.asignadas)}</b> con stock</span>
+                                    <span className="gc-mini gc-tono-ok"><b>{num(c.unidades.asignadas)}</b> con stock asignado</span>
                                     <span className={`gc-mini ${c.unidades.faltan > 0 ? "gc-tono-bajo" : ""}`}><b>{num(c.unidades.faltan)}</b> faltan</span>
                                     <span className={`gc-mini gc-tono-${tono(c.cobertura)}`}><b>{pct(c.cobertura)}</b> cobertura</span>
-                                    {c.unidades.faltan > 0 && (
-                                      <button type="button" className="btn btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); verFaltantes(c); }} title="Ver estos faltantes en la lista de compras">
+                                    {porComprar > 0 && (
+                                      <button type="button" className="btn btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); verFaltantes(c); }} title={`${num(porComprar)} unidad${porComprar === 1 ? "" : "es"} que el stock no alcanza a cubrir: ver en la lista de compras`}>
                                         <ShoppingCart size={13} /> Ver en Por comprar
                                       </button>
                                     )}
@@ -1794,16 +2049,20 @@ export default function GestionCompras() {
                                       <th className="gc-num">Cotizado</th>
                                       <th className="gc-num" title="Unidades ya despachadas en las guías de esta cotización (leídas de Bsale)">Despachado</th>
                                       <th className="gc-num">Por despachar</th>
-                                      <th className="gc-num" title="Stock total del inventario">Stock</th>
-                                      <th className="gc-num" title="Unidades del stock que le tocan a esta cotización: lo decidido con «Repartir stock» en «Por comprar» y, si nadie lo decidió, por orden de adjudicación">Asignado</th>
-                                      <th className="gc-num">Falta</th>
+                                      <th className="gc-num" title="Stock que queda sin asignar a ninguna cotización; abajo, el total del inventario">Stock</th>
+                                      <th className="gc-num" title={soloPropias ? "Unidades del stock asignadas a esta cotización" : "Unidades del stock que van a esta cotización: escríbelas aquí. Enter guarda y pasa al producto siguiente"}>Asignado</th>
+                                      <th className="gc-num" title="Por despachar que todavía no tiene stock asignado">Falta</th>
                                       <th className="gc-num" title="Costo neto unitario del producto en el catálogo (el mismo de «Por comprar»)">Costo neto</th>
                                       <th className="gc-col-cobertura">Cobertura</th>
                                     </tr>
                                   </thead>
                                   <tbody>
                                     {c.productos.map((p, i) => {
-                                      const clase = cerrada || p.por_despachar <= 0 ? "gc-prod-listo" : p.falta <= 0 ? "gc-prod-ok" : p.asignado > 0 ? "gc-prod-medio" : "gc-prod-bajo";
+                                      const clase = cerrada || p.por_despachar <= 0 ? "gc-prod-listo" : p.falta <= 0 ? "gc-prod-ok" : p.asignado > 0 ? "gc-prod-medio" : p.stock_libre > 0 ? "gc-prod-asignar" : "gc-prod-bajo";
+                                      const maximo = maximoAsignable(p);
+                                      const asignable = !soloPropias && !cerrada && datos?.reparto_listo !== false && p.stock_libre != null && maximo > 0;
+                                      const libre = p.stock_libre ?? p.stock;
+                                      const conAsignado = p.stock > 0 ? (demandaPorClave.get(p.clave) || []).filter((l) => l.asignado > 0) : [];
                                       return (
                                         <tr key={i} className={`gc-prod ${clase}`}>
                                           <td className="gc-col-producto">
@@ -1813,9 +2072,20 @@ export default function GestionCompras() {
                                           <td className="gc-num">{num(p.cotizado)}</td>
                                           <td className="gc-num">{num(p.despachado)}</td>
                                           <td className="gc-num gc-fuerte">{num(p.por_despachar)}</td>
-                                          <td className="gc-num">{p.stock == null ? <span className="gc-sin-dato">—</span> : num(p.stock)}</td>
-                                          <td className="gc-num">{num(p.asignado)}{p.reparto_manual && <div className="gc-sub gc-nowrap" title="Un usuario decidió cuánto stock va a esta cotización («Repartir stock» en «Por comprar»)">decidido</div>}</td>
-                                          <td className="gc-num">{p.falta > 0 ? <span className="gc-falta">{num(p.falta)}</span> : <span className="gc-sin-dato">—</span>}</td>
+                                          <td className="gc-num" title={conAsignado.length ? `Asignado a ${conAsignado.map((l) => `#${l.id} (${num(l.asignado)})`).join(", ")}` : undefined}>
+                                            {libre == null ? <span className="gc-sin-dato">—</span> : num(libre)}
+                                            {p.stock_libre != null && p.stock_libre !== p.stock && <div className="gc-sub gc-nowrap">de {num(p.stock)}</div>}
+                                          </td>
+                                          {/* (2026-12-30) Pedido de Ariel: «Asignado» lo escribe el usuario y el stock cambia con eso. */}
+                                          <td className="gc-num">
+                                            {asignable
+                                              ? <CampoCantidad valor={p.asignado} maximo={maximo} etiqueta={`Stock asignado de ${p.producto} a la cotización ${c.id}`} title={`Puedes asignar hasta ${num(maximo)}. Enter guarda y pasa al siguiente; Esc cancela`} onGuardar={(n) => asignar(c, p, n)} />
+                                              : <span title={!soloPropias && !cerrada && p.falta > 0 && p.en_catalogo ? "No queda stock sin asignar de este producto" : undefined}>{num(p.asignado)}</span>}
+                                          </td>
+                                          <td className="gc-num">
+                                            {p.falta > 0 ? <span className="gc-falta">{num(p.falta)}</span> : <span className="gc-sin-dato">—</span>}
+                                            {!cerrada && p.falta > 0 && p.stock_libre > 0 && <div className="gc-sub gc-nowrap gc-por-asignar" title="Unidades que le faltan y que están en stock sin asignar a nadie">{num(Math.min(p.falta, p.stock_libre))} en stock</div>}
+                                          </td>
                                           <td className="gc-num gc-nowrap"><Costo p={p} /></td>
                                           <td className="gc-col-cobertura">{p.por_despachar <= 0 ? <span className="gc-pill gc-tono-neutro">Despachado</span> : cerrada ? <span className="gc-pill gc-tono-neutro">No se despacha</span> : <Barra valor={p.cobertura} />}</td>
                                         </tr>

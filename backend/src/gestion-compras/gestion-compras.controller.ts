@@ -59,6 +59,13 @@ export class GestionComprasController {
     return this.extras.marcarPedidosGestionados(body, email(req));
   }
 
+  /* (2026-12-30) Consolidado: cambiar la cantidad a comprar de una línea, quitarla o restaurarla. */
+  @Put('pedidos-gestionados/linea')
+  ajustarLinea(@Body() body: any, @Req() req: any) {
+    exigirCompleto(req);
+    return this.extras.ajustarLinea(body, email(req));
+  }
+
   /* (2026-12-17) «Repartir stock»: cuántas unidades del stock de un producto
      van a cada cotización (o volver al orden de adjudicación). */
   @Put('reparto-stock')
