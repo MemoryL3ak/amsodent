@@ -13,10 +13,6 @@ const normal = (rol) => String(rol || "").trim().toLowerCase();
 
 export const esSoloCalendario = (rol) => [ROL_CALENDARIO_VER, ROL_CALENDARIO_EDITAR].includes(normal(rol));
 
-/* Qué puede hacer cada uno en el calendario. Eliminar queda para quien tiene el
-   módulo completo (administración o su perfil de permisos). */
-export const DERECHOS_COMPLETOS = { editar: true, borrar: true };
-export function derechosCalendario(rol) {
-  if (!esSoloCalendario(rol)) return DERECHOS_COMPLETOS;
-  return { editar: normal(rol) === ROL_CALENDARIO_EDITAR, borrar: false };
-}
+/* ¿Puede agregar, editar y eliminar en el calendario? Todos los que llegan a él,
+   menos quien tiene el rol de solo ver. */
+export const editaCalendario = (rol) => normal(rol) !== ROL_CALENDARIO_VER;

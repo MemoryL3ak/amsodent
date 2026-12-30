@@ -16,11 +16,11 @@ import { ACEPTA_ARCHIVOS, MAX_ARCHIVO_MB, diasEntre, estadoDe, fechaLarga, formu
    quedan sin guardar, al cerrar o cambiar de día se pregunta.
 
    (2026-12-30) Sin `editar` el día se muestra solo para leer (se pueden abrir y
-   descargar los archivos); sin `borrar` no aparecen los botones de eliminar. */
+   descargar los archivos). */
 const puntoVacio = { hora: "", titulo: "", detalle: "" };
 const ordenar = (lista) => [...lista].sort((a, b) => String(a.hora || "99").localeCompare(String(b.hora || "99")) || a.id - b.id);
 
-export default function DiaAudiovisual({ fecha, version, equipo, editar = true, borrar: puedeBorrar = true, onIrA, onCerrar, onCambio, onNueva, onEditar }) {
+export default function DiaAudiovisual({ fecha, version, equipo, editar = true, onIrA, onCerrar, onCambio, onNueva, onEditar }) {
   const [dia, setDia] = useState(null);
   const [error, setError] = useState("");
   const [obs, setObs] = useState("");
@@ -258,7 +258,7 @@ export default function DiaAudiovisual({ fecha, version, equipo, editar = true, 
                           </div>
                           {editar && <span className="av-acciones">
                             <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setEditando({ id: p.id, hora: p.hora || "", titulo: p.titulo, detalle: p.detalle || "" })} disabled={ocupado} title="Editar" aria-label={`Editar ${p.titulo}`}><Pencil size={13} /></button>
-                            {puedeBorrar && <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setBorrar({ que: "punto", item: p })} disabled={ocupado} title="Eliminar" aria-label={`Eliminar ${p.titulo}`}><Trash2 size={13} /></button>}
+                            <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setBorrar({ que: "punto", item: p })} disabled={ocupado} title="Eliminar" aria-label={`Eliminar ${p.titulo}`}><Trash2 size={13} /></button>
                           </span>}
                         </li>
                       ),
@@ -297,7 +297,7 @@ export default function DiaAudiovisual({ fecha, version, equipo, editar = true, 
                 )}
                 {dia.archivos.length === 0 && !editar && <p className="av-vacio">Sin imágenes ni archivos este día.</p>}
                 {dia.archivos.length === 0 && !enlace && editar && <p className="av-vacio">También puedes arrastrar los archivos hasta esta ventana. Hasta {MAX_ARCHIVO_MB} MB cada uno; un video más largo va como enlace.</p>}
-                <ListaArchivos archivos={dia.archivos} ocupado={ocupado} borrar={puedeBorrar} onVer={setViendo} onDescargar={descargar} onQuitar={(item) => setBorrar({ que: "archivo", item })} />
+                <ListaArchivos archivos={dia.archivos} ocupado={ocupado} borrar={editar} onVer={setViendo} onDescargar={descargar} onQuitar={(item) => setBorrar({ que: "archivo", item })} />
               </section>
             </>
           )}

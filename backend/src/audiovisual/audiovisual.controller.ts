@@ -10,8 +10,9 @@ import { MAX_ARCHIVO_BYTES } from './audiovisual.reglas';
    quien tenga «audiovisual» en su perfil de permisos. Todas las rutas exigen el
    módulo; quien entra puede crear, corregir y eliminar.
    (2026-12-30) Los usuarios «solo calendario» entran a las rutas marcadas con
-   @AbiertoASoloCalendario: leer todos, agregar y editar solo los que editan, y
-   eliminar ninguno. Una ruta nueva les queda cerrada mientras no se marque. */
+   @AbiertoASoloCalendario: leer todos; agregar, editar y eliminar solo los que
+   tienen acceso completo al calendario. Una ruta nueva queda cerrada para ellos
+   mientras no se marque. */
 @Controller('audiovisual')
 @UseGuards(AuthGuard, ModuloGuard('audiovisual', 'Audiovisual/RRSS'))
 export class AudiovisualController {
@@ -41,6 +42,7 @@ export class AudiovisualController {
     return this.audiovisual.editarActividad(id, await this.audiovisual.usuario(req), body);
   }
 
+  @AbiertoASoloCalendario('editar')
   @Delete('actividades/:id')
   async eliminarActividad(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     return this.audiovisual.eliminarActividad(id, await this.audiovisual.usuario(req));
@@ -70,6 +72,7 @@ export class AudiovisualController {
     return this.audiovisual.editarPunto(id, body);
   }
 
+  @AbiertoASoloCalendario('editar')
   @Delete('pauta/:id')
   eliminarPunto(@Param('id', ParseIntPipe) id: number) {
     return this.audiovisual.eliminarPunto(id);
@@ -95,6 +98,7 @@ export class AudiovisualController {
     return this.audiovisual.urlArchivo(id, ver === '1');
   }
 
+  @AbiertoASoloCalendario('editar')
   @Delete('archivos/:id')
   async eliminarArchivo(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     return this.audiovisual.eliminarArchivo(id, await this.audiovisual.usuario(req));

@@ -18,7 +18,7 @@ const ROL_CONFIG = {
   contabilidad:         { label: "Contabilidad",           text: "#b45309",             bg: "#fffbeb",               border: "#fde68a"               },
   // (2026-12-30) Entran directo al calendario audiovisual y no ven nada más.
   calendario_ver:       { label: "Solo calendario: ver",          text: "#475569",      bg: "#f1f5f9",               border: "#cbd5e1"               },
-  calendario_editar:    { label: "Solo calendario: ver y editar", text: "#475569",      bg: "#f1f5f9",               border: "#cbd5e1"               },
+  calendario_editar:    { label: "Solo calendario: completo",     text: "#475569",      bg: "#f1f5f9",               border: "#cbd5e1"               },
 };
 
 // Rol que no está en la lista (p. ej. «Usuario», el valor con que nace un

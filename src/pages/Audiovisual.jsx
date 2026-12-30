@@ -5,7 +5,6 @@ import { api } from "../lib/api";
 import Toast from "../components/Toast";
 import DiaAudiovisual from "../components/audiovisual/DiaAudiovisual";
 import VentanaActividad from "../components/audiovisual/VentanaActividad";
-import { DERECHOS_COMPLETOS } from "../lib/soloCalendario";
 import { DIAS, TIPOS, esFecha, estadoDe, fechaLarga, horario, hoyLocal, nombreMes, rangoTexto, repartirSemana, semanasDelMes, sumarMeses, tipoDe } from "../lib/audiovisual";
 
 /* ── Audiovisual/RRSS (2026-12-22) ───────────────────────────────────────────
@@ -19,12 +18,12 @@ import { DIAS, TIPOS, esFecha, estadoDe, fechaLarga, horario, hoyLocal, nombreMe
    puede compartir); un clic en una barra abre esa actividad. Al pie de cada día
    se ve qué tiene anotado: pauta, observaciones e imágenes.
 
-   (2026-12-30) Quien entra «solo al calendario» (MarcoCalendario) puede tener
-   permiso solo para ver, o para ver y editar; ninguno de los dos elimina. */
+   (2026-12-30) Quien entra «solo al calendario» (MarcoCalendario) tiene acceso
+   completo a él o solo lo ve. */
 const FILAS = 3;
 
 export default function Audiovisual() {
-  const { editar, borrar } = useOutletContext()?.derechos || DERECHOS_COMPLETOS;
+  const editar = useOutletContext() !== false; // solo MarcoCalendario lo pone en false
   const [params, setParams] = useSearchParams();
   const diaAbierto = esFecha(params.get("dia")) ? params.get("dia") : null;
   const hoy = hoyLocal();
@@ -140,7 +139,6 @@ export default function Audiovisual() {
           version={version}
           equipo={equipo}
           editar={editar}
-          borrar={borrar}
           onIrA={abrirDia}
           onCerrar={() => abrirDia(null)}
           onCambio={cargar}
@@ -153,7 +151,6 @@ export default function Audiovisual() {
           actividad={ventana.actividad}
           fecha={ventana.fecha}
           equipo={equipo}
-          borrar={borrar}
           onCerrar={() => setVentana(null)}
           onGuardada={guardada}
           onCambio={() => { cargar(); setVersion((v) => v + 1); }}

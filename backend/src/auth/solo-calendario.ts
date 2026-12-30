@@ -10,7 +10,8 @@ import { ForbiddenException, SetMetadata } from '@nestjs/common';
    Son usuarios normales (correo y clave, se crean y bloquean en Usuarios) con
    uno de estos dos roles:
      · calendario_ver: mira el calendario, abre los días y descarga archivos.
-     · calendario_editar: además agrega y edita. Ninguno de los dos elimina.
+     · calendario_editar: acceso completo al calendario (agrega, edita y
+       elimina). Es el que Ariel pidió para esas tres personas.
 
    La regla vive en el servidor y es al revés de lo habitual: para ellos TODO
    está cerrado, salvo las rutas marcadas con @AbiertoASoloCalendario(). Muchas
@@ -40,7 +41,7 @@ export function esSoloCalendario(rol: string | null | undefined): boolean {
 
 const CLAVE = 'abierto_a_solo_calendario';
 
-/** Abre la ruta a los usuarios «solo calendario». Con 'editar', solo a quien además edita. */
+/** Abre la ruta a los usuarios «solo calendario». Con 'editar', solo a quien tiene acceso completo al calendario. */
 export const AbiertoASoloCalendario = (minimo: AccesoCalendario = 'ver') => SetMetadata(CLAVE, minimo);
 
 /** Lo que pide una ruta para abrirse a estos usuarios, o undefined si les está cerrada. */
@@ -59,7 +60,7 @@ export function exigirRutaDelCalendario(rol: string | null | undefined, ruta: un
     error: 'Forbidden',
     codigo: CODIGO_SOLO_CALENDARIO,
     message: acceso === 'ver' && minimo === 'editar'
-      ? 'Tu acceso al calendario es solo para ver. Pídele a administración el permiso para agregar y editar.'
+      ? 'Tu acceso al calendario es solo para ver. Pídele a administración el acceso completo.'
       : 'Tu acceso es solo al calendario audiovisual. Si necesitas algo más, pídeselo a administración.',
   });
 }

@@ -81,13 +81,11 @@ describe('rutas abiertas a los usuarios «solo calendario»', () => {
   const guard = () => new AuthGuard(base());
   const pasa = (id: string, ruta: any) => guard().canActivate(contexto(id, ruta)).then(() => true, (e) => { if (e?.getResponse?.()?.codigo !== 'solo_calendario') throw e; return false; });
 
-  it('calendario: leer los dos, agregar y editar solo quien edita, eliminar ninguno', async () => {
+  it('calendario: leer los dos; agregar, editar y eliminar solo quien tiene acceso completo', async () => {
     const rutas = rutasDe(AudiovisualController);
     expect(rutas.length).toBeGreaterThanOrEqual(14);
     for (const r of rutas) {
-      const lee = r.metodo === RequestMethod.GET;
-      const escribe = r.metodo === RequestMethod.POST || r.metodo === RequestMethod.PUT;
-      expect([r.nombre, await pasa('u-ver', r.fn), await pasa('u-editar', r.fn)]).toEqual([r.nombre, lee, lee || escribe]);
+      expect([r.nombre, await pasa('u-ver', r.fn), await pasa('u-editar', r.fn)]).toEqual([r.nombre, r.metodo === RequestMethod.GET, true]);
     }
   });
 
@@ -151,12 +149,12 @@ describe('con el servidor en marcha', () => {
       const pedir = async (id: string, method: string, ruta: string) =>
         (await fetch(url + ruta, { method, headers: { authorization: `Bearer ${id}`, 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined })).status;
       const casos: [string, string, number, number, number][] = [
-        // método, ruta, solo ver, ver y editar, administrador
+        // método, ruta, solo ver, acceso completo, administrador
         ['GET', '/audiovisual/calendario', 200, 200, 200],
         ['GET', '/audiovisual/dias/2026-12-30', 200, 200, 200],
         ['POST', '/audiovisual/actividades', 403, 201, 201],
-        ['DELETE', '/audiovisual/actividades/1', 403, 403, 200],
-        ['DELETE', '/audiovisual/archivos/1', 403, 403, 200],
+        ['DELETE', '/audiovisual/actividades/1', 403, 200, 200],
+        ['DELETE', '/audiovisual/archivos/1', 403, 200, 200],
         ['GET', '/clientes', 403, 403, 200],
         ['GET', '/clientes/1', 403, 403, 200],
       ];

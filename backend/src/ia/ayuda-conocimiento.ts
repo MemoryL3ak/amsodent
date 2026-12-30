@@ -1545,11 +1545,10 @@ Calendario de grabaciones, eventos y publicaciones. Lo ven los administradores
 y quienes tengan «Audiovisual/RRSS» en su perfil de permisos (Usuarios →
 Perfiles); quien entra puede agregar, corregir y eliminar.
 SOLO CALENDARIO (desde el 30-12-2026): para personas que no necesitan un usuario
-completo, en Usuarios se elige el rol «Solo calendario: ver» o
-«Solo calendario: ver y editar». Inician sesión donde siempre y
-llegan directo al calendario, sin menú ni ningún otro módulo. Con «ver» miran,
-abren los días y descargan archivos; con «ver y editar» además agregan y
-corrigen. Ninguno de los dos elimina.
+completo, en Usuarios se elige el rol «Solo calendario: completo» o
+«Solo calendario: ver». Inician sesión donde siempre y llegan directo al
+calendario, sin menú ni ningún otro módulo. Con «completo» agregan, corrigen y
+eliminan; con «ver» solo miran, abren los días y descargan archivos.
 ACTIVIDADES: «Nueva actividad» pide título, tipo (grabación, Grabación Rebeca
 —desde el 30-12-2026—, evento, sesión de fotos, publicación en redes, otro) y fechas «Desde» y «Hasta» (un día o un
 rango, hasta 92 días). Opcionales: hora, lugar, responsable, participantes y
@@ -1837,8 +1836,8 @@ Cuentas y roles: crear usuario (genera contraseña temporal), editar, reset de
 clave, eliminar. Perfiles de permisos configurables por módulo. También existen
 cuentas internas sin correo real (username + dominio interno) que puede crear
 el admin.
-Rol «Solo calendario» (desde el 30-12-2026), en dos versiones: ver, o
-ver y editar. Esa persona solo entra al calendario Audiovisual/RRSS; no lleva
+Rol «Solo calendario» (desde el 30-12-2026), en dos versiones: completo
+(agrega, edita y elimina en el calendario) o ver. Esa persona solo entra al calendario Audiovisual/RRSS; no lleva
 perfil de permisos y no aparece como vendedor ni para asignarle clientes, metas o
 solicitudes. Si después necesita más, se le cambia el rol en «Editar».
 Ingreso a la plataforma (/login) — nov 2026: el equipo interno entra de dos

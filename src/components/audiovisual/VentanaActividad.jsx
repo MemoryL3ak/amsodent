@@ -19,7 +19,7 @@ import { ACEPTA_ARCHIVOS, ESTADOS, MAX_ARCHIVO_MB, TIPOS, diasEntre, fechaCorta,
    así «Cancelar» no deja nada suelto y al crear ya existe la actividad. */
 const vacia = (fecha) => ({ titulo: "", tipo: "grabacion", estado: "planificada", fecha_inicio: fecha, fecha_fin: fecha, hora_inicio: "", hora_fin: "", lugar: "", responsable_email: "", participantes: "", detalle: "" });
 
-export default function VentanaActividad({ actividad, fecha, equipo, borrar: puedeBorrar = true, onCerrar, onGuardada, onEliminada, onCambio }) {
+export default function VentanaActividad({ actividad, fecha, equipo, onCerrar, onGuardada, onEliminada, onCambio }) {
   // La que está guardada. Al crear parte vacía, y se llena si la actividad se
   // guardó pero un archivo no subió: reintentar no la crea dos veces.
   const [base, setBase] = useState(actividad || null);
@@ -289,7 +289,7 @@ export default function VentanaActividad({ actividad, fecha, equipo, borrar: pue
                 <button type="button" className="btn btn-secondary" onClick={agregarEnlace} disabled={!enlace.url.trim() || ocupado}>Agregar</button>
               </div>
             )}
-            <ListaArchivos archivos={lista} ocupado={ocupado} borrar={puedeBorrar} onVer={setViendo} onDescargar={descargar} onQuitar={(a) => (a.pendiente ? setPendientes((x) => x.filter((p) => p.id !== a.id)) : setBorrar(a))} />
+            <ListaArchivos archivos={lista} ocupado={ocupado} onVer={setViendo} onDescargar={descargar} onQuitar={(a) => (a.pendiente ? setPendientes((x) => x.filter((p) => p.id !== a.id)) : setBorrar(a))} />
             {cargandoArchivos ? <p className="av-vacio">Cargando…</p> : (
               <p className="av-vacio">
                 {lista.length === 0 && `También puedes arrastrarlos hasta esta ventana. Hasta ${MAX_ARCHIVO_MB} MB cada uno; un video más largo va como enlace. `}
@@ -303,7 +303,7 @@ export default function VentanaActividad({ actividad, fecha, equipo, borrar: pue
         {error && <div className="av-error av-error-panel" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Cerrar el aviso"><X size={14} /></button></div>}
 
         <footer className="av-ventana-pie">
-          {editando && puedeBorrar && <button type="button" className="btn btn-outline-danger" onClick={() => setConfirmar(true)} disabled={ocupado}><Trash2 size={14} /> Eliminar</button>}
+          {editando && <button type="button" className="btn btn-outline-danger" onClick={() => setConfirmar(true)} disabled={ocupado}><Trash2 size={14} /> Eliminar</button>}
           <span className="av-falta">{falta || (pendientes.length ? `${pendientes.length} por subir al guardar` : "")}</span>
           <button type="button" className="btn btn-secondary" onClick={onCerrar} disabled={ocupado}>Cancelar</button>
           <button type="submit" className="btn btn-primary" disabled={!!falta || ocupado || preparando}>{subida ? `Subiendo ${subida.hechos + 1} de ${subida.total}…` : ocupado ? "Guardando…" : editando ? "Guardar cambios" : "Agregar"}</button>
