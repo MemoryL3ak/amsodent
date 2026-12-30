@@ -702,16 +702,23 @@ producto del catálogo. Trae TODO el catálogo, también los productos sin SKU
 (transitorios), que se cambian aquí pero no van al Sheet.
 COSTO 1 Y COSTO 2 (desde el 22-12-2026): cada producto tiene dos costos netos.
 El Costo 1 es el de la lista de precios 1; el Costo 2, el de la lista 2 y
-también el de la lista 3 (que sale de la lista 2). Los productos parten con el
-Costo 2 igual al Costo 1; un Costo 2 vacío o en 0 significa «usa el Costo 1».
+también el de la lista 3 (que sale de la lista 2). El Costo 2 es A PEDIDO
+(30-12-2026): la lista 1 usa siempre el Costo 1; las listas 2 y 3 usan el
+Costo 1 (y lo siguen si cambia) mientras no se habilite el Costo 2, y el
+Costo 2 una vez habilitado. Se habilita con el botón «Agregar Costo 2» y se
+deshace con «Quitar»; vacío o 0 = no habilitado.
 El margen se calcula con el costo de la lista que se usa: en la cotización según
 su tipo de compra (al cambiarlo, el costo de las líneas pasa al de la lista
 nueva, salvo los escritos a mano), en las campañas de margen y en «Productos y
 margen» según la lista, y en los paneles cuando la línea no tiene costo
-guardado. El Costo 2 se edita en la grilla, en el ajuste masivo, en la carga
-masiva (columna «Costo 2») y al crear un producto. El Google Sheet tiene una
-sola columna de costo y recibe solo el Costo 1. Inventario, compras y venta
-directa usan el Costo 1. Requiere la migración 20261222_productos_costo2.
+guardado. El botón «Agregar Costo 2» está al crear un producto, al editar uno
+que todavía se está definiendo y en la grilla de Actualización de precios (en la
+ficha de un producto del catálogo, el botón lleva a esa grilla). También se
+carga con la columna «Costo 2» de la carga masiva; el ajuste masivo solo cambia
+el de los productos que ya lo tienen. El Google Sheet tiene una sola columna de
+costo y recibe solo el Costo 1. Inventario, compras y venta directa usan el
+Costo 1. Requiere las migraciones 20261222_productos_costo2 y
+20261230_productos_costo2_a_pedido.
 Novedades del 17-11:
 · FILTRO POR MARCA (con cuántos productos tiene cada una) y «Sin SKU» en
   «Mostrar»; la lista 3 también se escribe en la grilla.

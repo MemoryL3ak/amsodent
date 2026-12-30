@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import DropdownSelect from "./ui/DropdownSelect";
 import { CATEGORIAS_PRODUCTO } from "../constants/categoriasProducto";
 import { FACTOR_LISTA_3, calcularLista3 } from "../lib/listas";
+import CampoCosto2 from "./CampoCosto2";
 
 /* ── Crear producto desde el Explorador de Productos (2026-10-07) ────────────
    Pedido de Ariel: un botón en el explorador interno que cree el producto
@@ -108,6 +109,7 @@ export default function CrearProductoExplorador({ item, onCreado, onCerrar }) {
   // (2026-12-22) Listas 2 y 3 contra el Costo 2 (vacío = el Costo 1).
   const costoNum = Number(f.costo) || 0;
   const costo2Num = Number(f.costo2) || costoNum;
+  const [conCosto2, setConCosto2] = useState(false); // (2026-12-29) el campo aparece con «Agregar Costo 2»
   const lista3 = useMemo(() => calcularLista3(Number(f.lista2) || 0), [f.lista2]);
   const margenes = {
     lista1: margenDe(f.lista1, costoNum),
@@ -326,8 +328,19 @@ export default function CrearProductoExplorador({ item, onCreado, onCerrar }) {
             <div style={seccion}>Precios y margen</div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
               {campo("costo", "Costo 1 (neto) *", { monto: true, flex: "0 1 170px", placeholder: "Lista 1" })}
-              {campo("costo2", "Costo 2 (neto)", { monto: true, flex: "0 1 170px", placeholder: costoNum > 0 ? "Igual al Costo 1" : "Listas 2 y 3" })}
-              <div style={{ fontSize: 11.5, color: "var(--text-muted)", flex: "1 1 240px", paddingBottom: 6 }}>El Costo 1 es de la Lista 1; el Costo 2, de las Listas 2 y 3. Margen = (precio − costo) / precio. Bajo 20 % la cotización pide aprobación.</div>
+              <CampoCosto2
+                abierto={conCosto2}
+                onAgregar={() => setConCosto2(true)}
+                onQuitar={() => { set("costo2")(""); setConCosto2(false); }}
+                etiqueta="Costo 2"
+                claseEtiqueta="field-label"
+                pista=""
+                disabled={!!enviando}
+                style={{ flex: "0 1 200px", display: "flex", flexDirection: "column", gap: 4 }}
+              >
+                <input className="input campo-costo2-monto" value={f.costo2} inputMode="decimal" placeholder="Listas 2 y 3" onChange={(e) => set("costo2")(soloMonto(e.target.value))} disabled={!!enviando} />
+              </CampoCosto2>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", flex: "1 1 240px", paddingBottom: 6 }}>El Costo 1 es de la Lista 1; el Costo 2, de las Listas 2 y 3 (sin él, usan el Costo 1). Margen = (precio − costo) / precio. Bajo 20 % la cotización pide aprobación.</div>
             </div>
             {filaPrecio("lista1", "Lista 1 (neto) *", { hint: item?.tienda === "amsodent" ? "Precargada con el precio de nuestra web, sin IVA." : "" })}
             {filaPrecio("lista2", "Lista 2 (neto) *")}

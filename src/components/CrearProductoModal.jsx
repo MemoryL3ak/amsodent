@@ -16,6 +16,7 @@ import {
 import { api } from "../lib/api";
 import { CATEGORIAS_PRODUCTO } from "../constants/categoriasProducto";
 import { FACTOR_LISTA_3, calcularLista3 } from "../lib/listas";
+import CampoCosto2 from "./CampoCosto2";
 
 // Paleta de la plataforma
 const TEAL = "#25b7bd";
@@ -251,6 +252,7 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
   const [costo, setCosto] = useState("");
   // (2026-12-22) Costo 2: el de las listas 2 y 3. Vacío = el mismo Costo 1.
   const [costo2, setCosto2] = useState("");
+  const [conCosto2, setConCosto2] = useState(false); // (2026-12-29) el campo aparece con «Agregar Costo 2»
   const costoListas23 = numFromCL(costo2) || numFromCL(costo);
   const [presentacion, setPresentacion] = useState("");
   const [descripcion, setDescripcion] = useState("");
@@ -1044,15 +1046,19 @@ export default function CrearProductoModal({ onClose, onCreado, inicial = null }
                         />
                         <span style={{ fontSize: 11, color: "#64748b" }}>Para la Lista 1</span>
                       </div>
-                      <div className="cpm-field">
-                        <label>Costo 2</label>
+                      <CampoCosto2
+                        abierto={conCosto2}
+                        onAgregar={() => setConCosto2(true)}
+                        onQuitar={() => { setCosto2(""); setConCosto2(false); }}
+                        clase="cpm-field"
+                        claseEtiqueta="cpm-etiqueta"
+                        pista="Para las Listas 2 y 3"
+                      >
                         <MoneyInput
                           value={costo2}
-                          placeholder={numFromCL(costo) > 0 ? `${costo} (igual al Costo 1)` : ""}
                           onChange={(v) => setCosto2(formatearCLDesdeString(v))}
                         />
-                        <span style={{ fontSize: 11, color: "#64748b" }}>Para las Listas 2 y 3</span>
-                      </div>
+                      </CampoCosto2>
                       {mostrarMargen && <div />}
                     </div>
                   )}
@@ -1273,7 +1279,7 @@ const ESTILOS_CPM = `
 .cpm-col-1 { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 
 .cpm-field { display: flex; flex-direction: column; gap: 4px; }
-.cpm-field label {
+.cpm-field label, .cpm-etiqueta {
   font-size: 11.5px; color: #475569; font-weight: 700;
   text-transform: uppercase; letter-spacing: .04em;
 }

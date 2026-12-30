@@ -19,7 +19,9 @@ export function calcularLista3(lista2) {
      · `costo`  = Costo 1 → lista 1.
      · `costo2` = Costo 2 → listas 2 y 3.
 
-   Un producto sin costo 2 usa el costo 1 en todas. Misma regla en el servidor:
+   Un producto sin costo 2 usa el costo 1 en todas. (2026-12-30) El costo 2 se
+   habilita a pedido con «Agregar Costo 2»: vacío o 0 = no habilitado, y las
+   listas 2 y 3 siguen al costo 1 aunque este cambie. Misma regla en el servidor:
    backend/src/productos/costos.ts. */
 const positivo = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 

@@ -10,6 +10,7 @@ import { pdf } from "@react-pdf/renderer";
 import { FichaTecnicaDocument } from "../components/FichaTecnica";
 import { nombreArchivoFicha } from "../utils/nombreArchivoFicha";
 import { FACTOR_LISTA_3, calcularLista3 } from "../lib/listas";
+import CampoCosto2 from "../components/CampoCosto2";
 import EquivalentesProducto from "../components/EquivalentesProducto";
 import { mensajeBsale, tipoAvisoBsale } from "../lib/bsaleProducto";
 import { avisarProductoActualizado } from "../lib/productosCanal";
@@ -206,6 +207,8 @@ export default function EditarProducto() {
      GUARDADO, no según lo que se elija en el formulario— los conserva
      editables: es donde se le pone costo y precio por primera vez. */
   const [estadoGuardado, setEstadoGuardado] = useState("");
+  // (2026-12-29) El Costo 2 aparece si el producto lo tiene habilitado o con el botón «Agregar Costo 2».
+  const [conCosto2, setConCosto2] = useState(false);
   const [lista3Guardada, setLista3Guardada] = useState(0);
   const [puedeActualizarPrecios, setPuedeActualizarPrecios] = useState(false);
   const preciosBloqueados = useMemo(() => {
@@ -396,6 +399,10 @@ export default function EditarProducto() {
     producto.estado ||
     ((producto.sku ?? "").toString().trim() ? "Activo" : "Transitorio");
   const esPendienteAprobacion = estadoMostrado === "Pendiente Aprobación";
+
+  // Quién cambia los costos desde esta ficha; en un producto del catálogo se cambian en Actualización de precios.
+  const editaCostos = !preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion)));
+  const urlActualizarPrecios = `/productos/actualizacion-precios?q=${encodeURIComponent(producto.sku || producto.nombre || "")}`;
   // Margen por lista visible para TODOS los roles (pedido 14-08): antes
   // ventas/jefes/contabilidad solo lo veían en transitorios o pendientes.
   const mostrarMargen = true;
@@ -490,6 +497,7 @@ export default function EditarProducto() {
         bsale_variant_id: data.bsale_variant_id ?? null,
         bsale_sync_error: data.bsale_sync_error ?? null,
       });
+      setConCosto2(Number(data.costo2) > 0);
 
       setLoading(false);
     }
@@ -773,7 +781,7 @@ export default function EditarProducto() {
       equivalente_3: (producto.equivalente_3 || "").trim() || null,
     };
 
-    if (!preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion)))) {
+    if (editaCostos) {
       payload.costo = numFromCL(producto.costo);
       payload.costo2 = numFromCL(producto.costo2) || null;
     }
@@ -812,8 +820,12 @@ export default function EditarProducto() {
     setTextosOriginales(Object.fromEntries(CAMPOS_TEXTO_MINIMO.map((c) => [c.clave, producto[c.clave] ?? ""])));
     // Con el estado ya guardado se decide si los precios siguen editables en la ficha.
     setEstadoGuardado(String(estadoFinal || "").trim());
+    // Un Costo 2 que quedó vacío no se habilita: vuelve a ofrecerse el botón.
+    const quedaCosto2 = editaCostos ? !!payload.costo2 : conCosto2;
+    setConCosto2(quedaCosto2);
     setProducto((prev) => ({
       ...prev,
+      costo2: quedaCosto2 ? prev.costo2 : "",
       sku: skuFinal ?? "",
       estado: estadoFinal,
       imagen_url: imagenUrl || "",
@@ -1394,7 +1406,7 @@ try {
                 </span>
                 {puedeActualizarPrecios && (
                   <a
-                    href={`/productos/actualizacion-precios?q=${encodeURIComponent(producto.sku || producto.nombre || "")}`}
+                    href={urlActualizarPrecios}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
@@ -1411,7 +1423,7 @@ try {
                 <>
                   <div>
                     <label className="label">Costo 1</label>
-                    {!preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion))) ? (
+                    {editaCostos ? (
                       <MoneyInput
                         value={producto.costo}
                         onChange={(v) => setProducto((prev) => ({ ...prev, costo: formatearCLDesdeString(v) }))}
@@ -1422,21 +1434,27 @@ try {
                     )}
                     <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Para el listado de precios 1.</p>
                   </div>
-                  <div>
-                    <label className="label">Costo 2</label>
-                    {!preciosBloqueados && (editaComoAdmin || (esVentasOJefe && (esProductoTransitorio || esPendienteAprobacion))) ? (
+                  {editaCostos ? (
+                    <CampoCosto2
+                      abierto={conCosto2}
+                      onAgregar={() => setConCosto2(true)}
+                      onQuitar={() => { setProducto((prev) => ({ ...prev, costo2: "" })); setConCosto2(false); }}
+                      pista="Para los listados de precios 2 y 3."
+                    >
                       <MoneyInput
                         value={producto.costo2}
-                        placeholder={numFromCL(producto.costo) > 0 ? `${producto.costo} (igual al Costo 1)` : ""}
                         onChange={(v) => setProducto((prev) => ({ ...prev, costo2: formatearCLDesdeString(v) }))}
                       />
-                    ) : (
-                      <input className="input costo2-solo-lectura" readOnly value={`$${producto.costo2 || formatearCLDesdeString(String(producto.costo ?? "")) || "0"}`} title={producto.costo2 ? "Costo 2 del producto (solo lectura)" : "Sin Costo 2 propio: usa el Costo 1"} style={{ background: "var(--bg)" }} />
-                    )}
-                    <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-                      Para los listados de precios 2 y 3.{producto.costo2 ? "" : " Vacío: usa el Costo 1."}
-                    </p>
-                  </div>
+                    </CampoCosto2>
+                  ) : conCosto2 ? (
+                    <CampoCosto2 abierto pista="Para los listados de precios 2 y 3.">
+                      <input className="input costo2-solo-lectura" readOnly value={`$${producto.costo2 || "0"}`} title="Costo 2 del producto (solo lectura)" style={{ background: "var(--bg)" }} />
+                    </CampoCosto2>
+                  ) : preciosBloqueados && puedeActualizarPrecios ? (
+                    <CampoCosto2 enlace={urlActualizarPrecios} />
+                  ) : (
+                    <div />
+                  )}
                   {mostrarMargen && <div />}
                 </>
               )}

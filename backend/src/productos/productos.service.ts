@@ -841,7 +841,8 @@ export class ProductosService {
     const sku = String(actualizado?.sku ?? anterior?.sku ?? '').trim();
     // (2026-12-22) Cada cotización se completa con el costo de SU lista: la 1 con
     // el costo 1; la 2 y la 3 con el costo 2 (o el 1 si el producto no tiene 2).
-    const costos = { costo: actualizado?.costo ?? anterior?.costo, costo2: actualizado?.costo2 ?? anterior?.costo2 };
+    // (2026-12-29) Un costo 2 que llega en null es que se quitó: no vale el de antes.
+    const costos = { costo: actualizado?.costo ?? anterior?.costo, costo2: actualizado?.costo2 !== undefined ? actualizado.costo2 : anterior?.costo2 };
     const costo = costoDeLista(costos, 1);
     const costoListas23 = costoDeLista(costos, 2);
 
