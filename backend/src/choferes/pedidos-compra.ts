@@ -16,13 +16,15 @@ export type PedidoCompra = {
 
 /* Las filas del registro de Gestión de compras (una por cotización × producto)
    agrupadas por N° de pedido: cada producto una vez, con su cantidad sumada.
+   (2026-12-30) Vale la cantidad editada en el Consolidado, y las líneas que se
+   eliminaron ahí no van.
    Función pura, para probarla sin base de datos. */
 export function agruparPedidosCompra(filas: any[], nombres: Map<number, string> = new Map()): Map<number, PedidoCompra> {
   const pedidos = new Map<number, PedidoCompra>();
   const porClave = new Map<number, Map<string, ProductoPedidoCompra>>();
   for (const f of Array.isArray(filas) ? filas : []) {
     const numero = Number(f?.numero_pedido);
-    if (!Number.isInteger(numero) || numero <= 0) continue;
+    if (!Number.isInteger(numero) || numero <= 0 || f?.eliminado_at) continue;
     let p = pedidos.get(numero);
     if (!p) {
       const provId = Number(f.proveedor_id) || null;
@@ -36,7 +38,7 @@ export function agruparPedidosCompra(filas: any[], nombres: Map<number, string> 
     const producto = String(f.producto || '').trim();
     const clave = String(f.clave || sku || producto).trim().toLowerCase();
     if (!clave) continue;
-    const cantidad = Math.max(0, Number(f.cantidad) || 0);
+    const cantidad = Math.max(0, Number(f.cantidad_compra ?? f.cantidad) || 0);
     const claves = porClave.get(numero)!;
     const ya = claves.get(clave);
     if (ya) ya.cantidad += cantidad;

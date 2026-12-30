@@ -4,6 +4,7 @@ import { MailingsService } from '../mailings/mailings.service';
 import { OfertasPortalService } from './ofertas-portal.service';
 import { PortalModulosService } from './portal-modulos.service';
 import { destinatariosCampanaPedido } from './destinatarios-pedido';
+import { AVISO_CREADA, correoCotizacionLista, esPendienteAprobacion, sitioPortal } from './aviso-cotizacion';
 import {
   ESTADOS_COTIZABLES,
   ESTADOS_OBSERVABLES,
@@ -1424,11 +1425,21 @@ export class PedidosFlujoService {
       } catch (e: any) {
         this.logger.warn(`Pedido ${id}: no se registró la cotización enviada (${e?.message || e}); se avisa al cliente igual.`);
       }
+      /* (2026-12-30) Pedido de Ariel: el único correo automático de la
+         cotización sale al crearla (ver aviso-cotizacion.ts). Si nace pendiente
+         de aprobación, sale al aprobarla por primera vez; si reemplaza a otra
+         («Cambiar cotización»), es una modificación y no se manda. */
+      const { data: lic } = await this.client.from('licitaciones').select('estado, total_con_iva').eq('id', licitacionId).maybeSingle();
+      const espera = !lic || esPendienteAprobacion(lic.estado);
+      const conCorreo = !espera && !reemplazada && !['off', '0', 'false', 'no'].includes(String(process.env.APROBACION_CORREO_CLIENTE || '').trim().toLowerCase());
+      const correo = correoCotizacionLista({ pedidoId: Number(data.id), contacto: data.contacto_nombre, monto: Number(lic?.total_con_iva) || 0, sitio: sitioPortal() });
       await this.avisarCliente(data, {
-        tipo: 'pedido_cotizacion_enviada',
+        tipo: AVISO_CREADA,
         descripcion: `Te enviamos la cotización de tu pedido N° ${data.id}. Revísala en Mis cotizaciones.`,
         actorEmail,
         licitacionId,
+        metadata: { espera_aprobacion: espera && !reemplazada },
+        ...(conCorreo ? { correo: { asunto: correo.asunto, html: correo.cuerpoHtml } } : {}),
       });
       return data;
     } catch (e: any) {
@@ -1616,7 +1627,7 @@ export class PedidosFlujoService {
       pide, mensaje en el hilo del pedido y correo al contacto. Best-effort. */
   private async avisarCliente(
     pedido: any,
-    aviso: { tipo: string; descripcion: string; actorEmail?: string | null; licitacionId?: number | null; hilo?: string; correo?: { asunto: string; html: string } },
+    aviso: { tipo: string; descripcion: string; actorEmail?: string | null; licitacionId?: number | null; hilo?: string; correo?: { asunto: string; html: string }; metadata?: Record<string, any> },
   ) {
     await this.anotarActividad({
       rut: String(pedido.rut),
@@ -1627,6 +1638,7 @@ export class PedidosFlujoService {
       origen: 'amsodent',
       solicitudId: Number(pedido.id),
       licitacionId: aviso.licitacionId ?? pedido.licitacion_id ?? null,
+      metadata: aviso.metadata ?? null,
     });
     if (aviso.hilo) {
       try {

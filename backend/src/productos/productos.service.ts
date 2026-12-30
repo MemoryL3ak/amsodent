@@ -4,6 +4,7 @@ import { BsaleProductosService } from '../bsale/bsale-productos.service';
 import { CambioPrecio, cambiosDePrecio, PreciosCambiosService } from './precios-cambios.service';
 import { limpiarFilaCarga, motivoFilaNoCargable, simularCargaProductos } from './carga-productos';
 import { columnasCosto, costoDeLista, hayCosto2, MIGRACION_COSTO2 } from './costos';
+import { literalFiltro, skuMarcaUtil } from './sku-marca';
 
 @Injectable()
 export class ProductosService {
@@ -115,7 +116,9 @@ export class ProductosService {
 
   /* Producto por su código de barras (lo pide la cotización al pistolear). Si
      ningún producto lo tiene, se prueba como SKU (hay etiquetas con el SKU en
-     barras). Devuelve null si no calza con nada. */
+     barras) y (2026-12-30) como SKU Marca, el código del fabricante: este último
+     solo si es de un único producto activo; si lo comparten varios no se elige y
+     `coincidencias` dice cuántos. Devuelve null si no calza con nada. */
   async porCodigoBarra(codigoCrudo: any) {
     const codigo = ProductosService.normalizarCodigoBarra(codigoCrudo);
     if (!codigo) throw new BadRequestException('Indica el código de barras.');
@@ -131,7 +134,14 @@ export class ProductosService {
     if (filas.length) return { producto: filas[0], por: 'codigo_barra', repetido: filas.length > 1 };
     const { data: porSku } = await db.from('productos').select('*').ilike('sku', codigo).limit(1);
     const p = ((porSku || []) as any[])[0];
-    return p ? { producto: p, por: 'sku', repetido: false } : { producto: null, por: null, repetido: false };
+    if (p) return { producto: p, por: 'sku', repetido: false };
+    if (skuMarcaUtil(codigo)) {
+      const { data: porMarca } = await db.from('productos').select('*').ilike('sku_marca', literalFiltro(codigo)).order('id', { ascending: true }).limit(20);
+      const mismos = ((porMarca || []) as any[]).filter((x) => x.estado !== 'Inactivo' && skuMarcaUtil(x.sku_marca).toUpperCase() === codigo.toUpperCase());
+      if (mismos.length === 1) return { producto: mismos[0], por: 'sku_marca', repetido: false };
+      if (mismos.length) return { producto: null, por: 'sku_marca', repetido: true, coincidencias: mismos.length };
+    }
+    return { producto: null, por: null, repetido: false };
   }
 
   /* Al guardar: el mismo código no puede quedar en dos productos. */
@@ -841,7 +851,8 @@ export class ProductosService {
     const sku = String(actualizado?.sku ?? anterior?.sku ?? '').trim();
     // (2026-12-22) Cada cotización se completa con el costo de SU lista: la 1 con
     // el costo 1; la 2 y la 3 con el costo 2 (o el 1 si el producto no tiene 2).
-    const costos = { costo: actualizado?.costo ?? anterior?.costo, costo2: actualizado?.costo2 ?? anterior?.costo2 };
+    // (2026-12-29) Un costo 2 que llega en null es que se quitó: no vale el de antes.
+    const costos = { costo: actualizado?.costo ?? anterior?.costo, costo2: actualizado?.costo2 !== undefined ? actualizado.costo2 : anterior?.costo2 };
     const costo = costoDeLista(costos, 1);
     const costoListas23 = costoDeLista(costos, 2);
 

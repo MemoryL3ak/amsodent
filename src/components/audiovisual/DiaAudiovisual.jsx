@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Clock, Download, ExternalLink, FileText, ImagePlus, Link2, MapPin, Pencil, Plus, Trash2, User, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock, ImagePlus, Link2, MapPin, Pencil, Plus, Trash2, User, X } from "lucide-react";
 import { api } from "../../lib/api";
 import CampoFecha from "../ui/CampoFecha";
 import ConfirmModal from "../ConfirmModal";
+import ListaArchivos from "./ListaArchivos";
 import VisorImagen from "./VisorImagen";
-import { ACEPTA_ARCHIVOS, MAX_ARCHIVO_MB, diasEntre, estadoDe, fechaLarga, hacerMiniatura, horario, pesoTexto, revisarArchivo, sumarDias, tipoDe } from "../../lib/audiovisual";
+import { ACEPTA_ARCHIVOS, MAX_ARCHIVO_MB, diasEntre, estadoDe, fechaLarga, formularioArchivo, hacerMiniatura, horario, revisarArchivo, sumarDias, tipoDe } from "../../lib/audiovisual";
 
 /* ── Un día del calendario Audiovisual/RRSS (2026-12-22) ─────────────────────
    Pedido de Ariel: «Debe permitir abrir el día y agregar detalles por cada día,
@@ -134,11 +135,7 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
       if (malo) fallas.push(`«${f.name}»: ${malo}`);
       else {
         try {
-          const fd = new FormData();
-          fd.append("archivo", f);
-          const mini = await hacerMiniatura(f);
-          if (mini) fd.append("miniatura", mini, "miniatura.jpg");
-          const r = await api.postForm(`/audiovisual/dias/${fecha}/archivos`, fd);
+          const r = await api.postForm(`/audiovisual/dias/${fecha}/archivos`, formularioArchivo(f, await hacerMiniatura(f)));
           setDia((d) => ({ ...d, archivos: [...d.archivos, r.archivo] }));
         } catch (e) {
           fallas.push(`«${f.name}»: ${e?.message || "no se pudo subir"}`);
@@ -179,7 +176,6 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
 
   const nombreDe = (email) => (equipo || []).find((p) => p.email === email)?.nombre || email;
   const imagenes = (dia?.archivos || []).filter((a) => a.clase === "imagen");
-  const otros = (dia?.archivos || []).filter((a) => a.clase !== "imagen");
   const listos = (dia?.pauta || []).filter((p) => p.listo).length;
 
   return createPortal(
@@ -293,31 +289,7 @@ export default function DiaAudiovisual({ fecha, version, equipo, onIrA, onCerrar
                   </form>
                 )}
                 {dia.archivos.length === 0 && !enlace && <p className="av-vacio">También puedes arrastrar los archivos hasta esta ventana. Hasta {MAX_ARCHIVO_MB} MB cada uno; un video más largo va como enlace.</p>}
-                {imagenes.length > 0 && (
-                  <ul className="av-imagenes">
-                    {imagenes.map((a) => (
-                      <li key={a.id}>
-                        <button type="button" onClick={() => setViendo(a.id)} title={a.nombre} aria-label={`Ver ${a.nombre}`}>{a.vista ? <img src={a.vista} alt="" loading="lazy" /> : <FileText size={22} />}</button>
-                        <button type="button" className="av-quitar" onClick={() => setBorrar({ que: "archivo", item: a })} disabled={ocupado} title="Eliminar" aria-label={`Eliminar ${a.nombre}`}><Trash2 size={13} /></button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {otros.length > 0 && (
-                  <ul className="av-otros">
-                    {otros.map((a) => (
-                      <li key={a.id}>
-                        {a.clase === "enlace" ? (
-                          <a href={a.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> <span>{a.nombre}</span></a>
-                        ) : (
-                          <button type="button" onClick={() => descargar(a)}><Download size={14} /> <span>{a.nombre}</span></button>
-                        )}
-                        <small>{a.clase === "enlace" ? "Enlace" : pesoTexto(a.bytes)}</small>
-                        <button type="button" className="btn btn-ghost btn-sm av-icono" onClick={() => setBorrar({ que: "archivo", item: a })} disabled={ocupado} title="Eliminar" aria-label={`Eliminar ${a.nombre}`}><Trash2 size={13} /></button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <ListaArchivos archivos={dia.archivos} ocupado={ocupado} onVer={setViendo} onDescargar={descargar} onQuitar={(item) => setBorrar({ que: "archivo", item })} />
               </section>
             </>
           )}

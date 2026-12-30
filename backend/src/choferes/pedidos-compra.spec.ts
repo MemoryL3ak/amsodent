@@ -34,6 +34,13 @@ describe('agruparPedidosCompra', () => {
     expect(m.get(14)!.unidades).toBe(0);
   });
 
+  // (2026-12-30) Lo que se editó o eliminó en el Consolidado manda en el retiro.
+  it('usa la cantidad editada y deja fuera las líneas eliminadas', () => {
+    const m = agruparPedidosCompra([fila(12, 100, 'a1', 4, { cantidad_compra: 10 }), fila(12, 101, 'b2', 3, { eliminado_at: '2026-12-30' }), fila(12, 101, 'c3', 2, { cantidad_compra: null })]);
+    expect(m.get(12)!.productos.map((x) => [x.sku, x.cantidad])).toEqual([['A1', 10], ['C3', 2]]);
+    expect(agruparPedidosCompra([fila(13, 1, 'a', 5, { eliminado_at: '2026-12-30' })]).size).toBe(0);
+  });
+
   it('no falla con datos que no son una lista', () => {
     expect(agruparPedidosCompra(undefined as any).size).toBe(0);
   });

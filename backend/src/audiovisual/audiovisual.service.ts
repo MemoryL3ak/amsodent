@@ -8,6 +8,7 @@ import {
   MAX_OBSERVACIONES,
   MAX_PAUTA_DIA,
   MIGRACION_AUDIOVISUAL,
+  MIGRACION_TIPOS,
   diasEntre,
   diasQueSeMueven,
   esImagenVisible,
@@ -21,6 +22,7 @@ import {
   resumenPorDia,
   sinTabla,
   sumarDias,
+  tipoSinMigrar,
   validarArchivo,
 } from './audiovisual.reglas';
 
@@ -75,7 +77,7 @@ export class AudiovisualService {
   }
 
   private fallo(error: any): BadRequestException {
-    return new BadRequestException(sinTabla(error) ? MIGRACION_AUDIOVISUAL : error?.message || 'No se pudo completar la operación.');
+    return new BadRequestException(sinTabla(error) ? MIGRACION_AUDIOVISUAL : tipoSinMigrar(error) ? MIGRACION_TIPOS : error?.message || 'No se pudo completar la operación.');
   }
 
   private fecha(v: any): string {

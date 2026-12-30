@@ -7,6 +7,7 @@ import Toast from "../components/Toast";
 import { Link } from "react-router-dom";
 import Select from "react-select";
 import { FACTOR_LISTA_3, calcularLista3 } from "../lib/listas";
+import CampoCosto2 from "../components/CampoCosto2";
 import EquivalentesProducto from "../components/EquivalentesProducto";
 import ConfirmModal from "../components/ConfirmModal";
 import { abrirFichaTecnica, descargarFichaTecnica } from "../utils/generarFichaTecnica";
@@ -197,6 +198,7 @@ export default function CrearProducto() {
   const [costo, setCosto] = useState("");
   // (2026-12-22) Costo 2: el de las listas 2 y 3. Vacío = el mismo Costo 1.
   const [costo2, setCosto2] = useState("");
+  const [conCosto2, setConCosto2] = useState(false); // (2026-12-29) el campo aparece con «Agregar Costo 2»
   const costoListas23 = numFromCL(costo2) || numFromCL(costo);
   const [presentacion, setPresentacion] = useState("");
   const [descripcion, setDescripcion] = useState("");
@@ -569,6 +571,7 @@ export default function CrearProducto() {
     setFormato("");
     setCosto("");
     setCosto2("");
+    setConCosto2(false);
     setPresentacion("");
     setDescripcion("");
     setComposicion("");
@@ -1059,17 +1062,18 @@ export default function CrearProducto() {
                     />
                     <p className="text-[11px] text-gray-500 mt-1">Para el listado de precios 1.</p>
                   </div>
-                  <div>
-                    <label className="block text-sm text-gray-600 mb-1">
-                      Costo 2
-                    </label>
+                  <CampoCosto2
+                    abierto={conCosto2}
+                    onAgregar={() => setConCosto2(true)}
+                    onQuitar={() => { setCosto2(""); setConCosto2(false); }}
+                    claseEtiqueta="block text-sm text-gray-600 mb-1"
+                    pista="Para los listados de precios 2 y 3."
+                  >
                     <MoneyInput
                       value={costo2}
-                      placeholder={numFromCL(costo) > 0 ? `${costo} (igual al Costo 1)` : ""}
                       onChange={(v) => setCosto2(formatearCLDesdeString(v))}
                     />
-                    <p className="text-[11px] text-gray-500 mt-1">Para los listados de precios 2 y 3. Vacío: usa el Costo 1.</p>
-                  </div>
+                  </CampoCosto2>
                   {mostrarMargen && <div />}
                 </>
               )}

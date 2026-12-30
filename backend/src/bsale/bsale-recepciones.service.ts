@@ -8,6 +8,7 @@ import { LotesService, MIGRACION_LOTES, fechaCorta, fechaValida, normLote } from
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
 // Solo la regla (sin dependencias): ProductosModule ya importa a BsaleModule, no al revés.
 import { columnasCosto } from '../productos/costos';
+import { filtroExacto, filtroParecido, skuMarcaUtil, unirPorCalce } from '../productos/sku-marca';
 import { costoMayor, mensajeCostoMayor } from '../productos/costos-recepcion';
 import { MIGRACION_EDICION_RECEPCION, edicionesDe, prepararCorreccion, puedeDejarLote, registroEdicion, totalCosto } from './recepcion-edicion';
 
@@ -131,26 +132,27 @@ export class BsaleRecepcionesService {
     };
   }
 
-  /* Productos del catálogo por SKU o nombre, para agregar líneas. */
+  /* Productos del catálogo por SKU, SKU Marca (2026-12-30), nombre o código de
+     barras (2026-11-26, lectura con pistola), para agregar líneas. Lo que calza
+     exacto va primero; el resto, por nombre. */
   async buscarProductos(q: string) {
     const t = texto(q, 80);
     if (t.length < 2) return [];
-    // Los caracteres que PostgREST usa como separadores pasan a comodín.
-    const patron = `*${t.replace(/[,()"\\*%]/g, '_').replace(/\s+/g, '*')}*`;
-    // (2026-11-26) También por código de barras (lectura con pistola): calce
-    // exacto, y solo si lo escrito parece un código (sin espacios ni símbolos).
-    const esCodigo = /^[A-Za-z0-9-]{4,64}$/.test(t);
-    const { data, error } = await this.db
-      .from('productos')
-      .select('id, sku, nombre, marca, costo, stock, bsale_variant_id, codigo_barra')
-      .or(`sku.ilike.${patron},nombre.ilike.${patron}${esCodigo ? `,codigo_barra.eq.${t}` : ''}`)
-      .not('sku', 'is', null)
-      .order('nombre', { ascending: true })
-      .limit(25);
+    const buscar = (filtro: string) =>
+      this.db
+        .from('productos')
+        .select('id, sku, sku_marca, nombre, marca, costo, stock, bsale_variant_id, codigo_barra')
+        .or(filtro)
+        .not('sku', 'is', null)
+        .order('nombre', { ascending: true })
+        .limit(25);
+    const [exactos, parecidos] = await Promise.all([buscar(filtroExacto(t)), buscar(filtroParecido(t, true))]);
+    const error = exactos.error || parecidos.error;
     if (error) throw new BadRequestException(error.message);
-    return ((data || []) as any[])
+    return unirPorCalce(t, exactos.data, parecidos.data)
       .filter((p) => String(p.sku || '').trim())
-      .map((p) => ({ id: Number(p.id), sku: String(p.sku).trim(), nombre: String(p.nombre || ''), marca: String(p.marca || ''), costo: Number(p.costo) || 0, stock: Number(p.stock) || 0, en_bsale: !!p.bsale_variant_id, codigo_barra: String(p.codigo_barra || '').trim() }));
+      .slice(0, 25)
+      .map((p) => ({ id: Number(p.id), sku: String(p.sku).trim(), sku_marca: skuMarcaUtil(p.sku_marca), nombre: String(p.nombre || ''), marca: String(p.marca || ''), costo: Number(p.costo) || 0, stock: Number(p.stock) || 0, en_bsale: !!p.bsale_variant_id, codigo_barra: String(p.codigo_barra || '').trim() }));
   }
 
   /* Valida la recepción y arma lo que se enviaría a Bsale. No escribe. */
@@ -625,25 +627,41 @@ export class BsaleRecepcionesService {
     return { ok: true, recepcion: await this.porId(recepcionId), avisos };
   }
 
-  /* Recepciones (registradas y fallidas), de la más nueva a la más antigua, con sus líneas. */
-  async listar(limite = 300) {
-    const { data, error } = await this.db
-      .from('recepciones_stock')
-      .select('*')
-      .neq('estado', 'en_proceso')
-      .order('id', { ascending: false })
-      .limit(Math.max(1, Math.min(Number(limite) || 300, 1000)));
-    if (error) {
-      if (this.sinTabla(error)) return { listo: false, mensaje: MIGRACION, recepciones: [] };
-      throw new BadRequestException(error.message);
+  /* Recepciones (registradas y fallidas), de la más nueva a la más antigua, con sus líneas.
+     (2026-12-30) Antes traía solo las últimas 300: con más que eso, el filtro por
+     fechas y los totales de la pantalla dejarían fuera las antiguas sin avisar.
+     Supabase entrega de a 1.000 filas, así que se pide por páginas (también las líneas). */
+  async listar(limite = 5000) {
+    const tope = Math.max(1, Math.min(Number(limite) || 5000, 5000));
+    const filas: any[] = [];
+    while (filas.length < tope) {
+      const pide = Math.min(1000, tope - filas.length);
+      const { data, error } = await this.db
+        .from('recepciones_stock')
+        .select('*')
+        .neq('estado', 'en_proceso')
+        .order('id', { ascending: false })
+        .range(filas.length, filas.length + pide - 1);
+      if (error) {
+        if (this.sinTabla(error)) return { listo: false, mensaje: MIGRACION, recepciones: [] };
+        throw new BadRequestException(error.message);
+      }
+      filas.push(...((data || []) as any[]));
+      if ((data || []).length < pide) break;
     }
-    const filas = (data || []) as any[];
     const ids = filas.map((r) => Number(r.id));
     const porRecepcion = new Map<number, any[]>();
     for (let i = 0; i < ids.length; i += 150) {
-      const { data: lin, error: e2 } = await this.db.from('recepcion_stock_lineas').select('*').in('recepcion_id', ids.slice(i, i + 150)).order('id', { ascending: true }).range(0, 9999);
-      if (e2) throw new BadRequestException(e2.message);
-      for (const l of (lin || []) as any[]) porRecepcion.set(Number(l.recepcion_id), [...(porRecepcion.get(Number(l.recepcion_id)) || []), l]);
+      for (let d = 0; ; d += 1000) {
+        const { data: lin, error: e2 } = await this.db.from('recepcion_stock_lineas').select('*').in('recepcion_id', ids.slice(i, i + 150)).order('id', { ascending: true }).range(d, d + 999);
+        if (e2) throw new BadRequestException(e2.message);
+        for (const l of (lin || []) as any[]) {
+          const lista = porRecepcion.get(Number(l.recepcion_id));
+          if (lista) lista.push(l);
+          else porRecepcion.set(Number(l.recepcion_id), [l]);
+        }
+        if ((lin || []).length < 1000) break;
+      }
     }
     return { listo: true, recepciones: filas.map((r) => this.vista(r, porRecepcion.get(Number(r.id)) || [])) };
   }

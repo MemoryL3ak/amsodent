@@ -334,7 +334,17 @@ export class MpEstadosCron implements OnModuleInit, OnModuleDestroy {
   }
   /** Aplica los desenlaces concluyentes de un lote y avisa a cada vendedor. */
   async aplicarYNotificar(filas: any[]): Promise<number> {
-    const aplicables = (filas || []).filter((f: any) => f.discrepancia && f.sugerencia && f.id);
+    /* (2026-12-30) Lo que ganamos con cotizaciones hijas no se cambia solo —ni
+       la elegida a «Adjudicada» ni las otras a «Descartada»—: se avisa al
+       vendedor para que marque cuál es la oficial. Perdidas y desiertas siguen
+       igual: valen para todas las versiones. */
+    const aplicables: any[] = [];
+    for (const f of filas || []) {
+      if (!f?.id) continue;
+      if (f.estado_mp === 'Adjudicada' && f.adjudicada_a_nosotros === true
+        && (await this.adjudicaciones.frenarPorHijas(Number(f.id), { monto: Number(f.monto_elegido_nuestro) || null, origen: 'mp_estados_cron' }))) continue;
+      if (f.discrepancia && f.sugerencia) aplicables.push(f);
+    }
     if (!aplicables.length) return 0;
 
     const r = await this.licitaciones.aplicarEstadoMp(

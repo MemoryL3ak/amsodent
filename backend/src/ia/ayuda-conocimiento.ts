@@ -59,12 +59,29 @@ tiene "gestion_compras".
    "Pendiente Aprobación" (sin PDF) hasta que un admin/jefe apruebe.
    AL APROBARSE sale un aviso automático: al vendedor de la cotización (campana
    + correo, con quién la aprobó) y, si la cotización nació de un pedido del
-   portal del cliente, también al cliente (aviso en su portal + correo) para
-   que la valide o pida una modificación.
+   portal del cliente y es la PRIMERA vez que se aprueba, también al cliente
+   (aviso en su portal + correo) para que la revise o pida una modificación.
+   AVISOS AL CLIENTE DEL PORTAL (desde el 30-12-2026): el único correo
+   automático es el de la creación, una vez, cuando su cotización queda lista
+   (si nace pendiente de aprobación, al aprobarla por primera vez). Modificarla
+   o volver a aprobarla NO le avisa. Para contarle de un cambio se usa el botón
+   «Avisar al cliente» del Detalle de la cotización, junto a «Guardar Cambios»:
+   muestra el correo de destino y el mensaje (editable), lo manda por correo y
+   lo deja en su portal y en el historial.
    El sistema bloquea cotizar a clientes con facturas en mora.
 4. RESULTADO — En el Detalle de la cotización se cambia el estado: Adjudicada,
    Perdida (con motivo), Desierta, Descartada (con motivo) o Cancelada. Al
    adjudicar se confirma el monto y la cotización queda bloqueada para edición.
+   Mercado Público la cambia sola cuando publica el resultado (o la orden de
+   compra a nuestro nombre), y avisa al vendedor en la campana.
+   COTIZACIONES CON HIJAS (desde el 30-12-2026): si el proceso ganado tiene la
+   original y una o más hijas (el mismo código con -1, -2…), NO se marca sola,
+   porque la oficial puede ser una hija. A quien la creó le llega el aviso
+   «Elige la adjudicada»: dice cuáles son, su monto y cuál calza con lo que
+   publicó Mercado Público; al abrirlo se ven juntas en Cotizaciones. Se marca
+   «Adjudicada» en la que corresponde o se le carga ahí la orden de compra; las
+   otras pasan a «Descartada» solas en la siguiente lectura. Una hija descartada
+   o cancelada no cuenta. Perdidas y desiertas siguen cambiando solas.
 5. ORDEN DE COMPRA DEL CLIENTE — Se sube el documento "orden_compra" (número,
    monto NETO, fecha, PDF). ESTA es la verdad para los paneles: una cotización
    sin OC no cuenta como adjudicada en los indicadores, y la fecha de la primera
@@ -385,7 +402,17 @@ Catálogo maestro: SKU, marca, categoría, formato, 3 listas de precios (Lista 3
 2026): campo al crear y editar con botón «Pistolear» (deja el campo esperando
 la lectura de la pistola; también se tipea); dos productos no pueden compartir
 código (al guardar avisa cuál lo tiene); el filtro de SKU del catálogo también
-busca por código de barras; migración 20261109_productos_codigo_barra. Estados: Activo (con
+busca por código de barras; migración 20261109_productos_codigo_barra.
+BUSCAR POR SKU O SKU MARCA (desde el 30-12-2026): todo buscador de productos que
+recibe el SKU acepta también el SKU Marca (código del fabricante, en la ficha del
+producto), completo o en parte, sin importar mayúsculas, puntos, guiones ni
+espacios: filtro «SKU» del catálogo, selector de SKU y catálogo de cotizaciones
+y órdenes de compra, Venta directa, documentos libres y factura, Recepción de
+stock, Inventario y traslados, Actualización de precios, márgenes, campañas y
+productos equivalentes. El resultado muestra «SKU Marca …» cuando apareció por
+ese código. Con pistola o Enter: primero código de barras, después SKU y al
+final SKU Marca; si varios productos comparten el SKU Marca no elige solo
+(muestra la lista o avisa). «-», «N/D» y «N/A» no cuentan como código. Estados: Activo (con
 SKU), Transitorio (sin SKU), Pendiente Aprobación (margen 0-20%), Inactivo.
 ESTADO «TEMPORAL» (desde el 19-11-2026): producto de OTRA casa dental creado
 desde un pedido del portal («Crear Temporal» en Pedidos del Portal). Existe
@@ -566,12 +593,17 @@ cotizaciones») entra y ve SOLO la pestaña «Cotizaciones» con las cotizacione
 en que es el vendedor; no ve compras, proveedores, consolidado ni quiebres. Cotizaciones ADJUDICADAS
 desde el 16-10-2026: por producto, lo cotizado, lo despachado en sus guías (de
 Bsale), lo que falta despachar y cuánto cubre el stock del inventario. El stock
-se reparte primero según lo que el usuario decidió con «Repartir stock» y, lo
-que nadie ha decidido, por orden de adjudicación (la más antigua primero). KPIs: cotizaciones
-por despachar (completas / parciales / sin stock), cobertura en % de unidades
+lo ASIGNA QUIEN COMPRA (desde el 30-12-2026): al desplegar una cotización, la
+columna «Asignado» se escribe (hasta lo que tiene por despachar y lo que queda
+de stock libre) y se guarda sola; «Stock» muestra lo libre y baja a la vez en
+todas las cotizaciones con ese producto. La plataforma ya no reparte nada por
+orden de adjudicación: el stock que llega queda libre hasta asignarlo, y lo que
+se despacha después descuenta de lo asignado. Los vendedores lo ven sin poder
+cambiarlo. KPIs: cotizaciones
+por despachar (completas / parciales / por asignar / sin stock), cobertura en % de unidades
 (anillo), unidades por comprar y valor estimado a costo neto. Pestaña
 «Cotizaciones»: una fila por cotización (cliente, vendedor, neto, fecha, con
-stock, faltan, barra de cobertura, estado con semáforo verde/ámbar/rojo) y al
+stock, faltan, barra de cobertura, estado con semáforo verde/ámbar/azul «Por asignar» —hay stock libre— /rojo) y al
 hacer clic el detalle por producto (cotizado, despachado, por despachar, stock,
 asignado, falta, costo neto —el del producto en el catálogo—, %); el número
 de la cotización abre su detalle en una pestaña nueva y el nombre de un
@@ -579,8 +611,8 @@ producto del catálogo abre Editar Producto en otra pestaña (el cruce con el
 catálogo es por SKU y, sin SKU, por nombre: un transitorio del catálogo también
 enlaza y trae su costo; solo lo que no está en el catálogo queda como texto y
 «sin costo»); «Expandir todo» y «Ver en Por comprar». Filtros: búsqueda,
-stock (por despachar, con faltantes, completo, parcial, sin stock, despachadas,
-todas), vendedor, orden y «Adjudicadas desde» (nunca antes del 16-10-2026).
+stock (por despachar, con faltantes, completo, parcial, por asignar, sin stock,
+despachadas, todas), vendedor, orden y «Adjudicadas desde» (nunca antes del 16-10-2026).
 Pestaña «Por comprar»: por SKU, falta, stock, costo, valor estimado, en qué
 cotizaciones, con totales al pie; los transitorios sin SKU y lo que no está en
 el catálogo siempre por comprar. «Exportar» baja la pestaña visible en CSV.
@@ -618,16 +650,24 @@ NOVEDADES nov 2026:
   con …») hasta gestionarlo con alguno; al cerrar una fila con pedidos
   compartidos pregunta si cerrarlos todos o solo los que son únicamente de
   ese proveedor. Avisa cuántos productos por comprar siguen sin proveedor.
-- «REPARTIR STOCK» (desde el 17-12-2026): en «Por comprar», si un producto
+  EDITAR EL CONSOLIDADO (desde el 30-12-2026): en el detalle de cada fila,
+  «Falta comprar» se puede SUBIR para pedir de más (debajo queda cuánto
+  faltaba; en los pendientes no baja de lo que falta) y el basurero ELIMINA la
+  línea: sale de la solicitud y del PDF, la cotización no cambia, y se recupera
+  con «Eliminadas» → «Restaurar». También en pedidos ya gestionados.
+  SIGUE A LA COTIZACIÓN (desde el 30-12-2026): si en la cotización cambian una
+  cantidad, eliminan una línea o deja de estar adjudicada, el Consolidado
+  pendiente se actualiza. Un pedido ya gestionado no cambia solo (ya se pidió):
+  la línea dice «Ya no está en la cotización» para decidir si se elimina.
+- «REPARTIR STOCK» (desde el 17-12-2026): lo mismo que «Asignado», de una vez
+  para todas las cotizaciones de un producto. En «Por comprar», si un producto
   tiene stock y más de una cotización lo necesita, la columna «Cotizaciones»
-  trae el botón «Repartir stock». Se indica cuántas unidades van a cada
-  cotización (nunca más de lo que tiene por despachar ni más que el stock) y
-  la ventana muestra antes de guardar cuánto recibe y cuánto le faltará a
-  cada una. Lo decidido se entrega primero; lo que quede sin decidir y el
-  stock que llegue después sigue por orden de adjudicación. Con decisión el
-  botón dice «Stock repartido»; «Volver al orden de adjudicación» la borra.
-  Si alguien dice que el stock «se va a la primera cotización», la respuesta
-  es usar «Repartir stock».
+  trae el botón: se indica cuántas unidades van a cada una (nunca más de lo que
+  tiene por despachar ni más que el stock) y la ventana muestra cuánto le
+  faltará. «Completar» le da lo que necesita; «Quitar asignaciones» deja libre
+  todo el stock del producto. Con algo asignado el botón dice «Stock repartido».
+  Si alguien dice que una cotización sale sin stock habiendo unidades, falta
+  asignárselas (estado «Por asignar»).
 - «DECLARAR QUIEBRE DE STOCK» (botón arriba): se elige un producto con despacho
   pendiente y, opcionalmente, motivo, fecha estimada de reposición y un
   documento de respaldo. Al declarar, el vendedor de cada cotización afectada
@@ -659,7 +699,7 @@ Admin y quien tenga «Recepción de stock» (recepcion_stock) en su perfil. Es l
 STOCK. Se elige la sucursal que recibe, con qué documento llegó la mercadería
 —GUÍA de despacho, FACTURA, DESPACHO INTERNO o SIN DOCUMENTO— y su número, la
 fecha del documento, proveedor y nota opcionales, y los productos (se buscan
-por SKU o nombre) con su LOTE y FECHA DE VENCIMIENTO (obligatorios y van
+por SKU, SKU Marca o nombre) con su LOTE y FECHA DE VENCIMIENTO (obligatorios y van
 juntos; un producto que llega en varios lotes va en varias líneas, botón «+»
 de la fila), cantidad y costo neto unitario. Bsale no recibe lotes por API:
 quedan en la plataforma (tablas inventario_lotes e inventario_lote_salidas,
@@ -674,6 +714,10 @@ detalle, filtros, tarjetas del mes y Excel. Para mover stock entre sucursales
 propias se sigue usando Inventario → Traslados. Requiere la migración
 20261106_recepciones_stock. (Es distinto de la pestaña «Recepción» del portal
 del cliente, que carga el inventario propio de la clínica.)
+FILTRO POR FECHAS (desde el 30-12-2026): «Recibidas entre», Desde y Hasta (ambos
+incluidos), sobre el día en que se registró la recepción (no la fecha del
+documento). Se combina con el texto y el tipo de documento, y el Excel baja lo
+filtrado. Las tarjetas siguen mostrando el mes en curso.
 COSTO MAYOR AL DEL PRODUCTO (17-11-2026): si el costo neto de una línea es
 mayor que el costo que el producto tiene en el catálogo, la simulación lo avisa
 (con el alza en %) y, al registrar, el costo del producto NO cambia: queda por
@@ -702,16 +746,23 @@ producto del catálogo. Trae TODO el catálogo, también los productos sin SKU
 (transitorios), que se cambian aquí pero no van al Sheet.
 COSTO 1 Y COSTO 2 (desde el 22-12-2026): cada producto tiene dos costos netos.
 El Costo 1 es el de la lista de precios 1; el Costo 2, el de la lista 2 y
-también el de la lista 3 (que sale de la lista 2). Los productos parten con el
-Costo 2 igual al Costo 1; un Costo 2 vacío o en 0 significa «usa el Costo 1».
+también el de la lista 3 (que sale de la lista 2). El Costo 2 es A PEDIDO
+(30-12-2026): la lista 1 usa siempre el Costo 1; las listas 2 y 3 usan el
+Costo 1 (y lo siguen si cambia) mientras no se habilite el Costo 2, y el
+Costo 2 una vez habilitado. Se habilita con el botón «Agregar Costo 2» y se
+deshace con «Quitar»; vacío o 0 = no habilitado.
 El margen se calcula con el costo de la lista que se usa: en la cotización según
 su tipo de compra (al cambiarlo, el costo de las líneas pasa al de la lista
 nueva, salvo los escritos a mano), en las campañas de margen y en «Productos y
 margen» según la lista, y en los paneles cuando la línea no tiene costo
-guardado. El Costo 2 se edita en la grilla, en el ajuste masivo, en la carga
-masiva (columna «Costo 2») y al crear un producto. El Google Sheet tiene una
-sola columna de costo y recibe solo el Costo 1. Inventario, compras y venta
-directa usan el Costo 1. Requiere la migración 20261222_productos_costo2.
+guardado. El botón «Agregar Costo 2» está al crear un producto, al editar uno
+que todavía se está definiendo y en la grilla de Actualización de precios (en la
+ficha de un producto del catálogo, el botón lleva a esa grilla). También se
+carga con la columna «Costo 2» de la carga masiva; el ajuste masivo solo cambia
+el de los productos que ya lo tienen. El Google Sheet tiene una sola columna de
+costo y recibe solo el Costo 1. Inventario, compras y venta directa usan el
+Costo 1. Requiere las migraciones 20261222_productos_costo2 y
+20261230_productos_costo2_a_pedido.
 Novedades del 17-11:
 · FILTRO POR MARCA (con cuántos productos tiene cada una) y «Sin SKU» en
   «Mostrar»; la lista 3 también se escribe en la grilla.
@@ -1493,12 +1544,17 @@ confirmación de asistencia.
 Calendario de grabaciones, eventos y publicaciones. Lo ven los administradores
 y quienes tengan «Audiovisual/RRSS» en su perfil de permisos (Usuarios →
 Perfiles); quien entra puede agregar, corregir y eliminar.
-ACTIVIDADES: «Nueva actividad» pide título, tipo (grabación, evento, sesión de
-fotos, publicación en redes, otro) y fechas «Desde» y «Hasta» (un día o un
+ACTIVIDADES: «Nueva actividad» pide título, tipo (grabación, Grabación Rebeca
+—desde el 30-12-2026—, evento, sesión de fotos, publicación en redes, otro) y fechas «Desde» y «Hasta» (un día o un
 rango, hasta 92 días). Opcionales: hora, lugar, responsable, participantes y
 descripción. Estado: planificada, realizada o cancelada. En el calendario, una
 de varios días es una barra que cruza todos los suyos; un clic en la barra la
 abre para editarla. Los botones de tipo filtran.
+ARCHIVOS DESDE LA ACTIVIDAD (desde el 29-12-2026): «Nueva actividad» y «Editar
+actividad» tienen al final «Imágenes, archivos y enlaces», con botones o
+arrastrando. Se suben al guardar («Cancelar» los descarta) y quedan en el día de
+la actividad; si dura varios días se elige en cuál («Día en que quedan»). Al
+editar se ven también los que ya tiene ese día y se pueden eliminar.
 ABRIR EL DÍA: clic en el día. Muestra sus actividades, la pauta de grabación
 (puntos con hora opcional, qué se graba y detalle, que se marcan como listos),
 las observaciones (se guardan con su botón) y las imágenes, archivos y enlaces.
@@ -1989,8 +2045,9 @@ girasol 🌻). Hoy ayuda en:
   «Asociar una cotización ya creada» lista las cotizaciones de ESE cliente
   (mismo RUT) con número, fecha, estado, líneas, vendedor y total; se elige
   una y queda asociada como si se hubiera creado desde el pedido (el cliente
-  la ve en su portal). Si el pedido ya tiene cotización el botón dice «Cambiar
-  cotización»: reemplaza la que tiene sin borrarla y queda en la bitácora. No
+  la ve en su portal y le llega el correo de cotización lista). Si el pedido ya
+  tiene cotización el botón dice «Cambiar cotización»: reemplaza la que tiene
+  sin borrarla, queda en la bitácora y al cliente no se le manda correo. No
   se puede asociar la cotización de otro cliente (otro RUT) ni una que ya está
   en otro pedido; tampoco hay botón para dejar el pedido sin cotización. En
   Crear Cotización, si el borrador viene de un pedido, arriba aparece «Pedido
@@ -2134,7 +2191,7 @@ girasol 🌻). Hoy ayuda en:
     entra igual, pero no queda como lote elegible en las guías; la simulación
     avisa). Lectura con pistola: Enter en el buscador o botón «Pistolear»
     (cada lectura agrega el producto o le suma una unidad; busca por código de
-    barras o SKU exacto). Pestaña nueva «Otras casas dentales»: el panel de
+    barras, SKU o SKU Marca exacto). Pestaña nueva «Otras casas dentales»: el panel de
     Pedidos del Portal, solo consulta, para quien tiene «Recepción de stock».
   · VENTA DIRECTA / GUÍA LIBRE: mismo lector de código de barras («Pistolear»
     y Enter en el buscador de productos).
@@ -2404,8 +2461,8 @@ girasol 🌻). Hoy ayuda en:
     «Tracking Envío» se ve completo en una línea.
   · MERCADO PÚBLICO: la lectura automática de estados revisa también las
     VERSIONES de una cotización (…-COT26-1, -2…): cada una se resuelve con su
-    propia oferta (la elegida → Adjudicada; otra nuestra → Descartada; ganó
-    otro → Perdida con motivo «Precio» u «Otro: Adjudicada a … (Mercado
+    propia oferta (ganamos y no tiene hijas → Adjudicada; con hijas → ver
+    COTIZACIONES CON HIJAS en el paso 4 del ciclo; ganó otro → Perdida con motivo «Precio» u «Otro: Adjudicada a … (Mercado
     Público)»; desierta/revocada/cancelada → Descartada, «Otro Motivo»). El
     robot ya no se detiene todo el día por un aviso de «cuota agotada»: espera
     30 minutos y vuelve a intentar.

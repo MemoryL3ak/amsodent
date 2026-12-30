@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, CheckCircle2, CloudUpload, Copy, Download, ExternalLink, FileSpreadsheet, History, Loader2, PackagePlus, Percent, RefreshCw, Scale, Search, Tags, Undo2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, CloudUpload, Copy, Download, ExternalLink, FileSpreadsheet, History, Loader2, PackagePlus, Percent, Plus, RefreshCw, Scale, Search, Tags, Undo2, X } from "lucide-react";
 import ConfirmModal from "../components/ConfirmModal";
 import { api } from "../lib/api";
 import { useStickyState } from "../lib/useStickyState";
@@ -11,6 +11,8 @@ import DropdownSelect from "../components/ui/DropdownSelect";
 import MultiSelect from "../components/ui/MultiSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
+import SkuMarcaCalce from "../components/SkuMarcaCalce";
+import { calzaSkuMarca } from "../lib/skuProducto";
 
 /* ── Actualización de precios → Google Sheet (2026-11-12) ────────────────────
    Pedido de Ariel (punto 7 del lote del 2026-11-09): «manejar desde la
@@ -141,7 +143,7 @@ function ChipSheet({ fila }) {
 }
 
 /* ── Celda editable de un precio ─────────────────────────────────────────── */
-function CeldaPrecio({ original, texto, onCambiar, onSalir, conDecimales, placeholder, pie, etiqueta, deshabilitado }) {
+function CeldaPrecio({ original, texto, onCambiar, onSalir, conDecimales, placeholder, pie, etiqueta, deshabilitado, enfocar = false }) {
   const editado = texto !== undefined;
   const n = editado && String(texto).trim() !== "" ? leerNumero(texto, conDecimales) : null;
   const invalido = Number.isNaN(n);
@@ -156,6 +158,7 @@ function CeldaPrecio({ original, texto, onCambiar, onSalir, conDecimales, placeh
         value={mostrado}
         placeholder={placeholder || "—"}
         disabled={deshabilitado}
+        autoFocus={enfocar}
         onChange={(e) => onCambiar(e.target.value)}
         onBlur={onSalir}
         onFocus={(e) => e.target.select()}
@@ -167,6 +170,45 @@ function CeldaPrecio({ original, texto, onCambiar, onSalir, conDecimales, placeh
         {invalido ? "No es un número" : cambia ? <><span style={{ color: "#b45309", fontWeight: 600 }}>antes {original == null || Number(original) === 0 ? "vacío" : clp(original)}</span>{pie ? <><br />{pie}</> : null}</> : pie}
       </div>
     </td>
+  );
+}
+
+/* ── Celda del Costo 2 (2026-12-30) ──────────────────────────────────────────
+   Pedido de Ariel: el Costo 2 no va siempre habilitado. Sin él la celda ofrece
+   «Agregar» y las listas 2 y 3 usan el Costo 1; «Quitar» lo deja en 0, que es
+   lo mismo que no tenerlo (y queda en el historial de precios). */
+function CeldaCosto2({ p, texto, costo1, onCambiar, onSalir, deshabilitado }) {
+  const guardado = Number(p.costo2) > 0;
+  if (!guardado && texto === undefined) {
+    return (
+      <td style={{ textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap" }}>
+        <button type="button" className="btn btn-secondary btn-sm agregar-costo2" aria-label={`Agregar Costo 2 a ${p.sku || p.nombre}`} title="Habilita un costo propio para las listas 2 y 3" onClick={() => onCambiar("")} disabled={deshabilitado} style={{ width: 104, height: 32, justifyContent: "center", borderStyle: "dashed", boxShadow: "none" }}>
+          <Plus size={13} /> Agregar
+        </button>
+        <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, minHeight: 14 }}>{costo1 > 0 ? "usa el Costo 1" : null}</div>
+      </td>
+    );
+  }
+  const n = texto === undefined ? Number(p.costo2) : leerNumero(texto, true);
+  const quitar = () => {
+    if (guardado) { onCambiar("0"); return; }
+    onCambiar("");
+    onSalir();
+  };
+  return (
+    <CeldaPrecio
+      etiqueta={`Costo 2 de ${p.sku}`}
+      original={p.costo2}
+      texto={texto}
+      conDecimales
+      enfocar={texto === ""}
+      onCambiar={onCambiar}
+      onSalir={onSalir}
+      pie={n > 0
+        ? <button type="button" className="quitar-costo2" onClick={quitar} disabled={deshabilitado} title="Las listas 2 y 3 vuelven a usar el Costo 1" style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "var(--text-muted)", textDecoration: "underline", cursor: "pointer" }}>Quitar</button>
+        : costo1 > 0 ? "usa el Costo 1" : null}
+      deshabilitado={deshabilitado}
+    />
   );
 }
 
@@ -362,7 +404,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
     if (mostrar === "sin_costo" && Number(p.costo) > 0) return false;
     if (mostrar === "inactivos" && String(p.estado || "").toLowerCase() !== "inactivo") return false;
     if (mostrar === "sin_sku" && p.con_sku !== false) return false;
-    return !texto || sinTildes(`${p.sku || ""} ${p.nombre} ${p.marca || ""}`).includes(texto);
+    return !texto || sinTildes(`${p.sku || ""} ${p.nombre} ${p.marca || ""}`).includes(texto) || calzaSkuMarca(p, texto);
   }), [productos, categoria, marcasSel, mostrar, texto, idsPendientes]);
   useEffect(() => { setPagina(1); }, [q, categoria, marcasSel, mostrar]);
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtrados.length / POR_PAGINA)));
@@ -529,7 +571,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
           <label className="filter-label">Buscar</label>
           <span style={{ position: "relative", display: "block" }}>
             <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
-            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="SKU, producto o marca…" style={{ width: "100%", paddingLeft: 30 }} />
+            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="SKU, SKU Marca, producto o marca…" style={{ width: "100%", paddingLeft: 30 }} />
           </span>
         </div>
         <div className="filter-field" style={{ flex: "1 1 190px", minWidth: 0, maxWidth: 280 }}>
@@ -663,24 +705,14 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
                       <Link to={`/productos/editar/${p.id}`} target="_blank" rel="noopener noreferrer" className="table-link" title="Abrir el producto en una pestaña nueva">{p.nombre || "(sin nombre)"}</Link>
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--text-muted)", overflowWrap: "anywhere" }}>
-                      {p.sku ? <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{p.sku}</span> : <span title="Los productos sin SKU no van al Google Sheet">sin SKU{p.estado ? ` (${String(p.estado).toLowerCase()})` : ""}</span>}
+                      {p.sku ? <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{p.sku}</span> : <span title="Los productos sin SKU no van al Google Sheet">sin SKU{p.estado ? ` (${String(p.estado).toLowerCase()})` : ""}</span>}<SkuMarcaCalce producto={p} texto={q} enLinea />
                       {p.marca ? ` · ${p.marca}` : ""}{p.categoria ? ` · ${p.categoria}` : ""}{inactivo ? " · inactivo" : ""}
                       {p.precio_actualizado_at ? ` · precio del ${fechaCorta(p.precio_actualizado_at)}` : ""}
                     </div>
                   </td>
                   {verCostos && <CeldaPrecio etiqueta={`${conCosto2 ? "Costo 1" : "Costo"} de ${p.sku}`} original={p.costo} texto={ed.costo} conDecimales onCambiar={(v) => escribir(p.id, "costo", v)} onSalir={() => soltar(p, "costo")} deshabilitado={!!ocupado} />}
                   {conCosto2 && (
-                    <CeldaPrecio
-                      etiqueta={`Costo 2 de ${p.sku}`}
-                      original={p.costo2}
-                      texto={ed.costo2}
-                      conDecimales
-                      onCambiar={(v) => escribir(p.id, "costo2", v)}
-                      onSalir={() => soltar(p, "costo2")}
-                      placeholder={costos.costo > 0 ? num(costos.costo) : "—"}
-                      pie={!(costos.costo2 > 0) && costos.costo > 0 ? "usa el Costo 1" : null}
-                      deshabilitado={!!ocupado}
-                    />
+                    <CeldaCosto2 p={p} texto={ed.costo2} costo1={costos.costo} onCambiar={(v) => escribir(p.id, "costo2", v)} onSalir={() => soltar(p, "costo2")} deshabilitado={!!ocupado} />
                   )}
                   <CeldaPrecio etiqueta={`Lista 1 de ${p.sku}`} original={p.lista1} texto={ed.lista1} onCambiar={(v) => escribir(p.id, "lista1", v)} onSalir={() => soltar(p, "lista1")} pie={pieLista(l1, 1)} deshabilitado={!!ocupado} />
                   <CeldaPrecio etiqueta={`Lista 2 de ${p.sku}`} original={p.lista2} texto={ed.lista2} onCambiar={(v) => escribir(p.id, "lista2", v)} onSalir={() => soltar(p, "lista2")} pie={pieLista(l2, 2)} deshabilitado={!!ocupado} />

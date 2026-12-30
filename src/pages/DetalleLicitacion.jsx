@@ -38,11 +38,12 @@ import BotonImprimirTermica from "../components/BotonImprimirTermica";
 import { useEstadosBsale } from "../lib/estadosBsale";
 import EmitirDespachoBsale from "../components/EmitirDespachoBsale";
 import DocumentoLibreBsale from "../components/DocumentoLibreBsale";
+import AvisarClienteModal from "../components/AvisarClienteModal";
 import { generarPDFcotizacion } from "../utils/generarPDFcotizacion";
 import { calcularLista3, costoDeLista } from "../lib/listas";
 import { precioCampanaMargen, campanaDeLinea } from "../lib/campanasMargen";
 import { useUnsavedChanges } from "../context/UnsavedChangesContext";
-import { GripVertical, Plus, Trash2, MessageSquare, Minus, ChevronUp, ChevronDown, Ban, History } from "lucide-react";
+import { GripVertical, Plus, Trash2, MessageSquare, Minus, ChevronUp, ChevronDown, Ban, History, Mail } from "lucide-react";
 
 import {
   DndContext,
@@ -70,6 +71,8 @@ import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../
 import useAuth from "../hooks/useAuth";
 import HistoriaPostventaCotizacion, { useHistoriaPostventa } from "../components/postventa/HistoriaPostventaCotizacion";
 import CampoFecha from "../components/ui/CampoFecha";
+import { calzaSkuMarca, skuMarcaDe } from "../lib/skuProducto";
+import { etiquetaOpcionSku } from "../lib/opcionSku";
 
 // Correos autorizados a aprobar cotizaciones (además del administrador).
 const APROBADORES_AUTORIZADOS = [
@@ -236,7 +239,9 @@ function filtrarPorTerminos(option, inputValue) {
 
   const label = normalizarTexto(option.label);
   const terms = q.split(" ").filter(Boolean);
-  return terms.every((t) => label.includes(t));
+  if (terms.every((t) => label.includes(t))) return true;
+  // (2026-12-30) El selector de SKU encuentra también por SKU Marca.
+  return !!option.data?.sku_marca && calzaSkuMarca(option.data, inputValue);
 }
 
 /* ============================================================
@@ -420,6 +425,7 @@ export default function EditarLicitacion() {
   const location = useLocation();
 
   const {
+    isDirty,
     setIsDirty,
     requestNavigation,
     registerDiscardHandler,
@@ -511,6 +517,17 @@ export default function EditarLicitacion() {
   const [loading, setLoading] = useState(true);
   const [mostrarEntidad, setMostrarEntidad] = useState(true);
   const [mostrarPortalModal, setMostrarPortalModal] = useState(false);
+  /* (2026-12-30) Pedido de Ariel: modificar la cotización ya no le avisa solo al
+     cliente del portal; se le avisa con el botón «Avisar al cliente».
+     `avisoCliente` = a quién le llegaría, o null si no nació de un pedido. */
+  const [avisoCliente, setAvisoCliente] = useState(null);
+  const [avisarAbierto, setAvisarAbierto] = useState(false);
+  useEffect(() => {
+    let vigente = true;
+    setAvisoCliente(null);
+    api.get(`/licitaciones/${id}/aviso-cliente`).then((r) => { if (vigente && r?.pedido) setAvisoCliente(r); }).catch(() => { /* sin el botón */ });
+    return () => { vigente = false; };
+  }, [id]);
 
   const [guardando, setGuardando] = useState(false);
   const [generandoPDF, setGenerandoPDF] = useState(false);
@@ -2356,6 +2373,8 @@ export default function EditarLicitacion() {
     .map((p) => ({
       value: String(p.sku).trim(),
       label: String(p.sku).trim(),
+      sku: String(p.sku).trim(),
+      sku_marca: skuMarcaDe(p),
     }));
 
   const opcionesProducto = productos.map((p) => ({
@@ -3254,9 +3273,6 @@ export default function EditarLicitacion() {
 
       try {
         await api.put(`/licitaciones/${id}`, {
-          // Si la cotización proviene de una solicitud del cliente, el backend
-          // le avisa de la modificación (hilo + correo). Si no, no hace nada.
-          notificar_cliente_cotizacion: true,
           id_licitacion: idLicitacionInput,
           nombre,
           // Cliente particular no tiene fecha de cierre: enviar null en vez de
@@ -3485,7 +3501,7 @@ export default function EditarLicitacion() {
       } else {
         setToast({
           type: "success",
-          message: `La cotización "${nombre}" fue actualizada correctamente.`,
+          message: `La cotización "${nombre}" fue actualizada correctamente.${avisoCliente ? " Al cliente no se le avisó: para hacerlo, usa «Avisar al cliente»." : ""}`,
         });
       }
 
@@ -4401,6 +4417,7 @@ export default function EditarLicitacion() {
                           menuPortalTarget={document.body}
                           isSearchable={true}
                           filterOption={filtrarPorTerminos}
+                          formatOptionLabel={etiquetaOpcionSku}
                           isDisabled={!esEditable}
                           value={opcionesSKU.find((o) => o.value === it.sku) || null}
                           onChange={(op) =>
@@ -5807,6 +5824,19 @@ export default function EditarLicitacion() {
           {guardando ? "Guardando…" : "Guardar Cambios"}
         </button>
 
+        {avisoCliente && (
+          <button
+            onClick={() => setAvisarAbierto(true)}
+            className="btn btn-secondary btn-avisar-cliente"
+            type="button"
+            disabled={guardando}
+            title={`Avisarle al cliente por correo y en su portal que esta cotización cambió (pedido N° ${avisoCliente.pedido}). Guardar no le avisa.`}
+          >
+            <Mail size={15} strokeWidth={2.2} aria-hidden="true" />
+            Avisar al cliente
+          </button>
+        )}
+
         {estado !== "Pendiente Aprobación" && estado !== "Pendiente Aprobación Peso" && (
           <button
             onClick={() => exportarPDF("carta")}
@@ -5960,6 +5990,16 @@ export default function EditarLicitacion() {
           rut={rutEntidad}
           idLicitacion={idLicitacionInput}
           onClose={() => setMostrarPortalModal(false)}
+          onToast={setToast}
+        />
+      )}
+
+      {avisarAbierto && avisoCliente && (
+        <AvisarClienteModal
+          idCotizacion={id}
+          aviso={avisoCliente}
+          sinGuardar={isDirty}
+          onCerrar={() => setAvisarAbierto(false)}
           onToast={setToast}
         />
       )}

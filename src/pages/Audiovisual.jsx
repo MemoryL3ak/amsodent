@@ -28,7 +28,7 @@ export default function Audiovisual() {
   const [cargando, setCargando] = useState(true);
   const [equipo, setEquipo] = useState([]);
   const [tipos, setTipos] = useState([]); // vacío = todos
-  const [ventana, setVentana] = useState(null); // { actividad } | { fecha }
+  const [ventana, setVentana] = useState(null); // { actividad, fecha? } | { fecha }
   const [version, setVersion] = useState(0); // vuelve a leer el día abierto
   const [toast, setToast] = useState(null);
   const cerrarToast = useCallback(() => setToast(null), []);
@@ -136,7 +136,7 @@ export default function Audiovisual() {
           onCerrar={() => abrirDia(null)}
           onCambio={cargar}
           onNueva={() => setVentana({ fecha: diaAbierto })}
-          onEditar={(actividad) => setVentana({ actividad })}
+          onEditar={(actividad) => setVentana({ actividad, fecha: diaAbierto })}
         />
       )}
       {ventana && (
@@ -146,6 +146,7 @@ export default function Audiovisual() {
           equipo={equipo}
           onCerrar={() => setVentana(null)}
           onGuardada={guardada}
+          onCambio={() => { cargar(); setVersion((v) => v + 1); }}
           onEliminada={(a) => { setVentana(null); setToast({ type: "success", message: `Se eliminó «${a.titulo}» del calendario.` }); cargar(); setVersion((v) => v + 1); }}
         />
       )}

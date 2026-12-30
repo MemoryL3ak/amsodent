@@ -11,6 +11,8 @@ import BotonImprimirTermica from "./BotonImprimirTermica";
 import RegistrarComprobanteRapido from "./RegistrarComprobanteRapido";
 import SelectorGirosDocumento, { textoGirosDocumento } from "./SelectorGirosDocumento";
 import ComentarioDocumento, { CampoObservacionInterna, guardarObservacionInicial } from "./ComentarioDocumento";
+import SkuMarcaCalce from "./SkuMarcaCalce";
+import { productoPorCodigo } from "../lib/skuProducto";
 
 /* ── Emitir factura en Bsale (2026-10-02) ────────────────────────────────────
    Ventana que se abre desde Trazabilidad sobre una guía sin factura. El
@@ -60,7 +62,7 @@ const aFecha = (iso) => (iso ? new Date(`${iso}T00:00:00`) : undefined);
 const etiqueta = { fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".4px", color: "var(--text-muted)", display: "block", marginBottom: 4 };
 const normSku = (v) => String(v ?? "").replace(/\s+/g, "").toUpperCase();
 
-/* Busca productos del catálogo (SKU o nombre) con un pequeño retardo. Sirve
+/* Busca productos del catálogo (SKU, SKU Marca o nombre) con un pequeño retardo. Sirve
    para agregar líneas y para cambiar el SKU de una (2026-11-02). */
 function useBuscarProductos(q) {
   const t = q.trim();
@@ -198,7 +200,10 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
      editor. */
   const enterRef = useRef(null); // { t, id } del Enter que espera su búsqueda
   const aplicarEnter = (l, lista, t) => {
-    const p = lista[0];
+    // (2026-12-30) Un SKU Marca que comparten varios productos no se elige solo: queda la lista para escoger.
+    const { producto, repetidos } = productoPorCodigo(lista, t);
+    if (repetidos) return;
+    const p = producto || lista[0];
     if (p) elegirSku(l, p.sku, p.nombre);
     else if (t.length >= 2) elegirSku(l, t, "");
   };
@@ -531,7 +536,7 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
                                           }}
                                           onBlur={() => setTimeout(cerrarSku, 150)}
                                           disabled={!!enviando}
-                                          placeholder="Otro SKU o nombre de producto…"
+                                          placeholder="Otro SKU, SKU Marca o nombre…"
                                           title={`En la guía: ${l.sku || "—"}${l.producto ? ` · ${l.producto}` : ""}. Escape cancela.`}
                                           style={{ flex: "1 1 auto", minWidth: 0, height: 28, fontSize: 12, padding: "0 6px" }}
                                         />
@@ -541,7 +546,7 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
                                         <div onMouseDown={(ev) => ev.preventDefault()} style={{ marginTop: 3, border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", maxHeight: 160, overflow: "auto" }}>
                                           {productosSku.slice(0, 8).map((p) => (
                                             <button key={p.sku} type="button" onClick={() => elegirSku(l, p.sku, p.nombre)} style={{ display: "block", width: "100%", textAlign: "left", padding: "5px 8px", background: "none", border: "none", cursor: "pointer", fontSize: 12, overflowWrap: "anywhere" }}>
-                                              <b>{p.sku}</b> · {p.nombre}
+                                              <b>{p.sku}</b><SkuMarcaCalce producto={p} texto={qSku} enLinea /> · {p.nombre}
                                               {p.origen === "bsale" && <span style={{ color: "var(--text-muted)" }} title="No está en el catálogo del sistema (o está sin SKU): nombre y producto según Bsale"> · solo en Bsale</span>}
                                             </button>
                                           ))}
@@ -761,7 +766,7 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
                       value={qProducto}
                       onChange={(e) => setQProducto(e.target.value)}
                       disabled={!!enviando}
-                      placeholder="Agregar producto que no viene en la guía (SKU o nombre)…"
+                      placeholder="Agregar producto que no viene en la guía (SKU, SKU Marca o nombre)…"
                       style={{ flex: "1 1 240px", minWidth: 0, height: 30, fontSize: 12.5 }}
                     />
                     {buscandoProd && <Loader2 size={13} className="spin" style={{ color: "var(--text-muted)" }} />}
@@ -769,7 +774,7 @@ export default function EmitirFacturaBsale({ licitacionId, guiaDocId, guiaDocIds
                       <div style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 5, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, boxShadow: "var(--shadow-lg)", maxHeight: 200, overflow: "auto" }}>
                         {productos.slice(0, 12).map((p) => (
                           <button key={p.sku} type="button" onClick={() => agregarExtra(p)} style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%", textAlign: "left", padding: "7px 10px", background: "none", border: "none", cursor: "pointer", fontSize: 12.5 }}>
-                            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><b>{p.sku}</b> · {p.nombre}</span>
+                            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><b>{p.sku}</b><SkuMarcaCalce producto={p} texto={qProducto} enLinea /> · {p.nombre}</span>
                             <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>{p.origen === "bsale" ? "solo en Bsale" : p.lista1 ? clp(p.lista1) : ""}</span>
                           </button>
                         ))}

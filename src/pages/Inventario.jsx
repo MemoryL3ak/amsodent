@@ -19,6 +19,8 @@ import CrearProductoModal from "../components/CrearProductoModal";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import DropdownSelect from "../components/ui/DropdownSelect";
 import VistaPreviaBsale from "../components/VistaPreviaBsale";
+import SkuMarcaCalce from "../components/SkuMarcaCalce";
+import { calzaSkuMarca } from "../lib/skuProducto";
 import {
   Boxes, Search, Plus, Minus, SlidersHorizontal, History,
   Upload, Download, X, AlertTriangle, ArrowUp, ArrowDown, ArrowUpDown,
@@ -442,6 +444,7 @@ export default function Inventario() {
       if (!q) return true;
       return (
         String(p.sku || "").toLowerCase().includes(q) ||
+        calzaSkuMarca(p, q) ||
         String(p.nombre || "").toLowerCase().includes(q) ||
         String(p.marca || "").toLowerCase().includes(q)
       );
@@ -816,7 +819,7 @@ export default function Inventario() {
               <label className="filter-label">Buscar</label>
               <div style={{ position: "relative" }}>
                 <Search size={15} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
-                <input className="input" style={{ paddingLeft: 32 }} placeholder="SKU, nombre o marca…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+                <input className="input" style={{ paddingLeft: 32 }} placeholder="SKU, SKU Marca, nombre o marca…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
               </div>
             </div>
             {multiSucursal && (
@@ -943,7 +946,7 @@ export default function Inventario() {
                       : [];
                     return (
                       <tr key={p.id}>
-                        <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{p.sku || <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>—</span>}</td>
+                        <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{p.sku || <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>—</span>}<SkuMarcaCalce producto={p} texto={busqueda} /></td>
                         <td style={{ whiteSpace: "normal", wordBreak: "break-word" }}>
                           {p.nombre || "—"}
                           {p.marca && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{p.marca}</div>}
@@ -1917,7 +1920,7 @@ function ModalTraslado({ sucursales, principalId, filas, onClose, onListo, onErr
     if (!txt) return [];
     const ya = new Set(lineas.map((l) => l.producto.id));
     return filas
-      .filter((p) => !p.bsale_huerfano && !ya.has(p.id) && (String(p.sku || "").toLowerCase().includes(txt) || String(p.nombre || "").toLowerCase().includes(txt) || String(p.marca || "").toLowerCase().includes(txt)))
+      .filter((p) => !p.bsale_huerfano && !ya.has(p.id) && (String(p.sku || "").toLowerCase().includes(txt) || calzaSkuMarca(p, txt) || String(p.nombre || "").toLowerCase().includes(txt) || String(p.marca || "").toLowerCase().includes(txt)))
       .sort((a, b) => disponible(b) - disponible(a) || String(a.sku || "").localeCompare(String(b.sku || "")))
       .slice(0, 8);
   }, [q, filas, lineas, origenId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1999,7 +2002,7 @@ function ModalTraslado({ sucursales, principalId, filas, onClose, onListo, onErr
           <label className="filter-label">Agregar producto</label>
           <div style={{ position: "relative" }}>
             <Search size={15} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
-            <input className="input" style={{ paddingLeft: 32 }} placeholder={`SKU, nombre o marca… (stock en ${origen?.nombre || "el origen"})`} value={q} onChange={(e) => setQ(e.target.value)}
+            <input className="input" style={{ paddingLeft: 32 }} placeholder={`SKU, SKU Marca, nombre o marca… (stock en ${origen?.nombre || "el origen"})`} value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && candidatos[0]) { e.preventDefault(); agregar(candidatos[0]); } }} />
           </div>
           {q.trim() && (
@@ -2011,7 +2014,7 @@ function ModalTraslado({ sucursales, principalId, filas, onClose, onListo, onErr
                 return (
                   <button key={p.id} type="button" onClick={() => agregar(p)} disabled={disp <= 0}
                     style={{ display: "flex", width: "100%", alignItems: "center", gap: 10, padding: "8px 12px", border: "none", borderBottom: "1px solid var(--border)", background: "none", cursor: disp > 0 ? "pointer" : "not-allowed", textAlign: "left", opacity: disp > 0 ? 1 : 0.55 }}>
-                    <span style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}>{p.sku || "—"}</span>
+                    <span style={{ fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}>{p.sku || "—"}<SkuMarcaCalce producto={p} texto={q} /></span>
                     <span style={{ flex: 1, fontSize: 12.5, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.nombre}</span>
                     <span style={{ fontSize: 11.5, color: disp > 0 ? "var(--text)" : "var(--danger)", whiteSpace: "nowrap" }}>{fmtNum(disp)} en {origen?.nombre || "origen"}</span>
                   </button>

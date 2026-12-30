@@ -1,4 +1,8 @@
 import {
+  MpAdjudicacionesService,
+  avisoElegirAdjudicada,
+  familiaDelProceso,
+  versionesEnCompetencia,
   codigoMpParaConsultar,
   compararEstadoMp,
   esVersionPura,
@@ -6,6 +10,7 @@ import {
   motivoPerdidaMp,
   mismoMonto,
 } from './mp-adjudicaciones.service';
+import { MpEstadosCron } from './mp-estados.cron';
 
 /* (2026-12-10) Lectura de cotizaciones adjudicadas y perdidas desde Mercado
    Público: versiones de la cotización, varias ofertas nuestras en la misma
@@ -149,5 +154,114 @@ describe('compararEstadoMp', () => {
   it('sin desenlace, nada', () => {
     expect(compararEstadoMp('En espera', { estado_mp: 'Cerrada', adjudicada_a_nosotros: null }, { codigo: '362-434-COT26' }).discrepancia).toBe(false);
     expect(compararEstadoMp('En espera', null, {}).discrepancia).toBe(false);
+  });
+});
+
+/* (2026-12-30) Procesos con cotizaciones hijas: no se adjudican solos. */
+describe('procesos con cotizaciones hijas', () => {
+  const cot = (id: number, codigo: string, extra: any = {}): any => ({
+    id, id_licitacion: codigo, estado: 'En espera', total_con_iva: null, madre_id: null,
+    nombre_entidad: 'Hospital X', vendedor_correo: 'vende@a.cl', creado_por: 'vende@a.cl', ...extra,
+  });
+  const original = cot(1, '2085-530-COT26', { total_con_iva: 431563 });
+  const hija = cot(2, '2085-530-COT26-1', { total_con_iva: 525447 });
+
+  it('la familia son las versiones del código y las enlazadas por madre_id', () => {
+    const otras = [hija, original, cot(3, '2085-530-COT26 - COTIZACION DIRECTA'), cot(4, '2085-5301-COT26'), cot(5, 'ALTERNATIVA X', { madre_id: 1 }), hija];
+    expect(familiaDelProceso(original, otras).map((v) => v.id)).toEqual([2, 5]);
+    // Desde la hija enlazada se llega a la madre y a sus hermanas.
+    expect(familiaDelProceso(cot(5, 'ALTERNATIVA X', { madre_id: 1 }), [original, hija, cot(6, 'ALTERNATIVA Y', { madre_id: 1 })]).map((v) => v.id)).toEqual([1, 6]);
+    expect(familiaDelProceso(cot(9, '1-2-COT26'), [cot(8, 'COT-PART-1')])).toEqual([]);
+  });
+
+  it('una versión cancelada o descartada ya no compite', () => {
+    expect(versionesEnCompetencia([cot(2, 'a', { estado: 'Cancelada' }), cot(3, 'b', { estado: 'Descartada' }), cot(4, 'c')]).map((v) => v.id)).toEqual([4]);
+  });
+
+  it('el aviso nombra a todas y dice cuál calza por monto', () => {
+    const a = avisoElegirAdjudicada(original, [hija], { monto: 525447 });
+    expect(a.codigo).toBe('2085-530-COT26');
+    expect(a.calza).toBe(2);
+    expect(a.mensaje).toContain('2085-530-COT26 (#1, $431.563) · 2085-530-COT26-1 (#2, $525.447)');
+    expect(a.mensaje).toContain('Por el monto calza 2085-530-COT26-1.');
+    const oc = avisoElegirAdjudicada(original, [hija], { oc: '2085-99-AG26' });
+    expect(oc.calza).toBeNull();
+    expect(oc.mensaje).toContain('emitió la orden de compra 2085-99-AG26');
+    // Dos con el mismo monto: no se inventa cuál es.
+    expect(avisoElegirAdjudicada(original, [cot(2, '2085-530-COT26-1', { total_con_iva: 431563 })], { monto: 431563 }).calza).toBeNull();
+  });
+
+  /* Base simulada: guarda lo que se intenta escribir. */
+  function base(filas: any[], avisos: any[] = []) {
+    const escrito = { estados: [] as any[], avisos };
+    const tabla = (nombre: string) => {
+      const f: any = { nombre, cambios: null, filtros: [] as Array<(r: any) => boolean> };
+      const datos = () => (nombre === 'licitaciones' ? filas : nombre === 'notificaciones' ? escrito.avisos : []).filter((r) => f.filtros.every((x: any) => x(r)));
+      const q: any = {
+        select: () => q, limit: () => q, order: () => q, gte: () => q,
+        eq: (c: string, v: any) => {
+          if (f.cambios) { escrito.estados.push({ id: v, ...f.cambios }); Object.assign(filas.find((r) => r.id === v) || {}, f.cambios); return q; }
+          f.filtros.push((r: any) => (c === 'metadata->>proceso' ? r.metadata?.proceso === v : r[c] === v));
+          return q;
+        },
+        in: (c: string, v: any[]) => { f.filtros.push((r: any) => v.includes(r[c])); return q; },
+        ilike: (c: string, v: string) => { const t = v.replace(/%/g, '').toUpperCase(); f.filtros.push((r: any) => String(r[c] || '').toUpperCase().includes(t)); return q; },
+        or: (t: string) => { const id = Number(t.match(/id\.eq\.(\d+)/)![1]); f.filtros.push((r: any) => r.id === id || r.madre_id === id); return q; },
+        maybeSingle: async () => ({ data: datos()[0] || null, error: null }),
+        update: (c: any) => { f.cambios = c; return q; },
+        insert: async (r: any) => { if (nombre === 'notificaciones') escrito.avisos.push(...(Array.isArray(r) ? r : [r])); return { error: null }; },
+        then: (ok: any, mal: any) => Promise.resolve({ data: f.cambios ? null : datos(), error: null }).then(ok, mal),
+      };
+      return q;
+    };
+    const supabase: any = { getClient: () => ({ from: tabla }) };
+    return { escrito, supabase, servicio: new MpAdjudicacionesService(supabase) };
+  }
+  const cron = (b: any) => new MpEstadosCron(
+    b.supabase, { aplicarEstadoMp: (body: any, email: string) => b.servicio.aplicarEstado(body, email) } as any,
+    {} as any, {} as any, b.servicio, {} as any,
+  );
+  const ganada = (id: number, sugerencia: string) => ({
+    id, estado_mp: 'Adjudicada', adjudicada_a_nosotros: true, discrepancia: true, sugerencia, motivo: 'x', monto_elegido_nuestro: 525447,
+  });
+
+  it('con hijas no cambia ningún estado y avisa UNA vez, aunque se revisen todas a la vez', async () => {
+    const b = base([{ ...original }, { ...hija }]);
+    const c = cron(b);
+    const r = await Promise.all([c.aplicarYNotificar([ganada(1, 'Descartada')]), c.aplicarYNotificar([ganada(2, 'Adjudicada')])]);
+    expect(r).toEqual([0, 0]);
+    expect(b.escrito.estados).toEqual([]);
+    expect(b.escrito.avisos).toHaveLength(1);
+    expect(b.escrito.avisos[0]).toMatchObject({ user_email: 'vende@a.cl', tipo: 'mp_elegir_adjudicada', link: '/listar?buscar=2085-530-COT26' });
+    expect(b.escrito.avisos[0].metadata).toMatchObject({ licitacion_ids: [1, 2], calza: 2 });
+    // Otra instancia del robot (tras reiniciar) tampoco lo repite.
+    await cron({ ...b, servicio: new MpAdjudicacionesService(b.supabase) }).aplicarYNotificar([ganada(1, 'Adjudicada')]);
+    expect(b.escrito.avisos).toHaveLength(1);
+    // Aparece la orden de compra: ahora sí hay algo nuevo que decir, también una vez.
+    await b.servicio.frenarPorHijas(1, { oc: '2085-99-AG26', monto: 525447 });
+    await b.servicio.frenarPorHijas(2, { oc: '2085-99-AG26', monto: 525447 });
+    expect(b.escrito.avisos).toHaveLength(2);
+  });
+
+  it('sin hijas (o con la hija descartada) se adjudica sola, como siempre', async () => {
+    for (const filas of [[{ ...original }], [{ ...original }, { ...hija, estado: 'Descartada' }]]) {
+      const b = base(filas);
+      expect(await cron(b).aplicarYNotificar([ganada(1, 'Adjudicada')])).toBe(1);
+      expect(b.escrito.estados[0]).toMatchObject({ id: 1, estado: 'Adjudicada' });
+      expect(b.escrito.avisos.map((a) => a.tipo)).toEqual(['mp_estado_auto']);
+    }
+  });
+
+  it('perdida: vale para todas las versiones y sigue siendo automática', async () => {
+    const b = base([{ ...original }, { ...hija }]);
+    const fila = { id: 1, estado_mp: 'Adjudicada', adjudicada_a_nosotros: false, discrepancia: true, sugerencia: 'Perdida', motivo: 'x' };
+    expect(await cron(b).aplicarYNotificar([fila])).toBe(1);
+    expect(b.escrito.estados[0]).toMatchObject({ id: 1, estado: 'Perdida' });
+  });
+
+  it('la orden de compra que carga una persona sí adjudica esa cotización', async () => {
+    const b = base([{ ...original }, { ...hija }]);
+    const r = await b.servicio.porOrdenCargada(2, { numero: '2085-99-AG26', fecha: '2026-12-29' }, 'x');
+    expect(r).toEqual({ adjudicada: true, descartadas: [1] });
   });
 });

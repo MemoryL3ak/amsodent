@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import Select from "react-select";
 import { Repeat } from "lucide-react";
 import { api } from "../lib/api";
+import { skuMarcaDe, skuMarcaSiCalza } from "../lib/skuProducto";
 
 const fmtCLP = (v) => `$${Number(v || 0).toLocaleString("es-CL")}`;
 
@@ -34,7 +35,7 @@ const selectStyles = {
 };
 
 // Render de cada opción/valor: chip de SKU + nombre (con ellipsis) + precio.
-function OpcionEquivalente({ sku, nombre, precio }) {
+function OpcionEquivalente({ sku, nombre, precio, skuMarca = "" }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, width: "100%" }}>
       <span style={{
@@ -42,7 +43,7 @@ function OpcionEquivalente({ sku, nombre, precio }) {
         background: "#eef2ff", color: "#4338ca", border: "1px solid #e0e7ff",
       }}>{sku}</span>
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={nombre}>
-        {nombre}
+        {nombre}{skuMarca && <span style={{ color: "var(--text-muted)", fontSize: 11.5 }}> · SKU Marca {skuMarca}</span>}
       </span>
       <span style={{ fontWeight: 700, flexShrink: 0, color: "#15803d", fontSize: 12.5 }}>{fmtCLP(precio)}</span>
     </div>
@@ -71,8 +72,9 @@ export default function EquivalentesProducto({ value = ["", "", ""], onChange, e
           sku: String(p.sku).trim(),
           nombre: p.nombre || "—",
           precio: Number(p.lista1 || 0),
-          // label como texto plano: es lo que usa el buscador del select.
-          label: `${String(p.sku).trim()} ${p.nombre || ""}`,
+          sku_marca: skuMarcaDe(p),
+          // label como texto plano: es lo que usa el buscador del select (2026-12-30: también el SKU Marca).
+          label: `${String(p.sku).trim()} ${p.nombre || ""} ${skuMarcaDe(p)}`.trim(),
         })),
     [productos, propio]
   );
@@ -120,12 +122,12 @@ export default function EquivalentesProducto({ value = ["", "", ""], onChange, e
             <Select
               options={opciones.filter((o) => o.value === elegidos[i] || !elegidos.includes(o.value))}
               styles={selectStyles}
-              placeholder="Buscar por SKU o nombre…"
+              placeholder="Buscar por SKU, SKU Marca o nombre…"
               noOptionsMessage={() => "Sin productos para la búsqueda"}
               menuPortalTarget={document.body}
               isSearchable
               isClearable
-              formatOptionLabel={(op) => <OpcionEquivalente sku={op.sku} nombre={op.nombre} precio={op.precio} />}
+              formatOptionLabel={(op, { context, inputValue }) => <OpcionEquivalente sku={op.sku} nombre={op.nombre} precio={op.precio} skuMarca={context === "menu" ? skuMarcaSiCalza(op, inputValue) : ""} />}
               value={opciones.find((o) => o.value === elegidos[i]) || null}
               onChange={(op) => setEq(i, op ? op.value : "")}
             />

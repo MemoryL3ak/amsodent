@@ -141,7 +141,7 @@ export class PreciosSheetService implements OnModuleInit {
      el costo y los precios ya no se cambian en la ficha del producto, esta es la
      única pantalla donde se modifican. Los sin SKU no van al Sheet (`con_sku`). */
   async productosParaEditar(verCostos: boolean) {
-    const columnas = `id, sku, nombre, categoria, marca, estado, ${await columnasCosto(this.db)}, lista1, lista2, lista3, precio_actualizado_at`;
+    const columnas = `id, sku, sku_marca, nombre, categoria, marca, estado, ${await columnasCosto(this.db)}, lista1, lista2, lista3, precio_actualizado_at`;
     const filas: any[] = [];
     for (let desde = 0; desde < 40000; desde += 1000) {
       const { data, error } = await this.db.from('productos').select(columnas).order('id', { ascending: true }).range(desde, desde + 999);

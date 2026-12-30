@@ -12,6 +12,9 @@ import { SupabaseService } from '../supabase/supabase.service';
                             proceso que siguen abiertas pasan a "Descartada".
      · porOrdenCargada    → una OC cargada en la cotización = adjudicada.
      · descartarHermanas  → la regla de versiones, también por separado.
+     · frenarPorHijas     → (2026-12-30) un proceso con cotizaciones hijas NO se
+                            adjudica solo: se avisa al vendedor para que marque
+                            cuál es la adjudicada oficial.
 
    Por qué la regla de versiones: un proceso de Compra Ágil tiene UNA ficha
    en Mercado Público, pero acá puede tener varias cotizaciones (la original
@@ -185,6 +188,74 @@ export function esVersionPura(codigo: unknown, base: string): boolean {
 export function codigoMpParaConsultar(codigo: unknown): string | null {
   const base = baseDeCodigo(codigo);
   return base && esVersionPura(codigo, base) ? base : null;
+}
+
+/* ── Procesos con cotizaciones hijas (2026-12-30) ───────────────────────────
+   Pedido de Ariel: «dentro de las cotizaciones adjudicadas, las cuales se
+   cambian de estado automáticamente, tenemos casos que no debemos cambiar
+   automáticamente sino avisar por notificación al vendedor creador. Son las
+   que tienen cotizaciones hijas, porque por defecto siempre se toma la original
+   pero puede ser que la hija sea la adjudicada oficial».
+   Medido ese día: de 33 procesos con hijas que adjudicó la lectura de Mercado
+   Público, en 29 quedó la original, y en una decena la orden de compra terminó
+   cargada en la hija (las dos quedaron «Adjudicada»).
+
+   Una hija es otra versión del mismo código (-1, -2…) o una cotización enlazada
+   por madre_id (son pocas: casi todas se arman como versión del código). */
+export type VersionProceso = {
+  id: number;
+  id_licitacion: string | null;
+  estado: string | null;
+  total_con_iva?: number | null;
+  madre_id?: number | null;
+  nombre_entidad?: string | null;
+  vendedor_correo?: string | null;
+  creado_por?: string | null;
+};
+export type EvidenciaAdjudicacion = { monto?: number | null; oc?: string | null; origen?: string };
+export const TIPO_AVISO_ELEGIR = 'mp_elegir_adjudicada';
+
+/** Las otras cotizaciones del mismo proceso (la original y sus hijas, sin `yo`), por id. */
+export function familiaDelProceso(yo: VersionProceso, candidatas: VersionProceso[]): VersionProceso[] {
+  const base = baseDeCodigo(yo.id_licitacion);
+  const porCodigo = !!base && esVersionPura(yo.id_licitacion, base);
+  const madre = Number(yo.madre_id) || Number(yo.id);
+  const vistas = new Set<number>([Number(yo.id)]);
+  const familia: VersionProceso[] = [];
+  for (const c of candidatas || []) {
+    const id = Number(c?.id);
+    if (!id || vistas.has(id)) continue;
+    const enlazada = id === madre || Number(c.madre_id) === madre;
+    if (!enlazada && !(porCodigo && baseDeCodigo(c.id_licitacion) === base && esVersionPura(c.id_licitacion, base!))) continue;
+    vistas.add(id);
+    familia.push(c);
+  }
+  return familia.sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+/* Las que todavía podrían ser la ganadora: una versión que alguien canceló o
+   descartó ya no compite, así que no frena el cambio automático. */
+export const versionesEnCompetencia = (familia: VersionProceso[]) =>
+  (familia || []).filter((v) => !['Cancelada', 'Descartada'].includes(String(v.estado || '')));
+
+/** Texto del aviso: qué pasó, entre cuáles hay que elegir y cuál calza por monto (si es una sola). */
+export function avisoElegirAdjudicada(yo: VersionProceso, otras: VersionProceso[], ev: EvidenciaAdjudicacion = {}) {
+  const todas = [yo, ...otras].sort((a, b) => Number(a.id) - Number(b.id));
+  const codigo = baseDeCodigo(yo.id_licitacion) || String(todas[0].id_licitacion || `#${todas[0].id}`).trim();
+  const monto = Number(ev.monto) || 0;
+  const calzan = monto > 0 ? todas.filter((v) => mismoMonto(v.total_con_iva, monto)) : [];
+  const calza = calzan.length === 1 ? calzan[0] : null;
+  const nombre = (v: VersionProceso) => String(v.id_licitacion || '').trim() || `#${v.id}`;
+  const lista = todas
+    .map((v) => `${nombre(v)} (#${v.id}${Number(v.total_con_iva) > 0 ? `, ${clp(Number(v.total_con_iva))}` : ''}${v.estado === 'Adjudicada' ? ', ya Adjudicada' : ''})`)
+    .join(' · ');
+  const que = ev.oc
+    ? `Mercado Público emitió la orden de compra ${ev.oc}${monto > 0 ? ` por ${clp(monto)} bruto` : ''}`
+    : `Mercado Público adjudicó este proceso a Amsodent${monto > 0 ? ` por ${clp(monto)}` : ''}`;
+  const mensaje =
+    `${codigo} (${String(yo.nombre_entidad || '').trim() || 'cliente'}): ${que}. Tiene cotizaciones hijas, así que el estado no se cambió solo: ` +
+    `marca «Adjudicada» en la que corresponde${ev.oc ? ' o carga ahí la orden de compra' : ''}. ${lista}.${calza ? ` Por el monto calza ${nombre(calza)}.` : ''}`;
+  return { codigo, mensaje, calza: calza ? Number(calza.id) : null };
 }
 
 const hoyIso = () => new Date().toISOString().slice(0, 10);
@@ -416,6 +487,92 @@ export class MpAdjudicacionesService {
       }
     }
     return { revisadas: conCodigo.length, sin_dato: conCodigo.length - cambios.length, cambios, aplicados, simulado: simular };
+  }
+
+  /** Las otras cotizaciones del proceso de #id (original e hijas) que podrían ser la ganadora. */
+  async hijasPorDecidir(id: number): Promise<{ yo: VersionProceso | null; otras: VersionProceso[] }> {
+    const client = this.supabase.getClient();
+    const SEL = 'id, id_licitacion, estado, total_con_iva, madre_id, nombre_entidad, vendedor_correo, creado_por';
+    const { data: yo, error } = await client.from('licitaciones').select(SEL).eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!yo) return { yo: null, otras: [] };
+    const madre = Number((yo as any).madre_id) || Number(id);
+    const base = baseDeCodigo((yo as any).id_licitacion);
+    const [porEnlace, porCodigo] = await Promise.all([
+      client.from('licitaciones').select(SEL).or(`id.eq.${madre},madre_id.eq.${madre}`).limit(20),
+      base
+        ? client.from('licitaciones').select(SEL).ilike('id_licitacion', `%${base}%`).limit(50)
+        : Promise.resolve({ data: [] as any[], error: null as any }),
+    ]);
+    // Sin poder ver las hijas no se adjudica a ciegas: el error corta el cambio y se reintenta.
+    if (porEnlace.error || porCodigo.error) throw new Error((porEnlace.error || porCodigo.error).message);
+    const familia = familiaDelProceso(yo as any, [...(porEnlace.data || []), ...(porCodigo.data || [])] as any[]);
+    return { yo: yo as any, otras: versionesEnCompetencia(familia) };
+  }
+
+  /* (2026-12-30) Freno del cambio automático a «Adjudicada». Con hijas en
+     competencia devuelve true: quien llama NO cambia ningún estado y el
+     vendedor recibe el aviso para elegir. Si una del proceso ya está
+     «Adjudicada» —alguien eligió— no se avisa por la lectura del estado; por
+     una orden de compra sí, porque puede ser otra compra del mismo proceso.
+     No aplica a la OC que una persona carga en una cotización (porOrdenCargada):
+     ahí ya eligió cuál es. */
+  async frenarPorHijas(id: number, ev: EvidenciaAdjudicacion = {}): Promise<boolean> {
+    const { yo, otras } = await this.hijasPorDecidir(id);
+    if (!yo || !otras.length) return false;
+    if (!ev.oc && otras.some((v) => v.estado === 'Adjudicada')) return true;
+    await this.avisarElegirAdjudicada(yo, otras, ev);
+    return true;
+  }
+
+  /** Procesos con el aviso en curso: el robot revisa la original y sus hijas a la vez. */
+  private avisosElegir = new Set<string>();
+
+  /* Un aviso por proceso (y otro si después aparece la orden de compra, que
+     trae número y monto). La lectura corre varias veces al día: sin esto
+     llegaría en cada pasada mientras nadie elija. */
+  private async avisarElegirAdjudicada(yo: VersionProceso, otras: VersionProceso[], ev: EvidenciaAdjudicacion) {
+    const { codigo, mensaje, calza } = avisoElegirAdjudicada(yo, otras, ev);
+    const clave = `${codigo}|${ev.oc || ''}`;
+    if (this.avisosElegir.has(clave)) return;
+    this.avisosElegir.add(clave);
+    try {
+      const client = this.supabase.getClient();
+      const { data: previas, error } = await client
+        .from('notificaciones')
+        .select('metadata')
+        .eq('tipo', TIPO_AVISO_ELEGIR)
+        .eq('metadata->>proceso', codigo)
+        .limit(50);
+      if (error) throw new Error(error.message);
+      if ((previas || []).some((n: any) => !ev.oc || String(n?.metadata?.oc || '') === ev.oc)) return;
+      const versiones = [yo, ...otras];
+      const correos = [...new Set(versiones.map((v) => String(v.vendedor_correo || v.creado_por || '').trim().toLowerCase()).filter(Boolean))];
+      if (!correos.length) return;
+      const { error: e2 } = await client.from('notificaciones').insert(
+        correos.map((user_email) => ({
+          user_email,
+          tipo: TIPO_AVISO_ELEGIR,
+          mensaje,
+          // Abre la lista con la original y sus hijas juntas, para compararlas.
+          link: baseDeCodigo(yo.id_licitacion) ? `/listar?buscar=${encodeURIComponent(codigo)}` : `/detalle/${calza || yo.id}`,
+          metadata: {
+            licitacion_id: calza || Number(yo.id),
+            licitacion_ids: versiones.map((v) => Number(v.id)),
+            proceso: codigo,
+            oc: ev.oc || null,
+            monto: Number(ev.monto) || null,
+            calza,
+            origen: ev.origen || null,
+          },
+        })),
+      );
+      if (e2) throw new Error(e2.message);
+      this.log.log(`Proceso ${codigo}: tiene hijas, no se adjudicó solo; avisado a ${correos.length} vendedor(es).`);
+    } catch (e: any) {
+      this.avisosElegir.delete(clave); // se reintenta en la próxima pasada
+      this.log.warn(`Sin aviso de elegir adjudicada para ${codigo}: ${String(e?.message || e)}`);
+    }
   }
 
   /* Una orden de compra cargada en la cotización = adjudicada (fecha de la

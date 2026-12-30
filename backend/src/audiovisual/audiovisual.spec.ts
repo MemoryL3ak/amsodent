@@ -1,5 +1,8 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { AudiovisualService } from './audiovisual.service';
 import {
+  TIPOS,
   diasDelRango,
   diasQueSeMueven,
   fechaValida,
@@ -54,6 +57,15 @@ describe('Audiovisual/RRSS: actividades', () => {
     expect(errorDe(leerActividad(actividad({ hora_fin: '10:00' })))).toMatch(/hora de inicio/);
     expect(errorDe(leerActividad(actividad({ hora_inicio: '10:00', hora_fin: '10:00' })))).toMatch(/posterior/);
     expect(filaDe(leerActividad(actividad({ hora_inicio: '10:00', hora_fin: '13:30' })))).toMatchObject({ hora_inicio: '10:00', hora_fin: '13:30' });
+  });
+
+  it('acepta «Grabación Rebeca», y los tipos son los mismos en el servidor, la pantalla y la base', () => {
+    expect(filaDe(leerActividad(actividad({ tipo: 'grabacion_rebeca' }))).tipo).toBe('grabacion_rebeca');
+    const raiz = join(__dirname, '..', '..', '..');
+    const pantalla = readFileSync(join(raiz, 'src/lib/audiovisual.js'), 'utf8').split('export const ESTADOS')[0];
+    expect([...pantalla.matchAll(/value: "(\w+)"/g)].map((m) => m[1])).toEqual(TIPOS);
+    const sql = readFileSync(join(raiz, 'supabase/migrations/20261230_audiovisual_tipo_grabacion_rebeca.sql'), 'utf8');
+    expect([...(sql.match(/tipo in \(([^)]*)\)/)?.[1] || '').matchAll(/'(\w+)'/g)].map((m) => m[1])).toEqual(TIPOS);
   });
 });
 
@@ -223,5 +235,11 @@ describe('Audiovisual/RRSS: servicio', () => {
     const r = await new AudiovisualService({ getClient: () => ({ from: () => q }) } as any).calendario('2026-12-01', '2027-01-04');
     expect(r).toMatchObject({ listo: false, actividades: [] });
     expect(r.mensaje).toMatch(/20261222_audiovisual/);
+  });
+
+  it('si la base aún no acepta un tipo nuevo, dice qué migración falta', async () => {
+    const q: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: any) => ok({ data: null, error: { code: '23514', message: 'new row for relation "audiovisual_actividades" violates check constraint "audiovisual_actividades_tipo_check"' } }) : () => q) });
+    const s = new AudiovisualService({ getClient: () => ({ from: () => q }) } as any);
+    await expect(s.crearActividad(yo, actividad({ tipo: 'grabacion_rebeca' }))).rejects.toThrow(/20261230_audiovisual_tipo/);
   });
 });

@@ -2188,8 +2188,9 @@ function EstadoMpCotizaciones({ setToast }) {
           detenida: abortRef.current?.signal?.aborted || false,
         });
         // Las discrepancias vienen marcadas: se preseleccionan para no obligar
-        // a tildarlas una por una, pero se pueden destildar.
-        setElegidas(new Set(filas.filter((f) => f.discrepancia).map((f) => f.id)));
+        // a tildarlas una por una, pero se pueden destildar. (2026-12-30) Las
+        // ganadas con cotizaciones hijas no: hay que decidir cuál es la oficial.
+        setElegidas(new Set(filas.filter((f) => f.discrepancia && !f.elegir_entre?.length).map((f) => f.id)));
       };
 
       let ultima = null;
@@ -2341,6 +2342,11 @@ function EstadoMpCotizaciones({ setToast }) {
                         </td>
                         <td style={{ padding: "5px 10px", color: f.discrepancia ? "#b45309" : "var(--text-muted)" }}>
                           {f.discrepancia ? <><strong>{f.sugerencia}</strong> — {f.motivo}</> : (f.error ? f.error : "está al día")}
+                          {f.elegir_entre?.length > 0 && (
+                            <div style={{ marginTop: 2, fontSize: 11.5, fontWeight: 600 }}>
+                              Compite con {f.elegir_entre.join(" · ")}: elige cuál es la adjudicada oficial.
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}

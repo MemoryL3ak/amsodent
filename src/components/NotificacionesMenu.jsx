@@ -440,6 +440,10 @@ function getNotifVisuales(notif) {
       etiqueta: "Portal cliente",
     };
   }
+  // (2026-12-30) Ganada con cotizaciones hijas: el vendedor marca cuál es la oficial.
+  if (tipo === "mp_elegir_adjudicada") {
+    return { icono: Trophy, color: "#b45309", bg: "#fef3c7", etiqueta: "Elige la adjudicada" };
+  }
   // Adjudicación ganada en Mercado Público (detectada por la corrida nocturna).
   if (tipo === "mp_adjudicada") {
     return {

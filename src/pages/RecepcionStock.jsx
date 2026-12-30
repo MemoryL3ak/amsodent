@@ -12,6 +12,8 @@ import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
 import DateFilter from "../components/DateFilter";
 import CampoFecha from "../components/ui/CampoFecha";
+import SkuMarcaCalce from "../components/SkuMarcaCalce";
+import { avisoSkuMarcaRepetido, productoPorCodigo } from "../lib/skuProducto";
 
 /* ── Recepción de stock (la de Bsale) — 2026-11-06 ──────────────────────────
    Pedido de Ariel: "módulo recepción de Bsale" («sirve para cargar stock; el
@@ -34,7 +36,11 @@ import CampoFecha from "../components/ui/CampoFecha";
    solo no queda como lote elegible en las guías.
    Un producto que llega en varios lotes va en varias líneas:
    «Otro lote» en la fila, o agregarlo de nuevo desde el buscador. Las guías
-   de despacho ofrecen después esos lotes en un listbox por producto. */
+   de despacho ofrecen después esos lotes en un listbox por producto.
+
+   (2026-12-30) Filtro por rango de fechas («agregar filtro rango de fecha en
+   esta sección recepción de stock»): Desde / Hasta sobre el día en que se
+   registró la recepción, el mismo de la primera columna. */
 
 const POR_PAGINA = 12;
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CL")}`;
@@ -49,11 +55,17 @@ const quien = (email) => String(email || "").split("@")[0] || "—";
 const soloNumero = (v) => String(v ?? "").replace(/[^\d.,]/g, "");
 const aNumero = (v) => Number(String(v ?? "").replace(/\./g, "").replace(",", ".")) || 0;
 const mesDe = (iso) => String(iso || "").slice(0, 7);
+/* Día local (AAAA-MM-DD) de una fecha con hora: el filtro compara los días que se ven en la tabla. */
+const diaLocal = (iso) => {
+  const d = new Date(iso || "");
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 let ultimoUid = 0;
 const nuevoUid = () => `l${Date.now().toString(36)}${(ultimoUid += 1)}`;
 const hoyIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
-/* Busca productos del catálogo con SKU (SKU o nombre), con un pequeño retardo. */
+/* Busca productos del catálogo con SKU (SKU, SKU Marca o nombre), con un pequeño retardo. */
 function useBuscarProductos(q) {
   const t = q.trim();
   const [res, setRes] = useState({ q: "", productos: [] });
@@ -98,7 +110,7 @@ function CambiarProductoFila({ actualId, onElegir, onCancelar }) {
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <span style={{ position: "relative", flex: "1 1 auto", minWidth: 0 }}>
           <Search size={13} style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
-          <input autoFocus className="input buscador-cambiar-producto" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancelar(); } }} placeholder="SKU, nombre o código de barras…" style={{ width: "100%", height: 32, paddingLeft: 26 }} />
+          <input autoFocus className="input buscador-cambiar-producto" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancelar(); } }} placeholder="SKU, SKU Marca, nombre o código de barras…" style={{ width: "100%", height: 32, paddingLeft: 26 }} />
         </span>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelar} title="Dejar el producto que estaba" style={{ padding: "2px 6px" }} aria-label="Cancelar el cambio de producto"><X size={14} /></button>
       </div>
@@ -109,7 +121,7 @@ function CambiarProductoFila({ actualId, onElegir, onCancelar }) {
           {productos.map((p) => (
             <button key={p.id} type="button" disabled={p.id === actualId} onClick={() => onElegir(p)} style={{ display: "block", width: "100%", textAlign: "left", padding: "5px 8px", border: "none", borderRadius: 6, background: "transparent", cursor: p.id === actualId ? "default" : "pointer", fontSize: 12.5, color: "var(--text)", opacity: p.id === actualId ? 0.5 : 1 }}>
               <span style={{ display: "block", fontWeight: 600, overflowWrap: "anywhere" }}>{p.nombre}</span>
-              <span style={{ display: "block", fontSize: 11, color: "var(--text-muted)" }}>{p.sku} · stock {num(p.stock)}{p.id === actualId ? " · es el de esta fila" : ""}</span>
+              <span style={{ display: "block", fontSize: 11, color: "var(--text-muted)" }}>{p.sku}<SkuMarcaCalce producto={p} texto={q} enLinea /> · stock {num(p.stock)}{p.id === actualId ? " · es el de esta fila" : ""}</span>
             </button>
           ))}
         </div>
@@ -169,8 +181,8 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
   }
   /* (2026-11-26) Lectura con pistola: el lector escribe el código y manda
      Enter. Sirve en el buscador (Enter) y en la ventanita «Pistolear», que
-     queda abierta para leer varios seguidos. Busca por código de barras o por
-     SKU exacto; si el producto ya está en la recepción suma una unidad a su
+     queda abierta para leer varios seguidos. Busca por código de barras, por
+     SKU exacto o (2026-12-30) por SKU Marca exacto; si el producto ya está en la recepción suma una unidad a su
      última línea (pistolear 10 cajas = cantidad 10), si no, agrega la línea. */
   const [escaner, setEscaner] = useState(false);
   const [leyendo, setLeyendo] = useState(false);
@@ -185,12 +197,11 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
     try {
       const r = await api.get(`/recepciones-stock/productos?q=${encodeURIComponent(codigo)}`);
       const lista = Array.isArray(r) ? r : [];
-      const mayus = codigo.toUpperCase();
-      const p = lista.find((x) => x.codigo_barra && x.codigo_barra === codigo) || lista.find((x) => String(x.sku || "").toUpperCase() === mayus);
+      const { producto: p, repetidos } = productoPorCodigo(lista, codigo);
       if (!p) {
         // Enter en el buscador con un texto que no es un código: se deja la lista de resultados tal cual.
         if (silencioso) return;
-        setUltimoLeido({ error: true, texto: `Ningún producto con SKU tiene el código «${codigo}». Revisa que el producto tenga su código de barras guardado (Productos → Editar).` });
+        setUltimoLeido({ error: true, texto: repetidos ? avisoSkuMarcaRepetido(codigo, repetidos) : `Ningún producto con SKU tiene el código «${codigo}». Revisa que el producto tenga su código de barras guardado (Productos → Editar).` });
         return;
       }
       const ya = lineasRef.current.some((l) => l.producto_id === p.id);
@@ -308,7 +319,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start" }}>
             <div style={{ position: "relative", flex: "1 1 280px", minWidth: 0 }}>
               <Search size={14} style={{ position: "absolute", left: 10, top: 12, color: "var(--text-muted)" }} />
-              <input className="input buscador-producto-recepcion" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); leerCodigo(q, { silencioso: true }); } }} disabled={!!enviando} placeholder="Buscar por SKU, nombre o código de barras para agregar un producto…" style={{ width: "100%", paddingLeft: 30 }} />
+              <input className="input buscador-producto-recepcion" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); leerCodigo(q, { silencioso: true }); } }} disabled={!!enviando} placeholder="Buscar por SKU, SKU Marca, nombre o código de barras para agregar un producto…" style={{ width: "100%", paddingLeft: 30 }} />
               {q.trim().length >= 2 && (
                 <div className="resultados-producto-recepcion" style={{ marginTop: 4, border: "1px solid var(--border)", borderRadius: 10, maxHeight: 200, overflowY: "auto", padding: 4, background: "var(--surface)" }}>
                   {buscando && <div style={{ padding: "10px", fontSize: 12.5, color: "var(--text-muted)" }}>Buscando…</div>}
@@ -320,7 +331,7 @@ function ModalRecepcion({ contexto, onCerrar, onRegistrada }) {
                         <Plus size={14} style={{ color: "var(--primary)", flexShrink: 0 }} />
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: "block", fontWeight: 600, overflowWrap: "anywhere" }}>{p.nombre}</span>
-                          <span style={{ display: "block", fontSize: 11.5, color: "var(--text-muted)" }}>{p.sku}{p.marca ? ` · ${p.marca}` : ""} · stock {num(p.stock)}{p.costo ? ` · costo ${clp(p.costo)}` : " · sin costo"}{p.en_bsale ? "" : " · se busca en Bsale por SKU"}{ya ? " · ya está en la recepción: se agrega otro lote" : ""}</span>
+                          <span style={{ display: "block", fontSize: 11.5, color: "var(--text-muted)" }}>{p.sku}<SkuMarcaCalce producto={p} texto={q} enLinea />{p.marca ? ` · ${p.marca}` : ""} · stock {num(p.stock)}{p.costo ? ` · costo ${clp(p.costo)}` : " · sin costo"}{p.en_bsale ? "" : " · se busca en Bsale por SKU"}{ya ? " · ya está en la recepción: se agrega otro lote" : ""}</span>
                         </span>
                       </button>
                     );
@@ -640,6 +651,8 @@ export default function RecepcionStock() {
   const [nueva, setNueva] = useState(false);
   const [q, setQ] = useState("");
   const [tipo, setTipo] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
   const [pagina, setPagina] = useState(1);
   const [abierta, setAbierta] = useState(null);
   const [editandoDoc, setEditandoDoc] = useState(null); // (2026-12-08) recepción cuyo documento se corrige
@@ -673,12 +686,12 @@ export default function RecepcionStock() {
     }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
-  useEffect(() => { setPagina(1); setAbierta(null); }, [q, tipo]);
+  useEffect(() => { setPagina(1); setAbierta(null); }, [q, tipo, desde, hasta]);
 
   const texto = sinTildes(q.trim());
   const filtradas = useMemo(
-    () => (recepciones || []).filter((r) => (!tipo || r.tipo_documento === tipo) && (!texto || sinTildes(`#${r.id} ${r.tipo_nombre} ${r.documento_numero || ""} ${r.proveedor} ${r.sucursal} ${r.usuario_email} ${r.nota} ${r.lineas.map((l) => `${l.sku} ${l.nombre} ${l.lote || ""}`).join(" ")}`).includes(texto))),
-    [recepciones, tipo, texto],
+    () => (recepciones || []).filter((r) => (!tipo || r.tipo_documento === tipo) && (!desde || diaLocal(r.created_at) >= desde) && (!hasta || diaLocal(r.created_at) <= hasta) && (!texto || sinTildes(`#${r.id} ${r.tipo_nombre} ${r.documento_numero || ""} ${r.proveedor} ${r.sucursal} ${r.usuario_email} ${r.nota} ${r.lineas.map((l) => `${l.sku} ${l.nombre} ${l.lote || ""}`).join(" ")}`).includes(texto))),
+    [recepciones, tipo, desde, hasta, texto],
   );
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtradas.length / POR_PAGINA)));
   const visibles = filtradas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
@@ -838,8 +851,16 @@ export default function RecepcionStock() {
           <label className="filter-label">Documento</label>
           <DropdownSelect value={tipo} onChange={setTipo} minWidth={200} style={{ width: "100%" }} options={[{ value: "", label: "Todos" }, ...(contexto?.tipos || []).map((t) => ({ value: t.clave, label: t.nombre }))]} />
         </div>
+        <div className="filter-field" style={{ flex: "0 1 auto", minWidth: 0 }}>
+          <label className="filter-label">Recibidas entre</label>
+          <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ width: 142 }}><DateFilter value={desde} onChange={setDesde} placeholder="Desde" maxDate={hasta ? new Date(`${hasta}T00:00:00`) : undefined} className="input campo-desde-recepcion" /></span>
+            <span style={{ fontSize: 12, color: "var(--text-muted)" }}>y</span>
+            <span style={{ width: 142 }}><DateFilter value={hasta} onChange={setHasta} placeholder="Hasta" minDate={desde ? new Date(`${desde}T00:00:00`) : undefined} className="input campo-hasta-recepcion" /></span>
+          </span>
+        </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto" }}>
-          <BotonLimpiarFiltros hay={!!q.trim() || !!tipo} onLimpiar={() => { setQ(""); setTipo(""); }} />
+          <BotonLimpiarFiltros hay={!!q.trim() || !!tipo || !!desde || !!hasta} onLimpiar={() => { setQ(""); setTipo(""); setDesde(""); setHasta(""); }} />
         </div>
       </div>
 
@@ -860,7 +881,7 @@ export default function RecepcionStock() {
             {recepciones === null && <tr><td colSpan={7} style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted)" }}>Cargando…</td></tr>}
             {recepciones !== null && filtradas.length === 0 && (
               <tr><td colSpan={7} style={{ textAlign: "center", padding: "40px 16px", color: "var(--text-muted)" }}>
-                {recepciones.length ? "Ninguna recepción calza con los filtros." : "Todavía no hay recepciones. Registra la primera con «Nueva recepción»."}
+                {recepciones.length ? (desde && hasta && desde > hasta ? "El rango de fechas está al revés: «desde» es posterior a «hasta»." : "Ninguna recepción calza con los filtros.") : "Todavía no hay recepciones. Registra la primera con «Nueva recepción»."}
               </td></tr>
             )}
             {visibles.map((r) => {

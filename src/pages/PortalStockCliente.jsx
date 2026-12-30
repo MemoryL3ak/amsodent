@@ -45,6 +45,7 @@ import {
   Boxes,
   CalendarPlus,
   PackagePlus,
+  ArrowRight,
   ChevronDown,
   ChevronRight,
   Bell,
@@ -998,8 +999,13 @@ function PantallaLogin({ onLogin, setToast }) {
             ¿Su empresa aún no tiene acceso?{" "}
             <a href={RUTA_SOLICITAR_ACCESO} style={styles.solicitarAccesoLink}>Solicitar acceso</a>
             {/* (2026-12-29) Pedido de Ariel: botón de la demo, con su formulario. */}
-            <a href={RUTA_SOLICITAR_DEMO} style={styles.solicitarDemoBtn} className="login-demo-btn">
-              <CalendarPlus size={16} aria-hidden /> Solicitar demo gratis
+            <a href={RUTA_SOLICITAR_DEMO} className="login-demo-btn">
+              <span className="login-demo-icono" aria-hidden><CalendarPlus size={18} /></span>
+              <span className="login-demo-texto">
+                Solicitar demo gratis
+                <small>Le mostramos cómo funciona</small>
+              </span>
+              <ArrowRight size={18} className="login-demo-flecha" aria-hidden />
             </a>
           </div>
 
@@ -10874,20 +10880,6 @@ const styles = {
     color: "#475569",
     position: "relative",
   },
-  solicitarDemoBtn: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginTop: 12,
-    padding: "11px 16px",
-    border: `1.5px solid ${TEAL}`,
-    borderRadius: 10,
-    color: TEAL,
-    fontSize: 14,
-    fontWeight: 700,
-    textDecoration: "none",
-  },
   solicitarAccesoLink: { color: TEAL, fontWeight: 700, textDecoration: "underline", textUnderlineOffset: 3 },
   modalOverlay: {
     position: "fixed",
@@ -11291,9 +11283,63 @@ function Estilos() {
         box-shadow: 0 6px 18px rgba(15,118,110,.30);
       }
 
-      .login-demo-btn { background: #fff; transition: background .15s ease; }
-      .login-demo-btn:hover { background: #f0fdfa; }
-      .login-demo-btn:focus-visible { outline: 3px solid rgba(15,118,110,.3); outline-offset: 2px; }
+      /* «Solicitar demo gratis»: resalta con fondo propio y un brillo cada 6 s, sin competir con «Ingresar». */
+      .login-demo-btn {
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-top: 12px;
+        padding: 9px 12px;
+        border: 1.5px solid ${TEAL};
+        border-radius: 12px;
+        background: linear-gradient(135deg, #ccfbf1, #e6fbfb);
+        box-shadow: 0 0 0 4px rgba(37,183,189,.16);
+        color: #0f5f59;
+        font-size: 14.5px;
+        font-weight: 700;
+        line-height: 1.3;
+        text-align: left;
+        text-decoration: none;
+        transition: transform .15s ease, box-shadow .25s ease;
+      }
+      .login-demo-icono {
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        width: 36px;
+        height: 36px;
+        border-radius: 9px;
+        background: linear-gradient(135deg, ${TEAL}, ${TEAL_LIGHT});
+        color: #fff;
+      }
+      .login-demo-btn > * { position: relative; z-index: 1; } /* el brillo pasa por detrás */
+      .login-demo-texto { min-width: 0; }
+      .login-demo-texto small { display: block; margin-top: 1px; font-size: 12px; font-weight: 500; }
+      .login-demo-flecha { flex-shrink: 0; margin-left: 4px; transition: transform .2s ease; }
+      .login-demo-btn::after {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 45%;
+        background: linear-gradient(110deg, transparent, rgba(255,255,255,.85), transparent);
+        transform: translateX(-120%);
+        animation: login-demo-brillo 6s ease-in-out 1.5s infinite;
+        pointer-events: none;
+      }
+      @keyframes login-demo-brillo {
+        0% { transform: translateX(-120%); }
+        22%, 100% { transform: translateX(260%); }
+      }
+      .login-demo-btn:hover { transform: translateY(-1px); box-shadow: 0 0 0 4px rgba(37,183,189,.28), 0 10px 22px rgba(15,118,110,.2); }
+      .login-demo-btn:hover .login-demo-flecha { transform: translateX(4px); }
+      .login-demo-btn:focus-visible { outline: 3px solid ${TEAL}; outline-offset: 3px; }
+      @media (prefers-reduced-motion: reduce) {
+        .login-demo-btn, .login-demo-flecha { transition: none; }
+        .login-demo-btn::after { animation: none; }
+      }
 
       .btn-guardar-shine {
         position: relative;

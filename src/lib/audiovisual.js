@@ -5,6 +5,7 @@
 
 export const TIPOS = [
   { value: "grabacion", label: "Grabación", color: "#0f766e", fondo: "#e0f5f3" },
+  { value: "grabacion_rebeca", label: "Grabación Rebeca", color: "#4d7c0f", fondo: "#edf6d9" },
   { value: "evento", label: "Evento", color: "#4338ca", fondo: "#e9e9fd" },
   { value: "fotos", label: "Sesión de fotos", color: "#a84a08", fondo: "#fdeedd" },
   { value: "publicacion", label: "Publicación en redes", color: "#be185d", fondo: "#fce7f1" },
@@ -103,6 +104,14 @@ export function revisarArchivo(f) {
 }
 
 export const pesoTexto = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toLocaleString("es-CL", { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`);
+
+/* Lo que recibe POST /audiovisual/dias/:fecha/archivos: un archivo por petición. */
+export function formularioArchivo(file, miniatura) {
+  const fd = new FormData();
+  fd.append("archivo", file);
+  if (miniatura) fd.append("miniatura", miniatura, "miniatura.jpg");
+  return fd;
+}
 
 /* Versión liviana de una foto para la grilla (las del teléfono pesan varios MB).
    Si el navegador no puede leerla, se sube sin miniatura. */

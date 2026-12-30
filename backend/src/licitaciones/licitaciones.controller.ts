@@ -290,6 +290,18 @@ export class LicitacionesController {
     return this.licitacionesService.remove(id);
   }
 
+  /* (2026-12-30) «Avisar al cliente»: a quién le llegaría y el envío. Guardar la
+     cotización ya no le avisa solo. */
+  @Get(':id/aviso-cliente')
+  avisoCliente(@Param('id', ParseIntPipe) id: number) {
+    return this.licitacionesService.avisoCliente(id);
+  }
+
+  @Post(':id/aviso-cliente')
+  avisarCliente(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
+    return this.licitacionesService.avisarCliente(id, body?.mensaje, String(req?.user?.email || '').toLowerCase() || undefined);
+  }
+
   // Avisa a los admin que la cotización quedó "Pendiente Aprobación Peso"
   // (productos sin peso registrado). Lo llama el frontend tras guardar.
   @Post(':id/notificar-peso')

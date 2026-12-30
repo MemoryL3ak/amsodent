@@ -23,7 +23,7 @@ export class BsaleRecepcionesController {
 
   @Get()
   listar(@Query('limite') limite?: string) {
-    return this.recepciones.listar(Number(limite) || 300);
+    return this.recepciones.listar(Number(limite) || undefined);
   }
 
   @Get(':id')

@@ -412,7 +412,7 @@ export class InventarioService {
     const client = this.supabase.getClient();
     const { data, error } = await client
       .from('productos')
-      .select('id, sku, nombre, marca, categoria, formato, estado, costo, stock, stock_minimo')
+      .select('id, sku, sku_marca, nombre, marca, categoria, formato, estado, costo, stock, stock_minimo')
       .range(0, 20000)
       .order('id', { ascending: true });
     if (error) throw new BadRequestException(sinMigracion(error.message));
