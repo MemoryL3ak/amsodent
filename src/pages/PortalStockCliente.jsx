@@ -11289,9 +11289,10 @@ function Estilos() {
         overflow: hidden;
         display: flex;
         align-items: center;
-        gap: 11px;
+        justify-content: center;
+        gap: 12px;
         margin-top: 12px;
-        padding: 9px 14px 9px 10px;
+        padding: 9px 12px;
         border: 1.5px solid ${TEAL};
         border-radius: 12px;
         background: linear-gradient(135deg, #ccfbf1, #e6fbfb);
@@ -11315,9 +11316,9 @@ function Estilos() {
         color: #fff;
       }
       .login-demo-btn > * { position: relative; z-index: 1; } /* el brillo pasa por detrás */
-      .login-demo-texto { flex: 1; min-width: 0; }
+      .login-demo-texto { min-width: 0; }
       .login-demo-texto small { display: block; margin-top: 1px; font-size: 12px; font-weight: 500; }
-      .login-demo-flecha { flex-shrink: 0; transition: transform .2s ease; }
+      .login-demo-flecha { flex-shrink: 0; margin-left: 4px; transition: transform .2s ease; }
       .login-demo-btn::after {
         content: '';
         position: absolute;
