@@ -84,8 +84,9 @@ export default function PortadaVideo({ etiqueta, video, onEncontrada, onSubida, 
   const activo = subiendo || (!!buscando && buscando === enlace);
   const avisoVigente = !activo && aviso && aviso.enlace === enlace ? aviso.texto : "";
   const aMano = !!portada && !video?.portada_de;
+  // Mientras no haya una, el correo lleva una portada de Amsodent (la pone el servidor).
   const estado = subiendo ? "Subiendo la imagen…" : activo ? "Buscando la portada del video…"
-    : avisoVigente || (portada ? (aMano ? "Imagen subida por ti." : "Portada del video.") : "Se busca sola al pegar el link del video.");
+    : (avisoVigente && (portada ? avisoVigente : `${avisoVigente} Mientras tanto va una portada de Amsodent.`)) || (portada ? (aMano ? "Imagen subida por ti." : "Portada del video.") : "Se busca sola al pegar el link del video.");
   const boton = { display: "inline-flex", alignItems: "center", gap: 6 };
   return (
     <div className="portada-video-mailing" style={{ flex: "1 1 100%", minWidth: 0 }}>

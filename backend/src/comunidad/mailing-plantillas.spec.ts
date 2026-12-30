@@ -1,5 +1,7 @@
+import { existsSync } from 'fs';
+import { join } from 'path';
 import { validarContenido } from './comunidad-mailing';
-import { CAMPOS_VIDEO, CLAVES_PLANTILLA, MAX_PRODUCTOS, MAX_VIDEOS, idYoutube, catalogoPlantillas, htmlPlantilla, leerDatosPlantilla, nombreDePlantilla, plantillaUsaNombre, validarPlantilla } from './mailing-plantillas';
+import { CAMPOS_VIDEO, CLAVES_PLANTILLA, IMAGENES_MAILING, MAX_PRODUCTOS, MAX_VIDEOS, iconoDeBeneficio, idYoutube, catalogoPlantillas, htmlPlantilla, leerDatosPlantilla, nombreDePlantilla, plantillaUsaNombre, validarPlantilla } from './mailing-plantillas';
 
 describe('Plantillas de campaña del mailing', () => {
   const LOGO = 'https://app.cl/logo-amsodent.png';
@@ -186,17 +188,33 @@ describe('Plantillas de campaña del mailing', () => {
       }
       for (const u of ['https://vimeo.com/123456', 'https://noyoutube.com/watch?v=abc123DEF45', 'https://www.youtube.com/@amsodent', '', null]) expect(idYoutube(u)).toBeNull();
       expect(correo([{ enlace: 'https://youtu.be/abc123DEF45', portada: 'https://sitio.cl/mia.jpg' }])).toContain('src="https://sitio.cl/mia.jpg"');
-      expect(correo([{ enlace: 'https://vimeo.com/123456' }]).match(/<img /g)).toHaveLength(1); // solo el logo: sin portada no hay imagen rota
     });
 
-    it('(2026-12-29) sin portada no queda un cuadro vacío: solo el título y el botón', () => {
+    it('(2026-12-29) sin portada va una de Amsodent: nunca un cuadro vacío, ni el triángulo que Gmail vuelve emoji', () => {
       const sola = correo([{ enlace: 'https://vimeo.com/123456', titulo: 'Caso de éxito' }]);
       expect(sola).toContain('Caso de éxito');
-      expect(sola.match(/&#9654;/g)).toHaveLength(1); // el del botón
-      expect(sola).not.toMatch(/height="\d+" style="height:/);
+      expect(sola).toContain(`src="${IMAGENES_MAILING}/video-portada.jpg"`);
       const dos = correo([{ enlace: 'https://vimeo.com/1', titulo: 'Uno', portada: 'https://bd.cl/uno.jpg' }, { enlace: 'https://vimeo.com/2', titulo: 'Dos' }]);
-      expect(dos.match(/<td width="190"/g)).toHaveLength(1); // la columna de la portada, solo en el que la tiene
-      expect(dos.match(/&#9654;/g)).toHaveLength(2);
+      expect(dos).toContain('src="https://bd.cl/uno.jpg"');
+      expect(dos.match(/video-portada\.jpg/g)).toHaveLength(1);
+      for (const html of [sola, dos]) expect(html).not.toMatch(/&#9654;|▶/);
+    });
+
+    it('(2026-12-29) cada beneficio lleva el ícono de lo que dice, y todas las imágenes existen en el sistema', () => {
+      expect(['Haz y repite tus pedidos en minutos', 'Revisa tus cotizaciones, facturas y pagos', 'Controla el stock de tu clínica y recibe avisos de reposición', 'Habla directo con tu ejecutivo', 'Paga con Webpay', 'Pide una REUNIÓN', 'Algo distinto', ''].map(iconoDeBeneficio))
+        .toEqual(['pedido', 'documento', 'inventario', 'conversar', 'pago', 'agenda', 'listo', 'listo']);
+      const v = validarPlantilla(PLANTILLA, { ...lleno(PLANTILLA), beneficios: 'Pedidos\nFacturas\nPagos\nStock\nHabla con tu ejecutivo\nAgenda una reunión\nSigue tu despacho\nOfertas' });
+      const html = htmlPlantilla(PLANTILLA, v.datos, { nombre: 'Ana' }, marco) + correo([{ enlace: 'https://vimeo.com/1' }]);
+      const usadas = [...new Set([...html.matchAll(/\/mailing\/([\w-]+\.(?:png|jpg))/g)].map((m) => m[1]))];
+      expect(usadas.length).toBeGreaterThanOrEqual(10);
+      for (const f of [...usadas, 'icono-ayuda.png', 'icono-listo.png']) expect(existsSync(join(__dirname, '../../../public/mailing', f))).toBe(true);
+    });
+
+    it('(2026-12-29) la portada del correo trae el botón solo si tiene su link', () => {
+      expect(correo([]).match(/href="https:\/\/sitio\.cl\/boton_url"/g)!.length).toBeGreaterThanOrEqual(3); // botón de arriba, captura y botón final
+      const sinLink = htmlPlantilla(PLANTILLA, { ...validarPlantilla(PLANTILLA, lleno(PLANTILLA)).datos, boton_url: null }, { nombre: 'Ana' }, marco);
+      expect(sinLink).toContain('plataforma-portal.jpg');
+      expect(sinLink).not.toContain('Valor de boton_texto');
     });
   });
 
