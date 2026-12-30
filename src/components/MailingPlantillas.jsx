@@ -1,6 +1,7 @@
 import { Mail, Plus, X } from "lucide-react";
 import DropdownSelect from "./ui/DropdownSelect";
 import PortadaVideo from "./PortadaVideo";
+import { conImagenesDelSitio } from "../lib/imagenesMailing";
 
 /* ── Plantillas de campaña del mailing de Comunidad (2026-11-26) ─────────────
    Pedido de Ariel: «generar funcionalidad para generar templates de mailing de
@@ -75,7 +76,7 @@ export function GaleriaPlantillas({ plantillas, valor, onElegir, disabled }) {
             sandbox=""
             scrolling="no"
             loading="lazy"
-            srcDoc={p.html_ejemplo}
+            srcDoc={conImagenesDelSitio(p.html_ejemplo)}
             style={{ display: "block", width: ANCHO_CORREO, maxWidth: "none", height: ALTO_CORREO, border: 0, transform: `scale(${ESCALA})`, transformOrigin: "0 0", pointerEvents: "none", background: "#eef2f6" }}
           />
         </Tarjeta>
