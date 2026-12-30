@@ -8,6 +8,7 @@ import { LotesService, MIGRACION_LOTES, fechaCorta, fechaValida, normLote } from
 import { esRolAdmin, permisosEfectivos } from '../auth/permisos';
 // Solo la regla (sin dependencias): ProductosModule ya importa a BsaleModule, no al revés.
 import { columnasCosto } from '../productos/costos';
+import { filtroExacto, filtroParecido, skuMarcaUtil, unirPorCalce } from '../productos/sku-marca';
 import { costoMayor, mensajeCostoMayor } from '../productos/costos-recepcion';
 import { MIGRACION_EDICION_RECEPCION, edicionesDe, prepararCorreccion, puedeDejarLote, registroEdicion, totalCosto } from './recepcion-edicion';
 
@@ -131,26 +132,27 @@ export class BsaleRecepcionesService {
     };
   }
 
-  /* Productos del catálogo por SKU o nombre, para agregar líneas. */
+  /* Productos del catálogo por SKU, SKU Marca (2026-12-30), nombre o código de
+     barras (2026-11-26, lectura con pistola), para agregar líneas. Lo que calza
+     exacto va primero; el resto, por nombre. */
   async buscarProductos(q: string) {
     const t = texto(q, 80);
     if (t.length < 2) return [];
-    // Los caracteres que PostgREST usa como separadores pasan a comodín.
-    const patron = `*${t.replace(/[,()"\\*%]/g, '_').replace(/\s+/g, '*')}*`;
-    // (2026-11-26) También por código de barras (lectura con pistola): calce
-    // exacto, y solo si lo escrito parece un código (sin espacios ni símbolos).
-    const esCodigo = /^[A-Za-z0-9-]{4,64}$/.test(t);
-    const { data, error } = await this.db
-      .from('productos')
-      .select('id, sku, nombre, marca, costo, stock, bsale_variant_id, codigo_barra')
-      .or(`sku.ilike.${patron},nombre.ilike.${patron}${esCodigo ? `,codigo_barra.eq.${t}` : ''}`)
-      .not('sku', 'is', null)
-      .order('nombre', { ascending: true })
-      .limit(25);
+    const buscar = (filtro: string) =>
+      this.db
+        .from('productos')
+        .select('id, sku, sku_marca, nombre, marca, costo, stock, bsale_variant_id, codigo_barra')
+        .or(filtro)
+        .not('sku', 'is', null)
+        .order('nombre', { ascending: true })
+        .limit(25);
+    const [exactos, parecidos] = await Promise.all([buscar(filtroExacto(t)), buscar(filtroParecido(t, true))]);
+    const error = exactos.error || parecidos.error;
     if (error) throw new BadRequestException(error.message);
-    return ((data || []) as any[])
+    return unirPorCalce(t, exactos.data, parecidos.data)
       .filter((p) => String(p.sku || '').trim())
-      .map((p) => ({ id: Number(p.id), sku: String(p.sku).trim(), nombre: String(p.nombre || ''), marca: String(p.marca || ''), costo: Number(p.costo) || 0, stock: Number(p.stock) || 0, en_bsale: !!p.bsale_variant_id, codigo_barra: String(p.codigo_barra || '').trim() }));
+      .slice(0, 25)
+      .map((p) => ({ id: Number(p.id), sku: String(p.sku).trim(), sku_marca: skuMarcaUtil(p.sku_marca), nombre: String(p.nombre || ''), marca: String(p.marca || ''), costo: Number(p.costo) || 0, stock: Number(p.stock) || 0, en_bsale: !!p.bsale_variant_id, codigo_barra: String(p.codigo_barra || '').trim() }));
   }
 
   /* Valida la recepción y arma lo que se enviaría a Bsale. No escribe. */

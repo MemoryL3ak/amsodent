@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Search, X, PackageSearch, Tag, Filter, Check, ChevronDown, Plus } from "lucide-react";
 import { calcularLista3 } from "../lib/listas";
 import CrearProductoModal from "./CrearProductoModal";
+import SkuMarcaCalce from "./SkuMarcaCalce";
+import { skuMarcaDe } from "../lib/skuProducto";
 
 // Popup buscador de productos para usar dentro de la cotización, así no hay
 // que abrir el módulo de Productos. Muestra el catálogo con filtros; al hacer
@@ -84,8 +86,8 @@ export default function ProductoPickerModal({
       if (p.marca) mar.add(p.marca);
       return {
         p,
-        // (2026-11-09) También por código de barras (se puede pistolear en el buscador).
-        texto: normalizar(`${p.sku || ""} ${p.nombre || ""} ${p.marca || ""} ${p.codigo_barra || ""}`),
+        // (2026-11-09) También por código de barras (se puede pistolear en el buscador) y (2026-12-30) por SKU Marca.
+        texto: normalizar(`${p.sku || ""} ${p.nombre || ""} ${p.marca || ""} ${p.codigo_barra || ""} ${skuMarcaDe(p)}`),
       };
     });
     return {
@@ -267,7 +269,7 @@ export default function ProductoPickerModal({
               type="text"
               value={busquedaInput}
               onChange={(e) => setBusquedaInput(e.target.value)}
-              placeholder="Buscar por SKU, nombre, marca o código de barras…"
+              placeholder="Buscar por SKU, SKU Marca, nombre, marca o código de barras…"
               className="ppm-input"
               style={{
                 width: "100%",
@@ -475,7 +477,7 @@ export default function ProductoPickerModal({
                     className="ppm-row"
                     style={{ cursor: "pointer", borderBottom: "1px solid #f1f5f9" }}
                   >
-                    <Td mono>{p.sku || "—"}</Td>
+                    <Td mono>{p.sku || "—"}<SkuMarcaCalce producto={p} texto={busqueda} /></Td>
                     <Td bold>{p.nombre || "—"}</Td>
                     <Td>
                       {p.marca ? (

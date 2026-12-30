@@ -17,6 +17,8 @@ import SelectorLotes, { cuerpoLotes, problemaLotes, useLotesPorSku } from "./Sel
 import SelectorGirosDocumento, { textoGirosDocumento } from "./SelectorGirosDocumento";
 import ComentarioDocumento, { CampoObservacionInterna, guardarObservacionInicial } from "./ComentarioDocumento";
 import { EscanerCodigoBarra, limpiarCodigoBarra } from "./CampoCodigoBarra";
+import SkuMarcaCalce from "./SkuMarcaCalce";
+import { avisoSkuMarcaRepetido, productoPorCodigo } from "../lib/skuProducto";
 
 /* ── Guía o factura LIBRE en Bsale (2026-10-03) ──────────────────────────────
    Sin orden de compra ni cotización de por medio: se elige el cliente por RUT
@@ -188,7 +190,8 @@ export default function DocumentoLibreBsale({ tipo = "guia", ventaDirecta = fals
      de barra en la creación de venta directa»). El lector escribe el código y
      manda Enter: sirve en el buscador de productos (Enter) y en la ventanita
      «Pistolear», que queda abierta para leer varios seguidos. Busca por código
-     de barras o por SKU exacto; si el producto ya está, suma una unidad. */
+     de barras, por SKU exacto o (2026-12-30) por SKU Marca exacto; si el
+     producto ya está, suma una unidad. */
   const [escaner, setEscaner] = useState(false);
   const [leyendo, setLeyendo] = useState(false);
   const [ultimoLeido, setUltimoLeido] = useState(null);
@@ -202,11 +205,10 @@ export default function DocumentoLibreBsale({ tipo = "guia", ventaDirecta = fals
     try {
       const r = await api.get(`/bsale/libre/productos?q=${encodeURIComponent(codigo)}`);
       const lista = Array.isArray(r) ? r : [];
-      const mayus = codigo.toUpperCase();
-      const p = lista.find((x) => x.codigo_barra && x.codigo_barra === codigo) || lista.find((x) => String(x.sku || "").toUpperCase() === mayus);
+      const { producto: p, repetidos } = productoPorCodigo(lista, codigo);
       if (!p) {
-        // Enter en el buscador con un texto que no es un código: se deja la lista tal cual.
-        if (!silencioso) setUltimoLeido({ error: true, texto: `Ningún producto activo tiene el código «${codigo}». Revisa que el producto tenga su código de barras guardado (Productos → Editar).` });
+        // Enter en el buscador con un texto que no es un código (o con un SKU Marca de varios): se deja la lista tal cual.
+        if (!silencioso) setUltimoLeido({ error: true, texto: repetidos ? avisoSkuMarcaRepetido(codigo, repetidos) : `Ningún producto activo tiene el código «${codigo}». Revisa que el producto tenga su código de barras guardado (Productos → Editar).` });
         return;
       }
       const ya = lineasRef.current.some((l) => l.sku === p.sku);
@@ -598,12 +600,12 @@ export default function DocumentoLibreBsale({ tipo = "guia", ventaDirecta = fals
                 <div style={{ padding: "8px 12px", background: "var(--bg)", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <span style={{ ...etiqueta, marginBottom: 0 }}>Productos</span>
                   <div style={{ flex: "1 1 260px", minWidth: 0, position: "relative" }}>
-                    <input className="input" value={qProducto} onChange={(e) => setQProducto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); leerCodigo(qProducto, { silencioso: true }); } }} placeholder="Agregar por SKU, nombre o código de barras…" disabled={!!enviando} style={{ width: "100%", height: 32 }} />
+                    <input className="input" value={qProducto} onChange={(e) => setQProducto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); leerCodigo(qProducto, { silencioso: true }); } }} placeholder="Agregar por SKU, SKU Marca, nombre o código de barras…" disabled={!!enviando} style={{ width: "100%", height: 32 }} />
                     {productos.length > 0 && (
                       <div style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 5, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, boxShadow: "var(--shadow-lg)", maxHeight: 240, overflow: "auto" }}>
                         {productos.map((p) => (
                           <button key={p.sku} type="button" onClick={() => agregarProducto(p)} style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%", textAlign: "left", padding: "7px 10px", background: "none", border: "none", cursor: "pointer", fontSize: 12.5 }}>
-                            <span style={{ minWidth: 0 }}><b>{p.sku}</b> · {p.nombre}</span>
+                            <span style={{ minWidth: 0 }}><b>{p.sku}</b><SkuMarcaCalce producto={p} texto={qProducto} enLinea /> · {p.nombre}</span>
                             <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>L1 {clp(p.lista1)} · L2 {clp(p.lista2)} · stock {p.stock}</span>
                           </button>
                         ))}

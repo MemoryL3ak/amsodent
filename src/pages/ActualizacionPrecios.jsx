@@ -11,6 +11,8 @@ import DropdownSelect from "../components/ui/DropdownSelect";
 import MultiSelect from "../components/ui/MultiSelect";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
 import Toast from "../components/Toast";
+import SkuMarcaCalce from "../components/SkuMarcaCalce";
+import { calzaSkuMarca } from "../lib/skuProducto";
 
 /* ── Actualización de precios → Google Sheet (2026-11-12) ────────────────────
    Pedido de Ariel (punto 7 del lote del 2026-11-09): «manejar desde la
@@ -402,7 +404,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
     if (mostrar === "sin_costo" && Number(p.costo) > 0) return false;
     if (mostrar === "inactivos" && String(p.estado || "").toLowerCase() !== "inactivo") return false;
     if (mostrar === "sin_sku" && p.con_sku !== false) return false;
-    return !texto || sinTildes(`${p.sku || ""} ${p.nombre} ${p.marca || ""}`).includes(texto);
+    return !texto || sinTildes(`${p.sku || ""} ${p.nombre} ${p.marca || ""}`).includes(texto) || calzaSkuMarca(p, texto);
   }), [productos, categoria, marcasSel, mostrar, texto, idsPendientes]);
   useEffect(() => { setPagina(1); }, [q, categoria, marcasSel, mostrar]);
   const paginaActual = Math.min(pagina, Math.max(1, Math.ceil(filtrados.length / POR_PAGINA)));
@@ -569,7 +571,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
           <label className="filter-label">Buscar</label>
           <span style={{ position: "relative", display: "block" }}>
             <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
-            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="SKU, producto o marca…" style={{ width: "100%", paddingLeft: 30 }} />
+            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="SKU, SKU Marca, producto o marca…" style={{ width: "100%", paddingLeft: 30 }} />
           </span>
         </div>
         <div className="filter-field" style={{ flex: "1 1 190px", minWidth: 0, maxWidth: 280 }}>
@@ -703,7 +705,7 @@ function PestanaPrecios({ productos, cargando, verCostos, estado, ediciones, set
                       <Link to={`/productos/editar/${p.id}`} target="_blank" rel="noopener noreferrer" className="table-link" title="Abrir el producto en una pestaña nueva">{p.nombre || "(sin nombre)"}</Link>
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--text-muted)", overflowWrap: "anywhere" }}>
-                      {p.sku ? <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{p.sku}</span> : <span title="Los productos sin SKU no van al Google Sheet">sin SKU{p.estado ? ` (${String(p.estado).toLowerCase()})` : ""}</span>}
+                      {p.sku ? <span style={{ fontFamily: 'Consolas, "SFMono-Regular", monospace' }}>{p.sku}</span> : <span title="Los productos sin SKU no van al Google Sheet">sin SKU{p.estado ? ` (${String(p.estado).toLowerCase()})` : ""}</span>}<SkuMarcaCalce producto={p} texto={q} enLinea />
                       {p.marca ? ` · ${p.marca}` : ""}{p.categoria ? ` · ${p.categoria}` : ""}{inactivo ? " · inactivo" : ""}
                       {p.precio_actualizado_at ? ` · precio del ${fechaCorta(p.precio_actualizado_at)}` : ""}
                     </div>

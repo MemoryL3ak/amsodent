@@ -44,6 +44,8 @@ import { GirosRapidos } from "../components/GirosEditor";
 import { escucharProductosActualizados, itemEsDelProducto } from "../lib/productosCanal";
 import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../constants/regiones";
 import CampoFecha from "../components/ui/CampoFecha";
+import { calzaSkuMarca, productoPorCodigo, skuMarcaDe } from "../lib/skuProducto";
+import { etiquetaOpcionSku } from "../lib/opcionSku";
 import { cargarQuiebresActivos, detalleQuiebre, indiceQuiebres, quiebreDeLinea } from "../lib/quiebresStock";
 
 /* ============================================================
@@ -212,6 +214,8 @@ function filtrarPorTerminos(option, inputValue) {
   const label = normalizarTexto(option.label);
   const terms = q.split(" ").filter(Boolean);
   if (terms.every((t) => label.includes(t))) return true;
+  // (2026-12-30) El selector de SKU encuentra también por SKU Marca.
+  if (option.data?.sku_marca && calzaSkuMarca(option.data, inputValue)) return true;
 
   // (2026-11-12) Pistolear dentro de la línea: los selectores de SKU y de
   // Producto también encuentran por código de barras (la pistola escribe el
@@ -1540,7 +1544,7 @@ export default function CrearLicitacion() {
 
   /* (2026-11-09) Pedido de Ariel: «al crear una cotización, agregar productos
      leyendo el código de barra». El producto se busca en el catálogo cargado
-     por su código de barras (o por SKU, si la etiqueta trae el SKU) y, si no
+     por su código de barras (o por SKU o SKU Marca, si la etiqueta los trae) y, si no
      está, se le pregunta al servidor (el catálogo local puede estar viejo).
      Si ya está en la cotización se le suma una unidad; si no, ocupa la
      primera línea vacía o se agrega al final con cantidad 1. */
@@ -1549,17 +1553,18 @@ export default function CrearLicitacion() {
     if (!codigo || escanerOcupado) return;
     setEscanerOcupado(true);
     try {
-      const codigoUp = codigo.toUpperCase();
-      let prod =
-        productos.find((p) => limpiarCodigoBarra(p.codigo_barra) === codigo) ||
-        productos.find((p) => String(p.sku || "").replace(/\s+/g, "").toUpperCase() === codigoUp) ||
-        null;
-      if (!prod) {
+      let { producto: prod, repetidos } = productoPorCodigo(productos, codigo);
+      if (!prod && !repetidos) {
         const r = await api.get(`/productos/codigo-barra/${encodeURIComponent(codigo)}`).catch(() => null);
         if (r?.producto) {
           prod = r.producto;
           setProductos((prev) => (prev.some((p) => p.id === prod.id) ? prev : [...prev, prod]));
         }
+        repetidos = Number(r?.coincidencias) || 0;
+      }
+      if (!prod && repetidos) {
+        setEscanerUltimo({ error: true, texto: `${repetidos} productos tienen el SKU Marca ${codigo}. Escríbelo en el campo SKU de la línea y elige cuál es.` });
+        return;
       }
       if (!prod) {
         setEscanerUltimo({ error: true, texto: `Ningún producto tiene el código ${codigo}. Asígnaselo en Productos → Editar (campo «Código de barras»).` });
@@ -2754,6 +2759,8 @@ export default function CrearLicitacion() {
         .map((p) => ({
           value: String(p.sku).trim(),
           label: String(p.sku).trim(),
+          sku: String(p.sku).trim(),
+          sku_marca: skuMarcaDe(p),
           barra: limpiarCodigoBarra(p.codigo_barra).toLowerCase(),
         })),
     [productos]
@@ -3672,6 +3679,7 @@ export default function CrearLicitacion() {
                           menuPortalTarget={document.body}
                           isSearchable={true}
                           filterOption={filtrarPorTerminos}
+                          formatOptionLabel={etiquetaOpcionSku}
                           components={{ MenuList: MenuListLimitada }}
                           value={opcionesSKU.find((o) => o.value === it.sku) || null}
                           onChange={(op) =>

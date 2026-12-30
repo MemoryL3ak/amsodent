@@ -27,6 +27,8 @@ import {
   modoStockDe,
   campanaAplicaConStock,
 } from "../lib/campanasMargen";
+import SkuMarcaCalce from "../components/SkuMarcaCalce";
+import { calzaSkuMarca } from "../lib/skuProducto";
 import { AlertTriangle, ChevronLeft, ChevronRight, ListChecks, Megaphone, Pause, Pencil, Play, Plus, Search, Trash2, X } from "lucide-react";
 
 /* ── Campañas de margen por marca y categoría (2026-10-01) ─────────────────
@@ -557,7 +559,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
       if (filtroStock === "sin" && (r.stock === null || r.stock > 0)) return false;
       if (filtroStock === "desmarcados" && estaMarcado(r.p)) return false;
       if (!q) return true;
-      return norm(r.p?.sku).includes(q) || norm(r.p?.nombre).includes(q) || norm(r.p?.marca).includes(q);
+      return norm(r.p?.sku).includes(q) || calzaSkuMarca(r.p, q) || norm(r.p?.nombre).includes(q) || norm(r.p?.marca).includes(q);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ejemplos, buscar, filtroStock, excluidos]);
@@ -818,7 +820,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                     <div style={{ position: "relative", flex: "1 1 220px", minWidth: 0 }}>
                       <Search size={14} style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)", pointerEvents: "none" }} />
-                      <input className="input" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por SKU, nombre o marca" style={{ paddingLeft: 30 }} aria-label="Buscar en los productos de la selección" />
+                      <input className="input" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por SKU, SKU Marca, nombre o marca" style={{ paddingLeft: 30 }} aria-label="Buscar en los productos de la selección" />
                     </div>
                     <div style={{ flex: "0 1 200px", minWidth: 0 }}>
                       <DropdownSelect
@@ -863,7 +865,7 @@ function ModalCampana({ inicial, productos, otras, onCerrar, onGuardada }) {
                                 <input type="checkbox" checked={marcado} disabled={!p.sku} onChange={(e) => marcar(p, e.target.checked)} title={p.sku ? (marcado ? "Quitar de la campaña" : "Volver a incluir") : "Sin SKU no se puede desmarcar"} aria-label={`Incluir ${p.nombre}`} />
                               </td>
                               <td style={{ maxWidth: 240 }}>
-                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text)" }}>{p.sku || "sin SKU"}</div>
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text)" }}>{p.sku || "sin SKU"}<SkuMarcaCalce producto={p} texto={buscar} /></div>
                                 <div className="truncar" title={p.nombre}>{p.nombre}</div>
                                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{p.marca || "—"}</div>
                               </td>

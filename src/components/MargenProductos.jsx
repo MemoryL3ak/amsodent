@@ -15,6 +15,8 @@ import {
   precioListaDe,
 } from "../lib/campanasMargen";
 import { costoDeLista } from "../lib/listas";
+import SkuMarcaCalce from "./SkuMarcaCalce";
+import { calzaSkuMarca } from "../lib/skuProducto";
 
 /* ── Campañas de margen → Productos y margen (2026-10-07) ──────────────────
    Pedido de Ariel: "que nos permita traer el listado completo de los
@@ -131,7 +133,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
     const regla = { marcas, categorias, skus: [] };
     const out = filas.filter((f) => {
       if ((marcas.length || categorias.length) && !campanaAlcanza(f.p, regla)) return false;
-      if (texto && !sinTildes(`${f.p.sku || ""} ${f.p.nombre || ""} ${f.p.marca || ""}`).includes(texto)) return false;
+      if (texto && !sinTildes(`${f.p.sku || ""} ${f.p.nombre || ""} ${f.p.marca || ""}`).includes(texto) && !calzaSkuMarca(f.p, texto)) return false;
       if (enCampana === "con" && !f.campana) return false;
       if (enCampana === "sin" && f.campana) return false;
       if (margenFiltro === "bajo20" && !(f.margenFinal != null && f.margenFinal < 20)) return false;
@@ -281,7 +283,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
           <label className="filter-label">Buscar</label>
           <span style={{ position: "relative", display: "block" }}>
             <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text-muted)" }} />
-            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="SKU, nombre o marca…" style={{ width: "100%", paddingLeft: 30 }} />
+            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="SKU, SKU Marca, nombre o marca…" style={{ width: "100%", paddingLeft: 30 }} />
           </span>
         </div>
         <div className="filter-field" style={{ flex: "2 1 220px", minWidth: 0 }}>
@@ -427,7 +429,7 @@ export default function MargenProductos({ productos = [], campanas = [], esAdmin
                       <input type="checkbox" className="marca-margen-fila" checked={marcadosSet.has(f.p.id)} onChange={() => alternarMarca(f.p.id)} disabled={!marcadosSet.has(f.p.id) && marcados.length >= MAX_MARCADOS} aria-label={`Seleccionar ${f.p.sku || f.p.nombre}`} style={{ width: 15, height: 15, margin: 0, accentColor: "var(--primary)", cursor: "pointer", verticalAlign: "middle" }} />
                     </td>
                   )}
-                  <td style={{ whiteSpace: "nowrap", fontFamily: "ui-monospace, monospace", fontSize: 12 }}>{f.p.sku || <span style={{ color: "var(--text-muted)" }}>sin SKU</span>}</td>
+                  <td style={{ whiteSpace: "nowrap", fontFamily: "ui-monospace, monospace", fontSize: 12 }}>{f.p.sku || <span style={{ color: "var(--text-muted)" }}>sin SKU</span>}<SkuMarcaCalce producto={f.p} texto={q} /></td>
                   <td>
                     <div style={{ fontWeight: 600 }}>{f.p.nombre}</div>
                     <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{[f.p.marca, f.p.categoria].filter(Boolean).join(" · ") || "—"}</div>

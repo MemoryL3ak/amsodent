@@ -385,7 +385,17 @@ Catálogo maestro: SKU, marca, categoría, formato, 3 listas de precios (Lista 3
 2026): campo al crear y editar con botón «Pistolear» (deja el campo esperando
 la lectura de la pistola; también se tipea); dos productos no pueden compartir
 código (al guardar avisa cuál lo tiene); el filtro de SKU del catálogo también
-busca por código de barras; migración 20261109_productos_codigo_barra. Estados: Activo (con
+busca por código de barras; migración 20261109_productos_codigo_barra.
+BUSCAR POR SKU O SKU MARCA (desde el 30-12-2026): todo buscador de productos que
+recibe el SKU acepta también el SKU Marca (código del fabricante, en la ficha del
+producto), completo o en parte, sin importar mayúsculas, puntos, guiones ni
+espacios: filtro «SKU» del catálogo, selector de SKU y catálogo de cotizaciones
+y órdenes de compra, Venta directa, documentos libres y factura, Recepción de
+stock, Inventario y traslados, Actualización de precios, márgenes, campañas y
+productos equivalentes. El resultado muestra «SKU Marca …» cuando apareció por
+ese código. Con pistola o Enter: primero código de barras, después SKU y al
+final SKU Marca; si varios productos comparten el SKU Marca no elige solo
+(muestra la lista o avisa). «-», «N/D» y «N/A» no cuentan como código. Estados: Activo (con
 SKU), Transitorio (sin SKU), Pendiente Aprobación (margen 0-20%), Inactivo.
 ESTADO «TEMPORAL» (desde el 19-11-2026): producto de OTRA casa dental creado
 desde un pedido del portal («Crear Temporal» en Pedidos del Portal). Existe
@@ -659,7 +669,7 @@ Admin y quien tenga «Recepción de stock» (recepcion_stock) en su perfil. Es l
 STOCK. Se elige la sucursal que recibe, con qué documento llegó la mercadería
 —GUÍA de despacho, FACTURA, DESPACHO INTERNO o SIN DOCUMENTO— y su número, la
 fecha del documento, proveedor y nota opcionales, y los productos (se buscan
-por SKU o nombre) con su LOTE y FECHA DE VENCIMIENTO (obligatorios y van
+por SKU, SKU Marca o nombre) con su LOTE y FECHA DE VENCIMIENTO (obligatorios y van
 juntos; un producto que llega en varios lotes va en varias líneas, botón «+»
 de la fila), cantidad y costo neto unitario. Bsale no recibe lotes por API:
 quedan en la plataforma (tablas inventario_lotes e inventario_lote_salidas,
@@ -2150,7 +2160,7 @@ girasol 🌻). Hoy ayuda en:
     entra igual, pero no queda como lote elegible en las guías; la simulación
     avisa). Lectura con pistola: Enter en el buscador o botón «Pistolear»
     (cada lectura agrega el producto o le suma una unidad; busca por código de
-    barras o SKU exacto). Pestaña nueva «Otras casas dentales»: el panel de
+    barras, SKU o SKU Marca exacto). Pestaña nueva «Otras casas dentales»: el panel de
     Pedidos del Portal, solo consulta, para quien tiene «Recepción de stock».
   · VENTA DIRECTA / GUÍA LIBRE: mismo lector de código de barras («Pistolear»
     y Enter en el buscador de productos).

@@ -70,6 +70,8 @@ import { REGIONES_CHILE, filtrarOpcionComuna, fleteGratisSanBernardo } from "../
 import useAuth from "../hooks/useAuth";
 import HistoriaPostventaCotizacion, { useHistoriaPostventa } from "../components/postventa/HistoriaPostventaCotizacion";
 import CampoFecha from "../components/ui/CampoFecha";
+import { calzaSkuMarca, skuMarcaDe } from "../lib/skuProducto";
+import { etiquetaOpcionSku } from "../lib/opcionSku";
 
 // Correos autorizados a aprobar cotizaciones (además del administrador).
 const APROBADORES_AUTORIZADOS = [
@@ -236,7 +238,9 @@ function filtrarPorTerminos(option, inputValue) {
 
   const label = normalizarTexto(option.label);
   const terms = q.split(" ").filter(Boolean);
-  return terms.every((t) => label.includes(t));
+  if (terms.every((t) => label.includes(t))) return true;
+  // (2026-12-30) El selector de SKU encuentra también por SKU Marca.
+  return !!option.data?.sku_marca && calzaSkuMarca(option.data, inputValue);
 }
 
 /* ============================================================
@@ -2356,6 +2360,8 @@ export default function EditarLicitacion() {
     .map((p) => ({
       value: String(p.sku).trim(),
       label: String(p.sku).trim(),
+      sku: String(p.sku).trim(),
+      sku_marca: skuMarcaDe(p),
     }));
 
   const opcionesProducto = productos.map((p) => ({
@@ -4401,6 +4407,7 @@ export default function EditarLicitacion() {
                           menuPortalTarget={document.body}
                           isSearchable={true}
                           filterOption={filtrarPorTerminos}
+                          formatOptionLabel={etiquetaOpcionSku}
                           isDisabled={!esEditable}
                           value={opcionesSKU.find((o) => o.value === it.sku) || null}
                           onChange={(op) =>

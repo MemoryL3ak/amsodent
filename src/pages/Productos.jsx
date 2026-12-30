@@ -33,6 +33,8 @@ import { COLUMNAS_PLANTILLA, ESTADOS_PRODUCTO, leerPlanillaProductos } from "../
 import { precioCampanaMargen } from "../lib/campanasMargen";
 import { useStickyState } from "../lib/useStickyState";
 import BotonLimpiarFiltros from "../components/BotonLimpiarFiltros";
+import SkuMarcaCalce from "../components/SkuMarcaCalce";
+import { calzaSkuMarca } from "../lib/skuProducto";
 
 /* ============================================================
    HELPERS FILTRO PRODUCTO (TOKENS + NORMALIZACIÓN)
@@ -485,8 +487,9 @@ export default function Productos() {
   ============================================================ */
   const productosFiltrados = productos
     .filter((p) => {
-      // (2026-11-09) El filtro de SKU también calza con el código de barras (se puede pistolear).
-      const matchSKU = p.sku.toLowerCase().includes(filtroSKU.toLowerCase()) || (!!filtroSKU.trim() && String(p.codigo_barra || "").includes(filtroSKU.trim()));
+      // (2026-11-09) El filtro de SKU también calza con el código de barras (se puede pistolear) y
+      // (2026-12-30) con el SKU Marca.
+      const matchSKU = p.sku.toLowerCase().includes(filtroSKU.toLowerCase()) || calzaSkuMarca(p, filtroSKU) || (!!filtroSKU.trim() && String(p.codigo_barra || "").includes(filtroSKU.trim()));
       const matchProducto = contieneTodosLosTokens(p.nombre, filtroProducto);
       const matchCategoria = filtroCategoria ? p.categoria === filtroCategoria : true;
 
@@ -869,7 +872,8 @@ export default function Productos() {
           <label className="filter-label">SKU</label>
           <input
             className="input"
-            placeholder="SKU o código de barras…"
+            placeholder="SKU, SKU Marca o código de barras…"
+            title="Busca por SKU, por SKU Marca (el código del fabricante) o por código de barras"
             value={filtroSKU}
             onChange={(e) => setFiltroSKU(e.target.value)}
           />
@@ -1080,7 +1084,7 @@ export default function Productos() {
 
                 return (
                   <tr key={p.id}>
-                    <td style={{whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis"}}>{p.sku}</td>
+                    <td style={{whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis"}}>{p.sku}<SkuMarcaCalce producto={p} texto={filtroSKU} /></td>
                     <td style={{whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis"}} title={p.nombre}>
                       {p.nombre}
                       {p.formato && <div className="productos-inline truncar" style={{fontSize: 11.5, color: "var(--text-muted)"}}>{p.formato}</div>}
