@@ -59,8 +59,15 @@ tiene "gestion_compras".
    "Pendiente Aprobación" (sin PDF) hasta que un admin/jefe apruebe.
    AL APROBARSE sale un aviso automático: al vendedor de la cotización (campana
    + correo, con quién la aprobó) y, si la cotización nació de un pedido del
-   portal del cliente, también al cliente (aviso en su portal + correo) para
-   que la valide o pida una modificación.
+   portal del cliente y es la PRIMERA vez que se aprueba, también al cliente
+   (aviso en su portal + correo) para que la revise o pida una modificación.
+   AVISOS AL CLIENTE DEL PORTAL (desde el 30-12-2026): el único correo
+   automático es el de la creación, una vez, cuando su cotización queda lista
+   (si nace pendiente de aprobación, al aprobarla por primera vez). Modificarla
+   o volver a aprobarla NO le avisa. Para contarle de un cambio se usa el botón
+   «Avisar al cliente» del Detalle de la cotización, junto a «Guardar Cambios»:
+   muestra el correo de destino y el mensaje (editable), lo manda por correo y
+   lo deja en su portal y en el historial.
    El sistema bloquea cotizar a clientes con facturas en mora.
 4. RESULTADO — En el Detalle de la cotización se cambia el estado: Adjudicada,
    Perdida (con motivo), Desierta, Descartada (con motivo) o Cancelada. Al
@@ -2015,8 +2022,9 @@ girasol 🌻). Hoy ayuda en:
   «Asociar una cotización ya creada» lista las cotizaciones de ESE cliente
   (mismo RUT) con número, fecha, estado, líneas, vendedor y total; se elige
   una y queda asociada como si se hubiera creado desde el pedido (el cliente
-  la ve en su portal). Si el pedido ya tiene cotización el botón dice «Cambiar
-  cotización»: reemplaza la que tiene sin borrarla y queda en la bitácora. No
+  la ve en su portal y le llega el correo de cotización lista). Si el pedido ya
+  tiene cotización el botón dice «Cambiar cotización»: reemplaza la que tiene
+  sin borrarla, queda en la bitácora y al cliente no se le manda correo. No
   se puede asociar la cotización de otro cliente (otro RUT) ni una que ya está
   en otro pedido; tampoco hay botón para dejar el pedido sin cotización. En
   Crear Cotización, si el borrador viene de un pedido, arriba aparece «Pedido

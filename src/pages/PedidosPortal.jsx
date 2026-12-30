@@ -546,8 +546,9 @@ export default function PedidosPortal() {
       setToast({
         type: "success",
         message: cambia
-          ? `El pedido N° ${pedido.id} ahora tiene la cotización #${cot.id} (antes la #${pedido.cotizacion.id}).`
-          : `Cotización #${cot.id} asociada al pedido N° ${pedido.id}. El cliente la ve en su portal.`,
+          ? `El pedido N° ${pedido.id} ahora tiene la cotización #${cot.id} (antes la #${pedido.cotizacion.id}). Al cliente no se le mandó correo: para avisarle, usa «Avisar al cliente» en la cotización.`
+          // (2026-12-30) El único correo automático: al quedar lista su cotización.
+          : `Cotización #${cot.id} asociada al pedido N° ${pedido.id}. El cliente la ve en su portal${!pedido.contacto_email ? "" : String(cot.estado || "").startsWith("Pendiente Aprobación") ? "; el correo le llega cuando se apruebe" : " y le llega un correo"}.`,
       });
       cargarKpis();
     } catch (e) {

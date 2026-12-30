@@ -11,6 +11,7 @@ import { TIPO_OC_CARGADA, avisoOcCargada, clp as clpAviso, fechaCorta } from './
 import { decidirAvisoGuia } from './aviso-guia-reemplazo';
 import { TIPOS_CUENTA, TIPOS_FACTURA, cubiertaPorPagos, cuentasDeCotizacion } from '../mcp/cuentas-facturas';
 import { repararPdfBsaleVacio } from '../bsale/pdf-bsale';
+import { AVISO_APROBADA, AVISO_CREADA, MENSAJE_ACTUALIZACION, correoAvisoManual, correoCotizacionLista, esCorreo, esperaAvisoInicial, sitioPortal } from '../stock-clientes/aviso-cotizacion';
 import { TIPO_RECEPCION_CONFORME, motivoRecepcionNoValida, nombreRecepcionConforme } from './recepcion-conforme';
 import {
   CotizacionInterna,
@@ -2142,8 +2143,8 @@ export class LicitacionesService {
   async update(id: number, body: Record<string, any>, aprobadorEmail?: string) {
     const client = this.supabase.getClient();
 
-    // Bandera (no es columna): notificar al cliente que su cotización se editó.
-    const notificarCliente = body?.notificar_cliente_cotizacion === true;
+    // (2026-12-30) Guardar ya no avisa al cliente (ver stock-clientes/aviso-cotizacion.ts).
+    // Las pantallas abiertas con la versión anterior todavía mandan esta bandera, que no es columna.
     if ('notificar_cliente_cotizacion' in body) delete body.notificar_cliente_cotizacion;
 
     // Los campos de fecha/timestamp vacíos ("") rompen Postgres
@@ -2262,22 +2263,13 @@ export class LicitacionesService {
       } catch (e: any) {
         this.logger.warn(`no se pudo notificar aprobación: ${e?.message || e}`);
       }
-      // Correo automático al vendedor y al cliente del portal. No se espera:
+      // Correo automático al vendedor y, si es la primera vez, al cliente del portal. No se espera:
       // el SMTP puede tardar y quien aprueba no tiene por qué quedarse mirando.
       this.avisarCotizacionAprobada(data, aprobadorEmail).catch((e: any) =>
         this.logger.warn(`no se pudo avisar la aprobación de ${id}: ${e?.message || e}`),
       );
     }
 
-    // Punto 11: si la cotización proviene de una solicitud del cliente y se
-    // editó desde la plataforma, avisamos al cliente (hilo + correo).
-    if (notificarCliente) {
-      try {
-        await this.notificarClienteCotizacion(id, aprobadorEmail);
-      } catch (e: any) {
-        this.logger.warn(`no se pudo notificar al cliente: ${e?.message || e}`);
-      }
-    }
     return data;
   }
 
@@ -2295,22 +2287,33 @@ export class LicitacionesService {
     return Math.max(0, Math.round(suma('orden_compra') - suma('guia_despacho')));
   }
 
-  // Avisa al cliente que la cotización vinculada a su solicitud fue modificada:
-  // deja un mensaje en el hilo (lo ve en su portal) y le envía un correo.
-  private async notificarClienteCotizacion(licId: number, autorEmail?: string) {
-    const client = this.supabase.getClient();
-    const { data: sol } = await client
+  /* (2026-12-30) «Avisar al cliente»: el aviso lo decide una persona, ya no sale
+     con cada guardado. Solo para cotizaciones que nacieron de un pedido del
+     portal. `avisoCliente` dice a quién le llegaría (null = no hay pedido);
+     `avisarCliente` deja el mensaje en el hilo del pedido (lo ve en su portal) y
+     lo manda por correo al contacto. */
+  private async pedidoDeCotizacion(licId: number): Promise<any | null> {
+    const { data, error } = await this.supabase.getClient()
       .from('stock_solicitudes_cotizacion')
-      .select('id, rut, razon_social, contacto_email, licitacion_id')
+      .select('id, rut, razon_social, contacto_nombre, contacto_email')
       .eq('licitacion_id', licId)
-      .maybeSingle();
-    if (!sol) return; // la cotización no proviene de una solicitud del cliente
+      .order('id', { ascending: false })
+      .limit(1);
+    if (error) throw new BadRequestException(error.message);
+    return (data || [])[0] || null;
+  }
 
-    const texto =
-      'Hemos actualizado la cotización asociada a su solicitud. Ingrese a su portal para ver el detalle y, si lo necesita, solicitar cambios.';
+  async avisoCliente(licId: number) {
+    const sol = await this.pedidoDeCotizacion(licId);
+    if (!sol) return { pedido: null };
+    return { pedido: Number(sol.id), para: esCorreo(sol.contacto_email) ? String(sol.contacto_email).trim().toLowerCase() : null, contacto: sol.contacto_nombre || null, mensaje: MENSAJE_ACTUALIZACION };
+  }
 
-    // Mensaje en el hilo bidireccional (queda sin leer para el cliente).
-    await client.from('stock_cotizacion_mensajes').insert({
+  async avisarCliente(licId: number, mensaje: any, autorEmail?: string) {
+    const sol = await this.pedidoDeCotizacion(licId);
+    if (!sol) throw new BadRequestException('Esta cotización no viene de un pedido del portal: no hay a quién avisar.');
+    const texto = String(mensaje || '').trim().slice(0, 2000) || MENSAJE_ACTUALIZACION;
+    const { error } = await this.supabase.getClient().from('stock_cotizacion_mensajes').insert({
       solicitud_id: sol.id,
       autor_tipo: 'equipo',
       autor_email: autorEmail || null,
@@ -2319,20 +2322,20 @@ export class LicitacionesService {
       leido_cliente: false,
       leido_equipo: true,
     });
+    if (error) throw new BadRequestException(`No se pudo dejar el mensaje en el portal: ${error.message}`);
 
-    // Correo al contacto de la solicitud.
-    const para = String(sol.contacto_email || '').trim().toLowerCase();
+    const para = esCorreo(sol.contacto_email) ? String(sol.contacto_email).trim().toLowerCase() : null;
+    let enviado = false;
     if (para) {
-      const cliente = sol.razon_social || 'cliente';
-      await this.mailings.enviarUno({
-        para,
-        asunto: 'Amsodent · Actualización de su cotización',
-        cuerpoHtml:
-          `<p>Estimados ${cliente},</p>` +
-          `<p>${texto}</p>` +
-          `<p>Saludos,<br/>Equipo Amsodent</p>`,
-      });
+      try {
+        await this.mailings.enviarUno({ para, ...correoAvisoManual({ cliente: sol.razon_social, mensaje: texto, sitio: sitioPortal() }) });
+        enviado = true;
+      } catch (e: any) {
+        this.logger.warn(`aviso al cliente de la cotización ${licId}: sin correo a ${para}: ${e?.message || e}`);
+      }
     }
+    await this.registrarAccion(licId, 'otro', `Avisó al cliente: mensaje en su portal${enviado ? ` y correo a ${para}` : para ? ` (el correo a ${para} no salió)` : ' (el pedido no tiene correo de contacto)'}`, autorEmail);
+    return { ok: true, pedido: Number(sol.id), para, correo_enviado: enviado };
   }
 
   /* (2026-10-01) Correo automático al aprobarse una cotización.
@@ -2343,7 +2346,9 @@ export class LicitacionesService {
      Dos avisos independientes, cada uno best-effort:
        · al VENDEDOR de la cotización: campana + correo, salvo que la haya
          aprobado él mismo (o que sea Jeremías, que ya tiene el suyo);
-       · al CLIENTE, solo si la cotización nació de un pedido de su portal:
+       · al CLIENTE, solo si la cotización nació de un pedido de su portal y
+         es la PRIMERA aprobación (2026-12-30: volver a aprobarla después de
+         modificarla no le avisa; ver stock-clientes/aviso-cotizacion.ts):
          aviso en el portal + correo al contacto del pedido, porque desde ese
          momento puede revisarla o pedir una modificación (desde el
          2026-11-09 no la «valida»: la acepta pagando).
@@ -2353,7 +2358,6 @@ export class LicitacionesService {
     const client = this.supabase.getClient();
     const apagado = (v?: string) =>
       ['off', '0', 'false', 'no'].includes(String(v || '').trim().toLowerCase());
-    const esCorreo = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
     const aprob = String(aprobadorEmail || '').trim().toLowerCase();
     const resultado = { vendedor: null as string | null, cliente: null as string | null };
 
@@ -2437,43 +2441,37 @@ export class LicitacionesService {
       sol = (data || [])[0] || null;
     } catch { /* sin pedido del portal */ }
     if (!sol) return resultado; // la cotización no nació en el portal
+    const { data: avisos, error: errAvisos } = await client
+      .from('portal_actividades')
+      .select('tipo, metadata')
+      .eq('licitacion_id', lic.id)
+      .in('tipo', [AVISO_CREADA, AVISO_APROBADA]);
+    // Si no se puede saber, no se avisa: un correo de más es justo el reclamo.
+    if (errAvisos || !esperaAvisoInicial(avisos || [])) return resultado;
 
     const texto =
       `Tu cotización del pedido N° ${sol.id} ya está aprobada. ` +
       `Revísala en "Mis cotizaciones"; si necesitas cambiar algo, pide una modificación.`;
     try {
-      await client.from('portal_actividades').insert({
+      const { error } = await client.from('portal_actividades').insert({
         cliente_rut: sol.rut,
         solicitud_id: sol.id,
         licitacion_id: lic.id,
-        tipo: 'cotizacion_aprobada',
+        tipo: AVISO_APROBADA,
         origen: 'amsodent',
         actor_nombre: 'Amsodent',
         descripcion: texto,
         metadata: { cotizacion: lic.id_licitacion || null },
       });
+      if (error) throw new Error(error.message);
     } catch (e: any) {
       this.logger.warn(`aprobación: sin aviso en el portal (pedido ${sol.id}): ${e?.message || e}`);
     }
 
     const para = String(sol.contacto_email || '').trim().toLowerCase();
     if (esCorreo(para)) {
-      const sitio =
-        base || String(process.env.PORTAL_URL || 'https://amsodent.vercel.app').replace(/\/+$/, '');
       try {
-        await this.mailings.enviarUno({
-          para,
-          asunto: `Tu cotización del pedido N° ${sol.id} está lista`,
-          cuerpoHtml:
-            `<p>Hola${sol.contacto_nombre ? ` ${sol.contacto_nombre}` : ''},</p>` +
-            `<p>La cotización de tu pedido <strong>N° ${sol.id}</strong> ya está aprobada` +
-            `${monto > 0 ? ` por un total de <strong>${montoTxt}</strong> (IVA incluido)` : ''}.</p>` +
-            `<p>Puedes revisarla en tu portal, en <strong>Mis cotizaciones</strong>. Estamos confirmando ` +
-            `las existencias y te avisaremos cuando quede lista para pagar. Si necesitas cambiar algo, ` +
-            `desde ahí mismo puedes pedir una modificación.</p>` +
-            `<p><a href="${sitio}/portal-cliente">Ir a mi portal</a></p>` +
-            `<p>Amsodent Medical Spa</p>`,
-        });
+        await this.mailings.enviarUno({ para, ...correoCotizacionLista({ pedidoId: sol.id, contacto: sol.contacto_nombre, monto, sitio: sitioPortal() }) });
         resultado.cliente = para;
       } catch (e: any) {
         this.logger.warn(`aprobación: sin correo al cliente ${para}: ${e?.message || e}`);
