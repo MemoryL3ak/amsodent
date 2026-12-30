@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import useAuth from "../hooks/useAuth";
 import { ChevronDown, Download, ChevronRight, Trash2, CheckCircle2 } from "lucide-react";
@@ -32,6 +32,22 @@ export default function ListarLicitaciones() {
   const [filtroTipoCompra,   setFiltroTipoCompra]   = useStickyState("cotizaciones.tipoCompra", []);
   const [filtroConOc,        setFiltroConOc]        = useStickyState("cotizaciones.conOc", "");   // "" | "con" | "sin"
   const [filtroConGuia,      setFiltroConGuia]      = useStickyState("cotizaciones.conGuia", ""); // "" | "con" | "sin"
+
+  /* (2026-12-30) /listar?buscar=2085-530-COT26: el aviso «elige la adjudicada»
+     abre la original y sus hijas juntas. Se quitan los demás filtros (quedan
+     guardados de la visita anterior y podrían esconderlas) y el parámetro sale
+     de la dirección para que, al volver atrás, mande lo que haya en pantalla. */
+  const [params, setParams] = useSearchParams();
+  const buscar = (params.get("buscar") || "").trim();
+  useEffect(() => {
+    if (!buscar) return;
+    setFiltroIdLicitacion(buscar);
+    [setFiltroFechaDesde, setFiltroFechaHasta, setFiltroAdjDesde, setFiltroAdjHasta, setFiltroNumeroCot,
+      setFiltroMontoMin, setFiltroComuna, setFiltroRut, setFiltroConOc, setFiltroConGuia].forEach((quitar) => quitar(""));
+    [setFiltroCreadores, setFiltroEstado, setFiltroTipoCompra].forEach((quitar) => quitar([]));
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buscar]);
 
   const [openCreadores, setOpenCreadores] = useState(false);
   const [openEstados,   setOpenEstados]   = useState(false);

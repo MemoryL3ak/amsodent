@@ -24,6 +24,8 @@ import { mpLimitador } from '../mercadopublico/mp-limitador';
         varias versiones gana la del monto.
      3. Si no hay con qué emparejarla, avisa a las jefaturas de ventas para
         que la revisen a mano.
+   (2026-12-30) Si la cotización tiene hijas no se adjudica sola: el vendedor
+   recibe el aviso para elegir cuál es la oficial (frenarPorHijas).
    Cada adjudicación avisa al vendedor con el número y el monto de la OC y le
    pide cargarla en Trazabilidad. `simular: true` solo muestra el plan.
 
@@ -51,6 +53,8 @@ export type ResumenBarrido = {
   adjudicadas: Array<{ oc: string; licitacion_id: number; codigo: string; total: number | null; fecha: string | null }>;
   descartadas: Array<{ id: number; codigo: string; por: number }>;
   sin_cotizacion: Array<{ oc: string; total: number | null; comprador: string | null }>;
+  // Con cotizaciones hijas: no se adjudican solas, elige el vendedor.
+  por_elegir: Array<{ oc: string; licitacion_id: number; codigo: string; total: number | null }>;
   errores: string[];
 };
 
@@ -108,7 +112,7 @@ export class MpOrdenesService {
   async barrer(op: { dias?: number; simular?: boolean } = {}): Promise<ResumenBarrido> {
     const dias = Math.max(1, Math.min(30, Math.trunc(Number(op.dias)) || 5));
     const simular = op.simular === true;
-    const resumen: ResumenBarrido = { dias, simulado: simular, ocs: 0, ya_cargadas: 0, ya_resueltas: 0, adjudicadas: [], descartadas: [], sin_cotizacion: [], errores: [] };
+    const resumen: ResumenBarrido = { dias, simulado: simular, ocs: 0, ya_cargadas: 0, ya_resueltas: 0, adjudicadas: [], descartadas: [], sin_cotizacion: [], por_elegir: [], errores: [] };
     if (!this.ticket()) {
       resumen.errores.push('Falta MERCADO_PUBLICO_TICKET en el backend.');
       return resumen;
@@ -211,6 +215,15 @@ export class MpOrdenesService {
           continue;
         }
 
+        const conHijas = simular
+          ? (await this.adjudicaciones.hijasPorDecidir(Number(elegida.id))).otras.length > 0
+          : await this.adjudicaciones.frenarPorHijas(Number(elegida.id), { oc, monto: total, origen: 'oc_mercado_publico' });
+        if (conHijas) {
+          resumen.por_elegir.push({ oc, licitacion_id: Number(elegida.id), codigo: String(elegida.id_licitacion || '').trim(), total });
+          if (!simular) this.vistas.set(oc, Date.now());
+          continue;
+        }
+
         resumen.adjudicadas.push({ oc, licitacion_id: Number(elegida.id), codigo: String(elegida.id_licitacion || '').trim(), total, fecha });
         if (simular) {
           const v = await this.adjudicaciones.versionesHermanas(Number(elegida.id));
@@ -240,7 +253,7 @@ export class MpOrdenesService {
     this.log.log(
       `Barrido de OC (${dias} días${simular ? ', simulado' : ''}): ${resumen.ocs} emitidas · ${resumen.ya_cargadas} ya cargadas · ` +
       `${resumen.adjudicadas.length} adjudicada(s) · ${resumen.descartadas.length} versión(es) descartada(s) · ` +
-      `${resumen.sin_cotizacion.length} sin cotización · ${resumen.errores.length} error(es).`,
+      `${resumen.por_elegir.length} con hijas por elegir · ${resumen.sin_cotizacion.length} sin cotización · ${resumen.errores.length} error(es).`,
     );
     return resumen;
   }

@@ -20,6 +20,8 @@ import { SupabaseService } from '../supabase/supabase.service';
      · oc_agradecimiento / guia_despacho_enviar / info_despacho_agradecimiento →
        el correo se envió (el aviso se marca leído al enviarlo; también si se
        descartó, por eso dice «enviado o descartado»).
+     · mp_elegir_adjudicada → alguna de las cotizaciones del proceso (original o
+       hija) quedó Adjudicada, o todas tienen resultado.
      · el resto (mp_estado_auto, mp_adjudicada, cotizacion_aprobada, oc_cargada, chat,
        portal…) son informativas: solo cuenta si se leyó.
    Estados: cumplida · pendiente · incumplida · informativa. */
@@ -143,6 +145,13 @@ export class MonitoreoAlertasService {
           return listas.length === ids.length
             ? { estado: 'cumplida', detalle: `Las ${ids.length} cotizaciones tienen alternativa o resultado.` }
             : { estado: 'pendiente', detalle: `${listas.length} de ${ids.length} cotizaciones con alternativa o resultado.` };
+        }
+        case 'mp_elegir_adjudicada': {
+          const estados = (m.licitacion_ids || []).map((id: any) => String(lics.get(Number(id))?.estado || '').toLowerCase()).filter(Boolean);
+          if (!estados.length) return { estado: 'pendiente', detalle: 'Las cotizaciones ya no existen.' };
+          return estados.includes('adjudicada') || estados.every((e: string) => CERRADOS.includes(e))
+            ? { estado: 'cumplida', detalle: 'Ya se marcó cuál es la adjudicada.' }
+            : { estado: 'pendiente', detalle: `Falta marcar cuál de las ${estados.length} es la adjudicada.` };
         }
         case 'cobranza_accion': {
           const items = Array.isArray(m.items) ? m.items : [];

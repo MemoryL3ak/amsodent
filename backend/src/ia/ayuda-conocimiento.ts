@@ -72,6 +72,16 @@ tiene "gestion_compras".
 4. RESULTADO — En el Detalle de la cotización se cambia el estado: Adjudicada,
    Perdida (con motivo), Desierta, Descartada (con motivo) o Cancelada. Al
    adjudicar se confirma el monto y la cotización queda bloqueada para edición.
+   Mercado Público la cambia sola cuando publica el resultado (o la orden de
+   compra a nuestro nombre), y avisa al vendedor en la campana.
+   COTIZACIONES CON HIJAS (desde el 30-12-2026): si el proceso ganado tiene la
+   original y una o más hijas (el mismo código con -1, -2…), NO se marca sola,
+   porque la oficial puede ser una hija. A quien la creó le llega el aviso
+   «Elige la adjudicada»: dice cuáles son, su monto y cuál calza con lo que
+   publicó Mercado Público; al abrirlo se ven juntas en Cotizaciones. Se marca
+   «Adjudicada» en la que corresponde o se le carga ahí la orden de compra; las
+   otras pasan a «Descartada» solas en la siguiente lectura. Una hija descartada
+   o cancelada no cuenta. Perdidas y desiertas siguen cambiando solas.
 5. ORDEN DE COMPRA DEL CLIENTE — Se sube el documento "orden_compra" (número,
    monto NETO, fecha, PDF). ESTA es la verdad para los paneles: una cotización
    sin OC no cuenta como adjudicada en los indicadores, y la fecha de la primera
@@ -2438,8 +2448,8 @@ girasol 🌻). Hoy ayuda en:
     «Tracking Envío» se ve completo en una línea.
   · MERCADO PÚBLICO: la lectura automática de estados revisa también las
     VERSIONES de una cotización (…-COT26-1, -2…): cada una se resuelve con su
-    propia oferta (la elegida → Adjudicada; otra nuestra → Descartada; ganó
-    otro → Perdida con motivo «Precio» u «Otro: Adjudicada a … (Mercado
+    propia oferta (ganamos y no tiene hijas → Adjudicada; con hijas → ver
+    COTIZACIONES CON HIJAS en el paso 4 del ciclo; ganó otro → Perdida con motivo «Precio» u «Otro: Adjudicada a … (Mercado
     Público)»; desierta/revocada/cancelada → Descartada, «Otro Motivo»). El
     robot ya no se detiene todo el día por un aviso de «cuota agotada»: espera
     30 minutos y vuelve a intentar.

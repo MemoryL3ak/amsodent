@@ -3492,7 +3492,18 @@ export class LicitacionesService {
           await pausa(3000);
         }
       }
-      filas.push(info ? { ...base, ...info, ...compararEstadoMp(lic.estado, info, { codigo, total: lic.total_con_iva }) } : { ...base, error });
+      const fila: any = info ? { ...base, ...info, ...compararEstadoMp(lic.estado, info, { codigo, total: lic.total_con_iva }) } : { ...base, error };
+      // (2026-12-30) Ganada y con cotizaciones hijas: elige una persona. El panel
+      // no la trae marcada y dice cuáles son; el robot avisa al vendedor.
+      if (fila.discrepancia && fila.adjudicada_a_nosotros === true) {
+        try {
+          const { otras } = await this.adjudicaciones.hijasPorDecidir(Number(lic.id));
+          if (otras.length) fila.elegir_entre = otras.map((v) => String(v.id_licitacion || `#${v.id}`).trim());
+        } catch (e: any) {
+          this.logger.warn(`Sin revisar las hijas de #${lic.id}: ${String(e?.message || e)}`);
+        }
+      }
+      filas.push(fila);
       await pausa(350);
     }
 
