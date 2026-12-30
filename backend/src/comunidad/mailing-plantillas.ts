@@ -1,3 +1,4 @@
+import { APP_PUBLICA_URL } from '../correos/logo';
 import { esc, filaImagenAdjunta, leerUrl, marcoMailing, mensajeHtml, OpcionesMarco, personalizar } from './comunidad-mailing';
 
 /* ── Plantillas de campaña para el mailing de Comunidad (2026-11-26) ─────────
@@ -141,10 +142,14 @@ export function idYoutube(enlace: any): string | null {
   return id && /^[\w-]{6,20}$/.test(id) ? id : null;
 }
 
-/** La portada guardada o, si todavía no hay y el video es de YouTube, la suya. */
-const portadaDe = (v: VideoPlantilla): string | null => {
+/* (2026-12-29) Imágenes propias de las plantillas (public/mailing). Los correos
+   ya enviados las siguen pidiendo: para cambiar una, se agrega con otro nombre. */
+export const IMAGENES_MAILING = `${APP_PUBLICA_URL}/mailing`;
+
+/** La portada guardada; si no hay, la de YouTube, y si tampoco, una de Amsodent: nunca un cuadro vacío. */
+const portadaDe = (v: VideoPlantilla): string => {
   const id = v.portada ? null : idYoutube(v.enlace);
-  return v.portada || (id ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : null);
+  return v.portada || (id ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : `${IMAGENES_MAILING}/video-portada.jpg`);
 };
 
 /* ── Piezas del correo (cada una es una fila <tr> de la tabla de 600 px) ── */
@@ -165,6 +170,71 @@ function filaEncabezado(t: Tema, kicker: string, titulo: string, bajada?: string
 function filaTexto(texto: string): string {
   const html = mensajeHtml(texto);
   return html ? `<tr><td style="padding:2px 26px 4px;">${html}</td></tr>` : '';
+}
+
+/* ── Piezas de «Presentación de la plataforma» (2026-12-29) ──────────────────
+   Ariel: «se ve demasiado soso todo». El correo parte con una captura real del
+   portal (datos inventados) y los beneficios van en tarjetas con su ícono.
+   Los textos siguen siendo texto: con las imágenes bloqueadas se lee igual. */
+
+/** Portada oscura a todo el ancho: título grande, botón y la captura del portal, que sigue el mismo color. */
+function filaHeroe(o: { kicker: string; titulo: string; boton: string; url: string | null; imagen: string; alt: string }): string {
+  const imagen = `<img src="${esc(o.imagen)}" alt="${esc(o.alt)}" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;color:#cdeeee;font-size:13px;" />`;
+  return `<tr><td bgcolor="#0b4f51" style="background:#0b4f51;padding:0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr><td align="center" style="padding:38px 30px ${o.boton && o.url ? '22px' : '26px'};">
+            <div style="font-size:12px;line-height:1.4;font-weight:bold;letter-spacing:2.4px;text-transform:uppercase;color:#7fe0de;margin:0 0 12px;">${esc(o.kicker)}</div>
+            <div style="font-size:32px;line-height:1.2;font-weight:bold;letter-spacing:-.3px;color:#ffffff;margin:0;">${esc(o.titulo)}</div>
+            ${o.boton && o.url ? `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:22px auto 0;"><tr><td align="center" bgcolor="#ffffff" style="border-radius:999px;background:#ffffff;">
+              <a href="${esc(o.url)}" target="_blank" style="display:inline-block;padding:13px 30px;color:#0b4f51;font-size:15px;line-height:1.3;font-weight:bold;text-decoration:none;border-radius:999px;">${esc(o.boton)}</a>
+            </td></tr></table>` : ''}
+          </td></tr>
+          <tr><td style="font-size:0;line-height:0;">${o.url ? `<a href="${esc(o.url)}" target="_blank" style="text-decoration:none;">${imagen}</a>` : imagen}</td></tr>
+        </table>
+      </td></tr>
+      <tr><td style="height:26px;font-size:0;line-height:0;">&nbsp;</td></tr>`;
+}
+
+/* El ícono sale de lo que dice cada línea, porque la persona las edita. Gana la primera palabra que aparece en el texto. */
+const ICONOS_BENEFICIO: [string, RegExp][] = [
+  ['pedido', /\b(pedid|compr|carrito|repon|reposicion)/],
+  ['documento', /\b(cotiza|factura|document|boleta|historial|guia)/],
+  ['pago', /\b(pag(a|o|os|ar|ues?)\b|webpay|credito|tarjeta)/],
+  ['inventario', /\b(stock|inventario|producto|insumo|bodega|lote|vencimiento)/],
+  ['conversar', /\b(ejecutiv|habla|convers|contact|chat|whatsapp|mensaje)/],
+  ['agenda', /\b(reunion|agenda|calendario|hora)/],
+  ['despacho', /\b(despach|envio|entrega|seguimiento)/],
+  ['oferta', /\b(oferta|descuento|promocion|precio)/],
+  ['ayuda', /\b(postventa|reclamo|ayuda|soporte|garantia)/],
+];
+export function iconoDeBeneficio(linea: string): string {
+  const t = String(linea || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let mejor = { pos: Infinity, icono: 'listo' };
+  for (const [icono, re] of ICONOS_BENEFICIO) {
+    const pos = t.search(re);
+    if (pos >= 0 && pos < mejor.pos) mejor = { pos, icono };
+  }
+  return mejor.icono;
+}
+
+/** Cada idea en una tarjeta con su ícono: de a dos por fila, y una bajo la otra en el teléfono. */
+function filaTarjetas(items: string[]): string {
+  if (!items?.length) return '';
+  const tarjeta = (i: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f3fafa" style="background:#f3fafa;border:1px solid #d9eeee;border-radius:14px;border-collapse:separate;"><tr>
+            <td width="44" valign="middle" height="66" style="height:66px;padding:12px 0 12px 14px;"><img src="${IMAGENES_MAILING}/icono-${iconoDeBeneficio(i)}.png" alt="" width="44" height="44" style="display:block;width:44px;height:44px;border:0;" /></td>
+            <td valign="middle" style="padding:12px 14px 12px 12px;font-size:14px;line-height:1.4;font-weight:bold;color:#0b4f51;">${esc(i)}</td>
+          </tr></table>`;
+  const filas: string[] = [];
+  for (let k = 0; k < items.length; k += 2) {
+    const par = items.slice(k, k + 2);
+    // Una idea sola al final ocupa todo el ancho. En Outlook las columnas las pone la tabla condicional.
+    filas.push(par.length === 1
+      ? `<div style="padding:5px;">${tarjeta(par[0])}</div>`
+      : `<!--[if mso]><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="50%" valign="top"><![endif]-->${par
+        .map((i) => `<div style="display:inline-block;width:100%;max-width:276px;vertical-align:top;"><div style="padding:5px;">${tarjeta(i)}</div></div>`)
+        .join('<!--[if mso]></td><td width="50%" valign="top"><![endif]-->')}<!--[if mso]></td></tr></table><![endif]-->`);
+  }
+  return `<tr><td align="center" style="padding:4px 21px 20px;font-size:0;">${filas.join('')}</td></tr>`;
 }
 
 function filaBoton(texto: string, url: string | null, color: string): string {
@@ -237,37 +307,35 @@ function filaProductos(productos: ProductoPlantilla[], color: string): string {
   return `<tr><td style="padding:4px 26px 8px;">${tarjetas}</td></tr>`;
 }
 
-/** Un video solo va grande y centrado; si son varios, portada a la izquierda y texto con su botón a la derecha. */
+/** Los videos en un panel de color: uno solo va a todo el ancho; si son varios, portada y texto lado a lado (en el teléfono, uno bajo el otro). */
 function filaVideos(videos: VideoPlantilla[], titulo: string, t: Tema): string {
   if (!videos?.length) return '';
   const unico = videos.length === 1;
-  const ancho = unico ? 360 : 190;
+  // Sin el triángulo ▶ en el texto: Gmail lo cambia por un emoji naranjo. El símbolo va dibujado en la portada.
   const boton = (v: VideoPlantilla) => {
     const color = COLORES_BOTON.find((c) => c.valor === v.boton_color)?.color || t.acento;
     const borde = v.boton_estilo === 'borde';
-    return `<table role="presentation" cellpadding="0" cellspacing="0"${unico ? ' align="center"' : ''} style="margin:12px ${unico ? 'auto' : '0'} 0;border-collapse:separate;"><tr><td align="center" bgcolor="${borde ? '#ffffff' : color}" style="border-radius:10px;background:${borde ? '#ffffff' : color};border:2px solid ${color};">
-            <a href="${esc(v.enlace)}" target="_blank" style="display:inline-block;padding:8px 18px;color:${borde ? color : '#ffffff'};font-size:14px;line-height:1.3;font-weight:bold;text-decoration:none;border-radius:10px;">&#9654;&nbsp; ${esc(v.boton_texto || TEXTO_BOTON_VIDEO)}</a>
+    return `<table role="presentation" cellpadding="0" cellspacing="0"${unico ? ' align="center"' : ''} style="margin:14px ${unico ? 'auto' : '0'} 0;border-collapse:separate;"><tr><td align="center" bgcolor="${borde ? '#ffffff' : color}" style="border-radius:999px;background:${borde ? '#ffffff' : color};border:2px solid ${color};">
+            <a href="${esc(v.enlace)}" target="_blank" style="display:inline-block;padding:${unico ? '10px 26px' : '8px 18px'};color:${borde ? color : '#ffffff'};font-size:14px;line-height:1.3;font-weight:bold;text-decoration:none;border-radius:999px;">${esc(v.boton_texto || TEXTO_BOTON_VIDEO)}</a>
           </td></tr></table>`;
   };
-  const portada = (v: VideoPlantilla) => {
-    const img = portadaDe(v);
-    return img
-      ? `<a href="${esc(v.enlace)}" target="_blank" style="text-decoration:none;"><img src="${esc(img)}" alt="${esc(v.titulo || 'Video')}" width="${ancho}" style="display:block;width:${ancho}px;max-width:100%;height:auto;border:0;border-radius:8px;" /></a>`
-      : ''; // sin portada van el título y el botón, sin un cuadro vacío
-  };
+  const portada = (v: VideoPlantilla, ancho: number, radio: string) =>
+    `<a href="${esc(v.enlace)}" target="_blank" style="text-decoration:none;"><img src="${esc(portadaDe(v))}" alt="${esc(v.titulo || 'Ver el video')}" width="${ancho}" style="display:block;width:100%;max-width:${ancho}px;height:auto;border:0;border-radius:${radio};" /></a>`;
   const texto = (v: VideoPlantilla) =>
-    `${v.titulo ? `<div style="font-size:15.5px;line-height:1.3;font-weight:bold;color:#101828;">${esc(v.titulo)}</div>` : ''}${v.descripcion ? `<div style="font-size:13.5px;line-height:1.5;color:#475467;margin-top:4px;">${esc(v.descripcion)}</div>` : ''}${boton(v)}`;
+    `${v.titulo ? `<div style="font-size:${unico ? 19 : 16}px;line-height:1.3;font-weight:bold;color:#101828;">${esc(v.titulo)}</div>` : ''}${v.descripcion ? `<div style="font-size:14px;line-height:1.5;color:#475467;margin-top:5px;">${esc(v.descripcion)}</div>` : ''}${boton(v)}`;
+  const tarjeta = (dentro: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="background:#ffffff;border-radius:14px;border-collapse:separate;margin:0 0 12px;">${dentro}</table>`;
   const tarjetas = videos
-    .map((v) => ({ v, img: portada(v) }))
-    .map(({ v, img }) =>
+    .map((v) =>
       unico
-        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;">${img ? `<tr><td align="center" style="padding:16px 16px 0;">${img}</td></tr>` : ''}<tr><td align="center" style="padding:12px 16px 16px;">${texto(v)}</td></tr></table>`
-        : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;"><tr>${img ? `<td width="${ancho}" valign="top" style="padding:12px 0 12px 12px;">${img}</td>` : ''}<td valign="top" style="padding:12px 14px;">${texto(v)}</td></tr></table>`,
+        ? tarjeta(`<tr><td style="font-size:0;line-height:0;">${portada(v, 506, '14px 14px 0 0')}</td></tr><tr><td align="center" style="padding:18px 18px 22px;">${texto(v)}</td></tr>`)
+        : tarjeta(`<tr><td style="padding:12px;font-size:0;"><!--[if mso]><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="218" valign="top"><![endif]--><div style="display:inline-block;width:100%;max-width:218px;vertical-align:middle;">${portada(v, 218, '10px')}</div><!--[if mso]></td><td valign="top"><![endif]--><div style="display:inline-block;width:100%;max-width:258px;vertical-align:middle;"><div style="padding:8px 6px 8px 16px;">${texto(v)}</div></div><!--[if mso]></td></tr></table><![endif]--></td></tr>`),
     )
     .join('');
-  return `<tr><td style="padding:4px 26px 8px;">
-        ${titulo ? `<div style="font-size:11.5px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#667085;margin:0 0 8px;">${esc(titulo)}</div>` : ''}
-        ${tarjetas}
+  return `<tr><td style="padding:0 26px 22px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#d5efef" style="background:#d5efef;border-radius:18px;border-collapse:separate;"><tr><td style="padding:20px 20px 8px;">
+          ${titulo ? `<div style="font-size:21px;line-height:1.25;font-weight:bold;text-align:center;color:${t.titulo};margin:0 0 14px;">${esc(titulo)}</div>` : ''}
+          ${tarjetas}
+        </td></tr></table>
       </td></tr>`;
 }
 
@@ -342,7 +410,10 @@ function plantillas(appUrl: string): Plantilla[] {
         ...camposBoton('Conocer la plataforma', `${app}/portal-cliente`),
       ],
       filas: (d, x) =>
-        filaEncabezado(x.t, 'Plataforma Amsodent', d.titulo) + x.imagen + filaTexto(d.texto) + filaLista('', d.beneficios, x.t.acento) + filaVideos(d.videos, d.videos_titulo, x.t) + x.boton,
+        filaHeroe({
+          kicker: 'Plataforma Amsodent', titulo: d.titulo, boton: d.boton_texto, url: d.boton_url,
+          imagen: `${IMAGENES_MAILING}/plataforma-portal.jpg`, alt: 'El portal de clientes de Amsodent en el computador y en el teléfono',
+        }) + x.imagen + filaTexto(d.texto) + filaTarjetas(d.beneficios) + filaVideos(d.videos, d.videos_titulo, x.t) + x.boton,
     },
     {
       clave: 'productos_nuevos',
@@ -581,7 +652,8 @@ export function htmlPlantilla(clave: any, datos: Record<string, any>, d: { nombr
   const x = personalizarDatos(p, datos || {}, d?.nombre || '');
   // Un video sin link no sale en el correo; en la vista previa se dibuja igual, mientras se escribe.
   if (Array.isArray(x.videos)) x.videos = x.videos.map((v: VideoPlantilla) => ({ ...v, enlace: v.enlace || (opciones.borrador ? '#' : null) })).filter((v: VideoPlantilla) => v.enlace);
-  const boton = filaBoton(x.boton_texto, x.boton_url || (opciones.borrador ? '#' : null), p.tema.acento);
+  x.boton_url = x.boton_url || (opciones.borrador ? '#' : null);
+  const boton = filaBoton(x.boton_texto, x.boton_url, p.tema.acento);
   const imagen = filaImagenAdjunta(opciones.conImagen, opciones.imagenUrl);
   return marcoMailing(p.filas(x, { t: p.tema, imagen, boton }), { logoUrl: opciones.logoUrl, urlBaja: opciones.urlBaja, anio: opciones.anio, barra: `background:${p.tema.acento};` });
 }

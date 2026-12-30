@@ -2055,7 +2055,7 @@ girasol 🌻). Hoy ayuda en:
   hasta 6 VIDEOS (desde el 22-12-2026, opcionales): de cada uno, link (YouTube,
   Vimeo, Drive…), título, descripción, portada (se busca sola al pegar el link;
   Instagram, Facebook y TikTok no la entregan: ahí se usa «Subir imagen», y un
-  video de Drive debe estar compartido con «Cualquier persona con el enlace») y su
+  video de Drive debe estar compartido con «Cualquier persona con el enlace»; si no hay, va una de Amsodent) y su
   botón con texto, color y estilo propios; el correo muestra la portada y el
   botón que abre el video. La vista previa se actualiza al escribir; luego
   Simular → Enviarme una prueba → Enviar. APERTURAS: en «Envíos» cada correo
