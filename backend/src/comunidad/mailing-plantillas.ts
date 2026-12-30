@@ -21,7 +21,7 @@ import { esc, filaImagenAdjunta, leerUrl, marcoMailing, mensajeHtml, OpcionesMar
    parten vacíos: el `ejemplo` solo se ve como texto gris de guía y en la
    miniatura de la galería. Así nadie envía por descuido un dato inventado. */
 
-export type TipoCampo = 'texto' | 'parrafo' | 'lineas' | 'url' | 'productos' | 'opcion' | 'videos';
+export type TipoCampo = 'texto' | 'parrafo' | 'lineas' | 'url' | 'productos' | 'opcion' | 'videos' | 'portada';
 
 export interface CampoPlantilla {
   clave: string;
@@ -97,7 +97,10 @@ export const CAMPOS_PRODUCTO: CampoPlantilla[] = [
    Pedido de Ariel: «En los templates de presentación de plataforma, permíteme
    agregar videos mediante un link y botón para visualizar. Esto debe ser
    customizado a nivel de botones y cantidad de videos». Un correo no puede
-   reproducir un video: se muestra su portada y un botón que lo abre. */
+   reproducir un video: se muestra su portada y un botón que lo abre.
+   (2026-12-29) Ariel: «no se ve la imagen del video, se ve solamente esta
+   imagen vacía». La portada se busca sola para cualquier link (antes, solo
+   YouTube) y, si no hay, el correo ya no dibuja un cuadro vacío. */
 export const MAX_VIDEOS = 6;
 
 export const COLORES_BOTON = [
@@ -122,7 +125,8 @@ export const CAMPOS_VIDEO: CampoPlantilla[] = [
   { clave: 'boton_texto', etiqueta: 'Texto del botón', tipo: 'texto', max: 40, inicial: TEXTO_BOTON_VIDEO, ejemplo: TEXTO_BOTON_VIDEO, corto: true },
   { clave: 'boton_color', etiqueta: 'Color del botón', tipo: 'opcion', inicial: 'turquesa', opciones: COLORES_BOTON, corto: true },
   { clave: 'boton_estilo', etiqueta: 'Estilo del botón', tipo: 'opcion', inicial: 'relleno', opciones: ESTILOS_BOTON, corto: true },
-  { clave: 'portada', etiqueta: 'Portada (dirección web de una imagen)', tipo: 'url', ejemplo: 'https://…/portada.jpg', ayuda: 'Si el video es de YouTube, su portada se pone sola.' },
+  // (2026-12-29) La pantalla la busca sola al pegar el link (portadas-video.ts) o la sube la persona.
+  { clave: 'portada', etiqueta: 'Portada', tipo: 'portada' },
 ];
 
 /** El id de un video de YouTube (watch, youtu.be, shorts, embed, live), o null si no es de YouTube. */
@@ -137,7 +141,7 @@ export function idYoutube(enlace: any): string | null {
   return id && /^[\w-]{6,20}$/.test(id) ? id : null;
 }
 
-/** La portada elegida a mano o, si el video es de YouTube, la suya. */
+/** La portada guardada o, si todavía no hay y el video es de YouTube, la suya. */
 const portadaDe = (v: VideoPlantilla): string | null => {
   const id = v.portada ? null : idYoutube(v.enlace);
   return v.portada || (id ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : null);
@@ -247,18 +251,18 @@ function filaVideos(videos: VideoPlantilla[], titulo: string, t: Tema): string {
   };
   const portada = (v: VideoPlantilla) => {
     const img = portadaDe(v);
-    const alto = Math.round((ancho * 9) / 16);
     return img
       ? `<a href="${esc(v.enlace)}" target="_blank" style="text-decoration:none;"><img src="${esc(img)}" alt="${esc(v.titulo || 'Video')}" width="${ancho}" style="display:block;width:${ancho}px;max-width:100%;height:auto;border:0;border-radius:8px;" /></a>`
-      : `<table role="presentation" width="${ancho}" cellpadding="0" cellspacing="0" bgcolor="${t.fondo}" style="background:${t.fondo};border-radius:8px;"><tr><td align="center" valign="middle" height="${alto}" style="height:${alto}px;"><a href="${esc(v.enlace)}" target="_blank" style="font-size:${unico ? 48 : 32}px;line-height:1;color:${t.acento};text-decoration:none;">&#9654;</a></td></tr></table>`;
+      : ''; // sin portada van el título y el botón, sin un cuadro vacío
   };
   const texto = (v: VideoPlantilla) =>
     `${v.titulo ? `<div style="font-size:15.5px;line-height:1.3;font-weight:bold;color:#101828;">${esc(v.titulo)}</div>` : ''}${v.descripcion ? `<div style="font-size:13.5px;line-height:1.5;color:#475467;margin-top:4px;">${esc(v.descripcion)}</div>` : ''}${boton(v)}`;
   const tarjetas = videos
-    .map((v) =>
+    .map((v) => ({ v, img: portada(v) }))
+    .map(({ v, img }) =>
       unico
-        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;"><tr><td align="center" style="padding:16px 16px 0;">${portada(v)}</td></tr><tr><td align="center" style="padding:12px 16px 16px;">${texto(v)}</td></tr></table>`
-        : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;"><tr><td width="${ancho}" valign="top" style="padding:12px 0 12px 12px;">${portada(v)}</td><td valign="top" style="padding:12px 14px;">${texto(v)}</td></tr></table>`,
+        ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;">${img ? `<tr><td align="center" style="padding:16px 16px 0;">${img}</td></tr>` : ''}<tr><td align="center" style="padding:12px 16px 16px;">${texto(v)}</td></tr></table>`
+        : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e4e7ec;border-radius:12px;border-collapse:separate;margin:0 0 10px;"><tr>${img ? `<td width="${ancho}" valign="top" style="padding:12px 0 12px 12px;">${img}</td>` : ''}<td valign="top" style="padding:12px 14px;">${texto(v)}</td></tr></table>`,
     )
     .join('');
   return `<tr><td style="padding:4px 26px 8px;">
@@ -333,7 +337,7 @@ function plantillas(appUrl: string): Plantilla[] {
         { clave: 'videos_titulo', etiqueta: 'Título de los videos', tipo: 'texto', max: 80, inicial: 'Míralo en video', ayuda: 'Solo sale en el correo si agregas al menos un video.' },
         {
           clave: 'videos', etiqueta: 'Videos', tipo: 'videos',
-          ayuda: `Opcional, hasta ${MAX_VIDEOS}. Sirve cualquier link: YouTube, Vimeo, Drive, Instagram… (que se pueda ver sin iniciar sesión).`,
+          ayuda: `Opcional, hasta ${MAX_VIDEOS}. Sirve cualquier link que se pueda ver sin iniciar sesión: YouTube, Vimeo, Drive, Instagram… En el correo sale la portada de cada video.`,
         },
         ...camposBoton('Conocer la plataforma', `${app}/portal-cliente`),
       ],

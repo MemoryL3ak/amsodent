@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { SupabaseService } from '../supabase/supabase.service';
 import { MailingsService, remitenteCampanas } from '../mailings/mailings.service';
 import { LOGO_AMSODENT_URL, APP_PUBLICA_URL } from '../correos/logo';
@@ -8,6 +9,7 @@ import {
   sumarCorreosExtra, validarContenido,
 } from './comunidad-mailing';
 import { CAMPOS_PRODUCTO, MAX_PRODUCTOS, catalogoPlantillas, htmlPlantilla, nombreDePlantilla, plantillaUsaNombre, validarPlantilla } from './mailing-plantillas';
+import { buscarPortada, tipoDeImagen } from './portadas-video';
 
 /* ── Mailing a la Comunidad Amsodent (2026-11-19) ────────────────────────────
    Ver comunidad-mailing.ts (la lógica). Este servicio pone la base de datos y
@@ -37,6 +39,9 @@ const FALTA_MIGRACION ='Falta aplicar la migración 20261119_comunidad_mailing.s
 const noExiste = (e: any) => /^(42P01|42703|PGRST204|PGRST205)$/.test(String(e?.code || '')) || /does not exist|schema cache|could not find/i.test(String(e?.message || ''));
 const IMAGEN_MAX = 4 * 1024 * 1024;
 const AVISO_TOPE_DIARIO = 450;
+/** Bucket público con las imágenes de los correos (20261229_mailing_portadas.sql). */
+const BUCKET_MAILING = 'mailing';
+export const PORTADA_LISTA_MAX = 2 * 1024 * 1024;
 
 type Imagen = { buffer: Buffer; mimetype: string; originalname?: string } | null | undefined;
 
@@ -165,6 +170,30 @@ export class ComunidadMailingService {
       cid_imagen: CID_IMAGEN,
       html: htmlPlantilla(v.clave, v.datos, { nombre: 'Ana' }, { logoUrl: LOGO_AMSODENT_URL, urlBaja: `${APP_PUBLICA_URL}/comunidad/baja`, conImagen, borrador: true }),
     };
+  }
+
+  /* ── Portadas de los videos (2026-12-29) ── */
+  /** La portada del video de ese link, para que la pantalla la prepare. No guarda nada. */
+  portadaDeVideo(body: any) {
+    return buscarPortada(String(body?.enlace || '').slice(0, 2000));
+  }
+
+  /**
+   * Guarda la portada ya preparada por la pantalla (JPG 16:9 con el símbolo de
+   * reproducir) y devuelve su dirección pública. El nombre sale del contenido:
+   * la misma portada no se guarda dos veces.
+   */
+  async subirPortada(imagen: Imagen): Promise<{ url: string }> {
+    if (!imagen?.buffer?.length) throw new BadRequestException('Falta la imagen de la portada.');
+    if (tipoDeImagen(imagen.buffer) !== 'image/jpeg' || imagen.buffer.length > PORTADA_LISTA_MAX) throw new BadRequestException('Esa imagen no se puede usar como portada.');
+    const ruta = `videos/${createHash('sha256').update(imagen.buffer).digest('hex').slice(0, 32)}.jpg`;
+    const bucket = this.db.storage.from(BUCKET_MAILING);
+    const { error } = await bucket.upload(ruta, imagen.buffer, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: true });
+    if (error) {
+      if (/bucket not found/i.test(error.message)) throw new BadRequestException('Falta aplicar la migración 20261229_mailing_portadas.sql en Supabase: sin ella no se pueden guardar las portadas.');
+      throw new BadRequestException(`No se pudo guardar la portada: ${error.message}`);
+    }
+    return { url: bucket.getPublicUrl(ruta).data.publicUrl };
   }
 
   async simular(body: any, imagen: Imagen, baseApi?: string | null) {

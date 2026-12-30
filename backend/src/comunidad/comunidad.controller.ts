@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ComunidadService } from './comunidad.service';
-import { ComunidadMailingService } from './comunidad-mailing.service';
+import { ComunidadMailingService, PORTADA_LISTA_MAX } from './comunidad-mailing.service';
 import { RastreoService } from './rastreo.service';
 import { CampanasFlujoService } from './campanas-flujo.service';
 import { CampanasWhatsappService } from './campanas-whatsapp.service';
@@ -143,6 +143,21 @@ export class ComunidadController {
   @UseGuards(AuthGuard, Comunidad)
   mailingVistaPreviaPlantilla(@Body() body: any) {
     return this.mailing.vistaPreviaPlantilla(body);
+  }
+
+  /* (2026-12-29) Portada de los videos: buscarla por el link (no guarda nada) y
+     guardar la que preparó la pantalla. */
+  @Post('mailing/videos/portada')
+  @UseGuards(AuthGuard, Comunidad)
+  mailingPortadaVideo(@Body() body: any) {
+    return this.mailing.portadaDeVideo(body);
+  }
+
+  @Post('mailing/videos/portada/subir')
+  @UseGuards(AuthGuard, Comunidad)
+  @UseInterceptors(FileInterceptor('imagen', { limits: { fileSize: PORTADA_LISTA_MAX } }))
+  mailingSubirPortada(@UploadedFile() imagen?: Express.Multer.File) {
+    return this.mailing.subirPortada(imagen);
   }
 
   @Post('mailing/prueba')
