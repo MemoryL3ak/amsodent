@@ -43,10 +43,7 @@ import { CajaModule } from './caja/caja.module';
 import { PostventaModule } from './postventa/postventa.module';
 import { NotasModule } from './notas/notas.module';
 import { PagosProveedoresModule } from './pagos-proveedores/pagos-proveedores.module';
-main
-
 import { TiendaWebModule } from './tienda-web/tienda-web.module';
-dev
 import { McpModule } from './mcp/mcp.module';
 import { AudiovisualModule } from './audiovisual/audiovisual.module';
 
@@ -99,9 +96,7 @@ import { AudiovisualModule } from './audiovisual/audiovisual.module';
     PostventaModule,
     NotasModule,
     PagosProveedoresModule,
-main
     TiendaWebModule,
-dev
     McpModule,
     AudiovisualModule,
   ],
