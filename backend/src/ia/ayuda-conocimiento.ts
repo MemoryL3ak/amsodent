@@ -678,7 +678,11 @@ NOVEDADES nov 2026:
   Gestión de compras. Queda
   en la pestaña «QUIEBRES DE STOCK» (con el respaldo y las cotizaciones
   afectadas) y el producto lleva la etiqueta «Quiebre de stock». Sale solo de
-  la lista cuando esas cotizaciones quedan despachadas; también se quita a mano.
+  la lista cuando esas cotizaciones quedan despachadas o ya no piden el producto
+  (se lo cambiaron, se canceló o tuvo cierre forzado); también se quita a mano.
+  Si la cotización pasa a «En espera» para editarla, el quiebre se mantiene
+  (hasta el 30-12-2026 se cerraba solo en ese momento: si falta uno que no se
+  despachó, hay que declararlo de nuevo).
   Requiere la migración 20261106_gestion_compras_proveedores_quiebres.
 - Corregido: una guía de más de 25 líneas se leía a medias y sus últimos
   productos figuraban sin despachar; ahora se leen todas las líneas.

@@ -1624,7 +1624,7 @@ export default function GestionCompras() {
       )}
       {pestana === "quiebres" && (
         <div className="gc-leyenda">
-          <span className="gc-leyenda-nota">Productos con quiebre de stock declarado. Cada quiebre sale solo de esta lista cuando sus cotizaciones quedan despachadas.</span>
+          <span className="gc-leyenda-nota">Productos con quiebre de stock declarado. Cada quiebre sale solo de esta lista cuando sus cotizaciones quedan despachadas o ya no piden el producto.</span>
         </div>
       )}
 
@@ -1874,6 +1874,10 @@ export default function GestionCompras() {
               <tbody>
                 {visibles.map((x) => {
                   const pendientes = x.cotizaciones.filter((c) => c.pendiente > 0);
+                  // (2026-12-30) Una cancelada, o a la que le cambiaron el producto, no está «despachada».
+                  const noLoPiden = x.cotizaciones.filter((c) => c.situacion === "ya_no_lo_pide").length;
+                  const despachadas = x.cotizaciones.length - pendientes.length - noLoPiden;
+                  const resto = [despachadas > 0 && `${despachadas} ya despachada${despachadas === 1 ? "" : "s"}`, noLoPiden > 0 && `${noLoPiden} ya no lo pide${noLoPiden === 1 ? "" : "n"}`].filter(Boolean).join(" · ");
                   const atraso = x.fecha_estimada ? diasEntre(x.fecha_estimada, datos?.hoy) : null;
                   return (
                     <tr key={x.id} className="gc-fila-quiebre">
@@ -1894,10 +1898,10 @@ export default function GestionCompras() {
                       <td>
                         <span className="gc-cot-chips">
                           {pendientes.map((c) => (
-                            <Link key={c.id} to={`/detalle/${c.id}`} target="_blank" rel="noopener noreferrer" className="gc-cot-chip" title={`${c.cliente || "Cotización"} · ${c.vendedor || "sin vendedor"} · ${num(c.pendiente)} por despachar`}>#{c.id} · {num(c.pendiente)} u.</Link>
+                            <Link key={c.id} to={`/detalle/${c.id}`} target="_blank" rel="noopener noreferrer" className="gc-cot-chip" title={`${c.cliente || "Cotización"} · ${c.vendedor || "sin vendedor"} · ${num(c.pendiente)} por despachar${c.situacion === "en_pausa" ? " · la cotización no está adjudicada en este momento (la están editando)" : ""}`}>#{c.id} · {num(c.pendiente)} u.{c.situacion === "en_pausa" ? " · en espera" : ""}</Link>
                           ))}
                         </span>
-                        {x.cotizaciones.length > pendientes.length && <div className="gc-sub">{x.cotizaciones.length - pendientes.length} ya despachada{x.cotizaciones.length - pendientes.length === 1 ? "" : "s"}</div>}
+                        {resto && <div className="gc-sub">{resto}</div>}
                       </td>
                       <td className="gc-col-acciones gc-nowrap">
                         {x.tiene_respaldo && (

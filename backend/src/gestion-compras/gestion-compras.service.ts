@@ -4,6 +4,7 @@ import { BsaleService } from '../bsale/bsale.service';
 import { CotizacionAfectada, GestionComprasExtrasService, PedidoVivo } from './gestion-compras-extras.service';
 import { Demanda, decisionesVigentes, repartirStock } from './reparto-stock';
 import { clavesDeLineas, clavesDeProveedores, situacionDeLinea } from './consolidado';
+import { situacionEnQuiebre } from './quiebres';
 
 /* ── Gestión de compras (2026-10-16) ─────────────────────────────────────────
    Pedido de Ariel: "traer todas las cotizaciones adjudicadas (desde ahora en
@@ -372,7 +373,8 @@ export class GestionComprasService {
      Un quiebre cuyas cotizaciones ya no tienen ese producto pendiente se
      cierra solo («cuando se despache, se elimine»); eso solo se decide con el
      resumen completo, para no confundir «despachado» con «fuera del filtro
-     de fecha». */
+     de fecha». (2026-12-30) Tampoco se cierra porque una cotización esté un
+     momento «En espera» mientras la editan: ver quiebres.ts. */
   private async conExtras<T extends { cotizaciones: any[]; compras: any[] }>(r: T, desde: string) {
     const [proveedores, asignadas, activos, gestionados, retirosPedidos] = await Promise.all([this.extras.proveedores(), this.extras.asignaciones(), this.extras.quiebresActivos(), this.extras.pedidosGestionados(), this.extras.retirosDePedidos().catch(() => ({}))]);
     const porId = new Map<number, any>(r.cotizaciones.map((c) => [Number(c.id), c]));
@@ -394,16 +396,15 @@ export class GestionComprasService {
     const completo = desde === INICIO_GESTION_COMPRAS;
     const esDelQuiebre = (q: { clave: string; sku: string; producto_id: number | null }, p: any) =>
       p.clave === q.clave || (!!q.sku && String(p.sku || '').toUpperCase() === q.sku.toUpperCase()) || (q.producto_id != null && p.producto_id === q.producto_id);
+    const sinResumen = [...new Set(activos.quiebres.flatMap((q) => q.cotizaciones.map((c) => Number(c.id))).filter((id) => !porId.has(id)))];
+    const estadosQuiebre = sinResumen.length ? await this.extras.estadosDeCotizaciones(sinResumen) : new Map<number, string>();
     const despachados: number[] = [];
     const quiebres: any[] = [];
     for (const q of activos.quiebres) {
-      const cotizaciones = q.cotizaciones.map((c) => {
-        const cot = porId.get(Number(c.id));
-        // Fuera del resumen: con filtro de fecha no se sabe (queda lo que tenía); completo, ya no está adjudicada.
-        if (!cot) return { ...c, pendiente: completo ? 0 : Number(c.pendiente) || 0 };
-        const pendiente = cot.cerrada ? 0 : cot.productos.filter((p: any) => esDelQuiebre(q, p)).reduce((a: number, p: any) => a + (Number(p.por_despachar) || 0), 0);
-        return { ...c, pendiente };
-      });
+      const cotizaciones = q.cotizaciones.map((c) => ({
+        ...c,
+        ...situacionEnQuiebre<any>(Number(c.pendiente) || 0, porId.get(Number(c.id)), estadosQuiebre.get(Number(c.id)), (p) => esDelQuiebre(q, p)),
+      }));
       const pendiente = cotizaciones.reduce((a, c) => a + c.pendiente, 0);
       if (completo && pendiente <= 0) { despachados.push(q.id); continue; }
       quiebres.push({ ...q, cotizaciones, pendiente });

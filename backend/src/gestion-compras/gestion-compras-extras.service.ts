@@ -28,8 +28,9 @@ import type { EnCotizacion } from './consolidado';
    que tienen ese producto por despachar y se avisa a su vendedor (tipo
    `quiebre_stock`: campana + ventana flotante). El quiebre desaparece de la
    pestaña cuando ninguna de esas cotizaciones tiene ya unidades por despachar
-   de ese producto (se despachó, se cerró o dejó de estar adjudicada); también
-   se puede quitar a mano. Esa revisión la hace el resumen cada vez que se
+   de ese producto (se despachó, se cerró, le quitaron el producto o se
+   canceló; NO mientras está «En espera» porque la editan, ver quiebres.ts);
+   también se puede quitar a mano. Esa revisión la hace el resumen cada vez que se
    calcula COMPLETO (sin filtro de fecha), para no dar por despachado lo que
    solo quedó fuera del filtro.
 
